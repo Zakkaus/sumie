@@ -48,7 +48,9 @@ The recorder and Ghostty import use the runtime default matcher to detect confli
 ## Ghostty import
 
 `src/config_import.rs` is a headless command that runs before any window, like the settings UI.
-`config_import/ghostty.rs` turns each line of one Ghostty file into a sumie key and value, and
+The command reads only regular source files, at most 1 MiB each. On macOS,
+discovery loads XDG before Application Support. `config_import/ghostty.rs`
+resolves assignments across those files before translating supported settings.
 `config_import/keybinds.rs` maps a Ghostty action to a core binding id and spells its trigger as a
 `Chord`. The command writes through `sumie_config::save`, so comments stay, and skips any key the
 sumie config already sets. A negative control checks the action mapping.

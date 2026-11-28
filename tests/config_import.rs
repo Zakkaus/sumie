@@ -25,17 +25,17 @@ impl Fixture {
         self.0.join("sumie/sumie.toml")
     }
 
-    fn write(&self, path: &str, text: &str) -> PathBuf {
+    fn write(&self, path: &str, text: impl AsRef<[u8]>) -> PathBuf {
         let path = self.0.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, text).unwrap();
         path
     }
 
-    fn import(&self, source: &Path) -> Output {
+    fn import(&self, source: Option<&Path>) -> Output {
         Command::new(env!("CARGO_BIN_EXE_sumie"))
             .args(["config", "import", "ghostty"])
-            .arg(source)
+            .args(source)
             .env("HOME", &self.0)
             .env("XDG_CONFIG_HOME", &self.0)
             .env("LC_ALL", "C")
@@ -78,7 +78,7 @@ keybind = ctrl+j=text:not-supported
 window-padding-x = 4
 "#,
     );
-    let summary = stdout(&fixture.import(&source));
+    let summary = stdout(&fixture.import(Some(&source)));
     let config = sumie_config::load(&fixture.sumie_config()).unwrap();
     assert_eq!(config.font.family(), "Primary Mono");
     assert_eq!(
@@ -116,7 +116,7 @@ fn keeps_what_the_sumie_config_already_sets() {
     let before = "[font]\nsize = 17 # mine\n";
     fixture.write("sumie/sumie.toml", before);
     let source = fixture.write("ghostty", "font-size = 22\nbackground = #010203\n");
-    let summary = stdout(&fixture.import(&source));
+    let summary = stdout(&fixture.import(Some(&source)));
     assert!(summary.contains(":1: font-size (skipped)"), "{summary}");
     let after = fs::read_to_string(fixture.sumie_config()).unwrap();
     assert!(after.starts_with(before), "{after}");
@@ -134,15 +134,15 @@ fn skips_conflicting_keybinds() {
          keybind = ctrl+j=new_tab\n\
          keybind = ctrl+tab=new_split:right\n",
     );
-    let summary = stdout(&fixture.import(&source));
-    for line in 2..=4 {
+    let summary = stdout(&fixture.import(Some(&source)));
+    for line in [1, 3, 4] {
         assert!(summary.contains(&format!(":{line}: keybind (skipped)")));
     }
     let config = sumie_config::load(&fixture.sumie_config()).unwrap();
     assert_eq!(
         config.keybinds.overrides().collect::<Vec<_>>(),
         [
-            (Chord::parse("Ctrl+K").unwrap(), Shortcut::Copy),
+            (Chord::parse("Ctrl+K").unwrap(), Shortcut::Paste),
             (Chord::parse("Ctrl+J").unwrap(), Shortcut::Search),
         ]
     );
@@ -162,7 +162,7 @@ fn skips_super_keybinds() {
 #[test]
 fn fails_without_a_source() {
     let fixture = Fixture::new("missing");
-    let output = fixture.import(&fixture.0.join("nothing"));
+    let output = fixture.import(None);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -170,4 +170,107 @@ fn fails_without_a_source() {
         "{stderr}"
     );
     assert!(!fixture.sumie_config().exists());
+}
+
+#[test]
+fn replaced_triggers_do_not_restore_old_actions() {
+    let fixture = Fixture::new("replaced-triggers");
+    let source = fixture.write(
+        "config",
+        "keybind = ctrl+k=close_surface\n\
+         keybind = control+k=unbind\n\
+         keybind = ctrl+==copy_to_clipboard\n\
+         keybind = ctrl+==text:a=b\n\
+         keybind = ctrl+j=new_tab\n\
+         keybind = unconsumed:ctrl+j=new_tab\n",
+    );
+    let summary = stdout(&fixture.import(Some(&source)));
+    assert!(!fixture.sumie_config().exists(), "{summary}");
+}
+
+#[test]
+fn skipped_diagnostics_escape_controls_and_hide_malformed_text() {
+    let fixture = Fixture::new("diagnostics");
+    let source = fixture.write("config\n\x1b", "bad\x1b\tkey = 1\nnot-an-assignment\n");
+    let summary = stdout(&fixture.import(Some(&source)));
+    let path = source.to_string_lossy();
+    let path = path.escape_debug();
+    assert_eq!(
+        summary,
+        format!("{path}:1: bad\\u{{1b}}\\tkey (skipped)\n{path}:2: (skipped)\n"),
+    );
+}
+
+#[test]
+fn refuses_unreadable_sources_instead_of_falling_back() {
+    let fixture = Fixture::new("unsafe-sources");
+    fixture.write("ghostty/config", "font-size = 17\n");
+    let invalid = fixture.write("ghostty/config.ghostty", b"\xff");
+    let oversized = fixture.write("oversized", "font-size = 21\n");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&oversized)
+        .unwrap()
+        .set_len(1024 * 1024 + 1)
+        .unwrap();
+    for (source, path, message) in [
+        (None, &invalid, "valid UTF-8"),
+        (Some(oversized.as_path()), &oversized, "exceeds 1 MiB"),
+        (Some(fixture.0.as_path()), &fixture.0, "not a regular file"),
+    ] {
+        let output = fixture.import(source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "imported {}", path.display());
+        assert!(stderr.contains(path.to_str().unwrap()), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!fixture.sumie_config().exists());
+    }
+    fs::remove_file(invalid).unwrap();
+    assert!(stdout(&fixture.import(None)).contains("font.size = 17"));
+}
+
+#[test]
+fn resolves_palette_indices_and_font_resets() {
+    let fixture = Fixture::new("repeated-settings");
+    let source = fixture.write(
+        "config",
+        "font-family = Before\nfont-family =\nfont-family = Middle\nfont-family = \"\"\n\
+         font-family = After\nfont-family = Fallback\n\
+         palette = 1=#010203\npalette = 2=#040506\npalette = 1=#070809\n",
+    );
+    stdout(&fixture.import(Some(&source)));
+    let config = sumie_config::load(&fixture.sumie_config()).unwrap();
+    assert_eq!(config.font.family(), "After");
+    assert_eq!(config.colors.palette()[1..3], [[7, 8, 9], [4, 5, 6]]);
+}
+
+#[test]
+fn discovers_defaults_in_platform_order_but_explicit_path_is_single_file() {
+    let fixture = Fixture::new("discovery");
+    let xdg = fixture.write(
+        "ghostty/config.ghostty",
+        "font-size = 12\nbackground = #010203\n",
+    );
+    fixture.write(
+        "Library/Application Support/com.mitchellh.ghostty/config",
+        "font-size = 15\nforeground = #040506\n",
+    );
+    fixture.write(
+        "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
+        "font-size = 16\n",
+    );
+    let summary = stdout(&fixture.import(Some(&xdg)));
+    assert!(summary.contains("font.size = 12"), "{summary}");
+    assert!(!summary.contains("colors.foreground"), "{summary}");
+    fs::remove_file(fixture.sumie_config()).unwrap();
+
+    let summary = stdout(&fixture.import(None));
+    assert!(summary.contains("colors.background"), "{summary}");
+    if cfg!(target_os = "macos") {
+        assert!(summary.contains("font.size = 16"), "{summary}");
+        assert!(summary.contains("colors.foreground"), "{summary}");
+    } else {
+        assert!(summary.contains("font.size = 12"), "{summary}");
+        assert!(!summary.contains("colors.foreground"), "{summary}");
+    }
 }

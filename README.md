@@ -126,10 +126,13 @@ If another sumie save is in progress, try again after it finishes. If the config
 symlink changed targets, reopen the edit before saving.
 
 Run `sumie config import ghostty [PATH]` to copy the font, colors and shortcuts
-from your Ghostty config (default `~/.config/ghostty/config`). It writes only
-what your sumie config does not set yet, skips conflicting shortcuts, and lists
-each skipped line. For repeated scalar settings, the last value wins; for
-`font-family`, the first family wins.
+from Ghostty. With no path, sumie looks in `$XDG_CONFIG_HOME/ghostty` (by
+default `~/.config/ghostty`). On macOS it also reads `config` and
+`config.ghostty` from `~/Library/Application Support/com.mitchellh.ghostty`
+after the XDG files. An explicit path reads only that file.
+sumie fills only unset settings, skips conflicting shortcuts, and lists each
+skipped line. The last scalar, palette color per index, or binding per trigger
+wins. For `font-family`, the first family after the last reset wins.
 Includes, themes and sequence shortcuts are not read.
 
 Run `sumie config show --defaults` for all options. To enable editor completion,
