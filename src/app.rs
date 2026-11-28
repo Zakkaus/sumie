@@ -378,13 +378,9 @@ impl Session {
         let panes = tab.layout.panes.iter();
         self.frame_log
             .painted(|| panes.filter(|&&(id, _)| tab.get(id).frame_dirty).count());
-        let final_frame = options.frames.is_some_and(|count| {
-            gpu.as_ref()
-                .is_some_and(|gpu| count == gpu.present_count() + 1)
-        });
-        let capture = gpu
-            .as_ref()
-            .is_some_and(|gpu| options.capture_path(gpu.present_count() + 1).is_some());
+        let next = gpu.as_ref().map(|gpu| gpu.present_count() + 1);
+        let final_frame = options.frames.is_some_and(|count| next == Some(count));
+        let capture = next.is_some_and(|next| options.capture_path(next).is_some());
         let sources =
             |id| Some(&tab.get(id).pane.terminal as &dyn sumie_core::graphics::ImageSource);
         let submitted = || self.frame_log.mark(frame_log::Stage::Submitted);
