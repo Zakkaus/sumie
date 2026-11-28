@@ -60,9 +60,13 @@ impl Snapshot {
     pub fn read(path: &Path) -> io::Result<Self> {
         let real_path = resolve_path(path)?;
         // Opened non-blocking and read only if regular, so a FIFO include cannot block here.
+        #[cfg(target_os = "linux")]
+        let nonblock = rustix::fs::OFlags::NONBLOCK.bits().cast_signed();
+        #[cfg(target_os = "macos")]
+        let nonblock = nix::fcntl::OFlag::O_NONBLOCK.bits();
         let opened = OpenOptions::new()
             .read(true)
-            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+            .custom_flags(nonblock)
             .open(&real_path);
         let (bytes, stat) = match opened {
             // Stat before reading: a save during the read then changes the stat a write compares.
