@@ -23,17 +23,17 @@ pub(crate) struct Layout {
 impl Layout {
     pub(crate) fn new(model: &Model, width: usize, height: usize) -> Self {
         let mut bottom = height.saturating_sub(1);
-        let mut footer = || {
-            if bottom == 0 {
+        let mut footer = |reserved| {
+            if bottom <= reserved {
                 return None;
             }
             let row = bottom;
             bottom -= 1;
             Some(row)
         };
-        let prompt = model.mode.line().and_then(|_| footer());
-        let notice = model.notice().and_then(|_| footer());
-        let keys = footer();
+        let prompt = model.mode.line().and_then(|_| footer(0));
+        let notice = model.notice().and_then(|_| footer(1));
+        let keys = footer(1);
         let end = bottom + 1;
         let side_by_side = width >= SIDE_BY_SIDE;
         let help_height = if side_by_side {

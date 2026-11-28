@@ -1,6 +1,8 @@
 use std::{
     os::fd::OwnedFd,
     process::{self, Child, Command, Stdio},
+    sync::mpsc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -11,7 +13,8 @@ use nix::{
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::{FdFlags, fcntl_dupfd_cloexec, fcntl_setfd},
-    process::{Pid, Signal, kill_process},
+    process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid},
+    termios::{Winsize, tcsetwinsize},
 };
 
 use super::{ENTER, LEAVE, Terminal, run};
@@ -154,4 +157,55 @@ fn restores_keyboard_protocol_after_cancelling_recording() {
     rustix::io::write(&pty.master, b"q").unwrap();
     read_until(&pty.master, &mut output, b"\x1b[<u");
     assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
+fn suspend_restores_terminal_and_resume_repaints_recording() {
+    let pty = pty();
+    let original = tcgetattr(&pty.slave).unwrap();
+    let mut child = spawn("signal", &pty.slave);
+    let pid = Pid::from_child(&child.0);
+    let mut output = Vec::new();
+    read_until(&pty.master, &mut output, ENTER);
+    rustix::io::write(&pty.master, b"5\r").unwrap();
+    read_until(&pty.master, &mut output, b"\x1b[=3u");
+
+    kill_process(pid, Signal::TSTP).unwrap();
+    read_until(&pty.master, &mut output, LEAVE);
+    let (send, receive) = mpsc::channel();
+    let wait = thread::spawn(move || {
+        let status = waitid(WaitId::Pid(pid), WaitIdOptions::STOPPED)
+            .unwrap()
+            .unwrap();
+        let _ = send.send(status.stopped());
+    });
+    assert!(receive.recv_timeout(Duration::from_secs(5)).unwrap());
+    wait.join().unwrap();
+    assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
+
+    tcsetwinsize(
+        &pty.slave,
+        Winsize {
+            ws_row: 1,
+            ws_col: 1,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    kill_process(pid, Signal::CONT).unwrap();
+    output.clear();
+    read_until(&pty.master, &mut output, ENTER);
+    read_until(
+        &pty.master,
+        &mut output,
+        "\x1b[=3u\x1b[?25l\x1b[H\x1b[K…".as_bytes(),
+    );
+    assert_ne!(tcgetattr(&pty.slave).unwrap(), original);
+
+    kill_process(pid, Signal::TERM).unwrap();
+    output.clear();
+    read_until(&pty.master, &mut output, LEAVE);
+    assert!(child.0.wait().unwrap().success());
+    assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
 }

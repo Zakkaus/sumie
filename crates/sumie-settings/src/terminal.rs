@@ -6,8 +6,9 @@ use rustix::{
     termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr},
 };
 use signal_hook::{
-    consts::{SIGHUP, SIGINT, SIGTERM, SIGWINCH},
+    consts::{SIGCONT, SIGHUP, SIGINT, SIGTERM, SIGTSTP, SIGWINCH},
     iterator::{backend::SignalDelivery, exfiltrator::SignalOnly},
+    low_level::emulate_default_handler,
 };
 
 use crate::{
@@ -44,6 +45,12 @@ impl Terminal {
         tcsetattr(&stdin, OptionalActions::Now, &raw)?;
         write(ENTER)?;
         Ok(terminal)
+    }
+
+    fn suspend(self) -> io::Result<Self> {
+        drop(self);
+        emulate_default_handler(SIGTSTP)?;
+        Self::enter()
     }
 
     fn size() -> io::Result<(usize, usize)> {
@@ -99,13 +106,12 @@ pub(crate) fn run(model: &mut Model) -> io::Result<()> {
         reader,
         writer,
         SignalOnly,
-        [SIGINT, SIGTERM, SIGHUP, SIGWINCH],
+        [SIGINT, SIGTERM, SIGHUP, SIGWINCH, SIGTSTP, SIGCONT],
     )?;
-    let _terminal = Terminal::enter()?;
-    event_loop(model, &mut signals)
+    event_loop(model, &mut signals, Terminal::enter()?)
 }
 
-fn event_loop(model: &mut Model, signals: &mut Signals) -> io::Result<()> {
+fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) -> io::Result<()> {
     let stdin = io::stdin();
     let mut decoder = Decoder::default();
     let mut screen = Screen::default();
@@ -147,20 +153,24 @@ fn event_loop(model: &mut Model, signals: &mut Signals) -> io::Result<()> {
             Err(error) => return Err(error.into()),
             Ok(_) => {}
         }
-        let input = fds[1].revents();
         if !fds[0].revents().is_empty() {
-            let mut resize = false;
+            let mut suspend = false;
             for signal in signals.pending() {
-                if signal != SIGWINCH {
-                    return Ok(());
+                match signal {
+                    SIGTSTP => suspend = true,
+                    SIGCONT | SIGWINCH => (),
+                    _ => return Ok(()),
                 }
-                resize = true;
             }
-            if resize {
-                size = Terminal::size()?;
-                dirty = true;
+            if suspend {
+                terminal = terminal.suspend()?;
+                decoder = Decoder::default();
             }
+            size = Terminal::size()?;
+            dirty = true;
+            continue;
         }
+        let input = fds[1].revents();
         if input.contains(PollFlags::IN) {
             let n = match rustix::io::read(&stdin, &mut bytes) {
                 Ok(0) => return Ok(()),
