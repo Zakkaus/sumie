@@ -44,8 +44,8 @@ pub enum WriteError {
     Invalid(Vec<Error>),
     #[error("cannot write {path}: {reason}")]
     Refused { path: PathBuf, reason: Refusal },
-    /// Another program kept saving the file while it was being replaced.
-    #[error("{path} kept changing while it was being saved")]
+    /// Another save is in progress or the file kept changing before replacement.
+    #[error("{path} is busy; try saving again")]
     Busy { path: PathBuf },
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
@@ -134,8 +134,17 @@ pub fn save(
         path: snapshot.path.clone(),
         source,
     };
+    let conflict = || WriteError::Conflict {
+        path: snapshot.path.clone(),
+        key: key.to_owned(),
+    };
+    let _lock = write::lock(snapshot)?;
     for _ in 0..=RESTARTS {
-        let current = Snapshot::read(&snapshot.path).map_err(failed)?;
+        let target = load::resolve_path(&snapshot.path).map_err(failed)?;
+        if target != snapshot.real_path {
+            return Err(conflict());
+        }
+        let current = Snapshot::read_resolved(&snapshot.path, target).map_err(failed)?;
         let before = problems(main, &current, &current.bytes);
         if before.iter().any(suspends) {
             return Err(WriteError::Invalid(before));
@@ -157,10 +166,7 @@ pub fn save(
                     .as_ref()
                     .and_then(|table| lookup(table, key))
         {
-            return Err(WriteError::Conflict {
-                path: snapshot.path.clone(),
-                key: key.to_owned(),
-            });
+            return Err(conflict());
         }
         let text = edited(&current.bytes, key, value).map_err(failed)?;
         let after = problems(main, &current, text.as_bytes());
@@ -245,6 +251,12 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
                 .ok_or_else(|| invalid(&format_args!("{parent} is not a table")))?,
             None => root,
         };
+        if let Some(array) = table.get_mut(name).and_then(Item::as_array_mut)
+            && let Some(values) = value.as_array()
+        {
+            edit_array(array, values)?;
+            return Ok(document.to_string());
+        }
         let mut new = to_edit(value);
         // Assign in place: the key keeps the comments above it, the value its spacing and
         // trailing comment.
@@ -263,6 +275,64 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
         table.remove(name);
     }
     Ok(document.to_string())
+}
+
+fn edit_array(array: &mut toml_edit::Array, values: &[Value]) -> io::Result<()> {
+    let refuse = || io::Error::other("the list edit would detach a comment");
+    for (index, value) in values.iter().enumerate() {
+        let existing = (index..array.len()).find(|&i| {
+            array.get(i).and_then(toml_edit::Value::as_str) == value.as_str() && value.is_str()
+        });
+        if existing == Some(index) {
+            continue;
+        }
+        let item = if let Some(i) = existing {
+            if [index, i, i + 1]
+                .into_iter()
+                .any(|next| inline_note(array, next).is_some())
+            {
+                return Err(refuse());
+            }
+            array.remove(i)
+        } else {
+            let mut item = to_edit(value);
+            if let Some((note, rest)) = inline_note(array, index) {
+                if index != array.len() {
+                    return Err(refuse());
+                }
+                item.decor_mut().set_prefix(format!("{note}\n "));
+                array.set_trailing(format!("\n{rest}"));
+            }
+            item
+        };
+        array.insert_formatted(index, item);
+    }
+    let comment = |part: Option<&toml_edit::RawString>| {
+        part.and_then(toml_edit::RawString::as_str)
+            .is_some_and(|s| s.contains('#'))
+    };
+    while array.len() > values.len() {
+        if inline_note(array, array.len()).is_some() {
+            return Err(refuse());
+        }
+        let item = array.remove(array.len() - 1);
+        if comment(item.decor().prefix())
+            || comment(item.decor().suffix())
+            || (!item.is_str() && item.to_string().contains('#'))
+        {
+            return Err(refuse());
+        }
+    }
+    Ok(())
+}
+
+// toml_edit stores a note after a comma on the following element or the array tail.
+fn inline_note(array: &toml_edit::Array, next: usize) -> Option<(&str, &str)> {
+    let prefix = array
+        .get(next)
+        .map_or(Some(array.trailing()), |item| item.decor().prefix())?;
+    let (line, rest) = prefix.as_str()?.split_once('\n')?;
+    line.contains('#').then_some((line, rest))
 }
 
 fn to_edit(value: &Value) -> toml_edit::Value {

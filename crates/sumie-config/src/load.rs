@@ -43,7 +43,7 @@ pub fn user_config_path() -> Option<PathBuf> {
 /// # Errors
 /// Returns the path of an unreadable file or the first problem in the first invalid file.
 pub fn load(path: &Path) -> Result<Config, Error> {
-    load_visited(path, &mut |_| {})
+    check(path).map_err(first_error)
 }
 
 /// Load like [`load`], but report every problem in the first invalid file, in file order.
@@ -54,9 +54,18 @@ pub fn check(path: &Path) -> Result<Config, Vec<Error>> {
     check_visited(path, &mut |_| {})
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn load_visited(path: &Path, visit: &mut impl FnMut(&Path)) -> Result<Config, Error> {
-    check_visited(path, visit)
-        .map_err(|errors| errors.into_iter().next().expect("errors are never empty"))
+    // The macOS watch child isolates a stalled filesystem read from the GUI.
+    #[cfg(target_os = "macos")]
+    let result = check_with(path, visit, &mut |path| fs::read_to_string(path));
+    #[cfg(target_os = "linux")]
+    let result = check_visited(path, visit);
+    result.map_err(first_error)
+}
+
+fn first_error(errors: Vec<Error>) -> Error {
+    errors.into_iter().next().expect("errors are never empty")
 }
 
 fn check_visited(path: &Path, visit: &mut impl FnMut(&Path)) -> Result<Config, Vec<Error>> {
@@ -64,7 +73,7 @@ fn check_visited(path: &Path, visit: &mut impl FnMut(&Path)) -> Result<Config, V
 }
 
 pub(crate) fn read_file(path: &Path) -> io::Result<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use rustix::fs::{Mode, OFlags, open};
 
@@ -76,7 +85,7 @@ pub(crate) fn read_file(path: &Path) -> io::Result<String> {
         }
         io::read_to_string(file)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     fs::read_to_string(path)
 }
 
@@ -94,7 +103,7 @@ pub(super) fn resolve_path(path: &Path) -> io::Result<PathBuf> {
 fn absent(path: &Path) -> io::Result<PathBuf> {
     // Linux's symlink traversal limit also bounds a loop here.
     const MAX_LINKS: usize = 40;
-    let mut path = path.to_owned();
+    let mut path = std::path::absolute(path)?;
     for _ in 0..MAX_LINKS {
         let target = match fs::read_link(&path) {
             Ok(target) => target,
@@ -106,9 +115,7 @@ fn absent(path: &Path) -> io::Result<PathBuf> {
                 ) =>
             {
                 return match (path.parent(), path.file_name()) {
-                    (Some(parent), Some(name)) if parent.exists() => {
-                        Ok(fs::canonicalize(parent)?.join(name))
-                    }
+                    (Some(parent), Some(name)) => Ok(resolve_path(parent)?.join(name)),
                     _ => Ok(path),
                 };
             }

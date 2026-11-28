@@ -119,6 +119,8 @@ replacing their shortcuts. Set `settings-vim-keys = false` to disable the
 Use ←/→ or Enter to edit other options, `/` to search, and `r` to remove
 the selected override and reveal the value from a lower-priority include or
 the built-in default. sumie saves each change immediately. Press Esc or `q` to quit.
+If another sumie save is in progress, try again after it finishes. If the config
+symlink changed targets, reopen the edit before saving.
 
 Run `sumie config import ghostty [PATH]` to copy the font, colors and shortcuts
 from your Ghostty config (default `~/.config/ghostty/config`). It writes only

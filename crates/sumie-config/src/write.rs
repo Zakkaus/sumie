@@ -1,14 +1,16 @@
 //! Replace one settings file by rename without losing a save made since it was read.
 //!
-//! Editors honor no cross-process lock, so a save in the microseconds between the last
-//! identity check and the rename can still be lost; that window is documented, not closed.
+//! The target directory's lock serializes sumie saves. Editors that ignore it can still
+//! save between the last identity check and the rename.
 
 use std::{
     fs::{self, File, OpenOptions, Permissions},
     io::{self, Write as _},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
     path::{Path, PathBuf},
 };
+
+use rustix::fs::{Mode, OFlags, open};
 
 use crate::{WriteError, load::resolve_path};
 
@@ -33,6 +35,7 @@ pub(crate) struct Stat {
     mtime: (i64, i64),
     ctime: (i64, i64),
     pub(crate) uid: u32,
+    pub(crate) gid: u32,
     pub(crate) nlink: u64,
     mode: u32,
 }
@@ -46,6 +49,7 @@ impl Stat {
             mtime: (metadata.mtime(), metadata.mtime_nsec()),
             ctime: (metadata.ctime(), metadata.ctime_nsec()),
             uid: metadata.uid(),
+            gid: metadata.gid(),
             nlink: metadata.nlink(),
             mode: metadata.mode() & 0o7777,
         }
@@ -58,7 +62,10 @@ impl Snapshot {
     /// # Errors
     /// Returns an error if the file or its directory cannot be read.
     pub fn read(path: &Path) -> io::Result<Self> {
-        let real_path = resolve_path(path)?;
+        Self::read_resolved(path, resolve_path(path)?)
+    }
+
+    pub(crate) fn read_resolved(path: &Path, real_path: PathBuf) -> io::Result<Self> {
         // Opened non-blocking and read only if regular, so a FIFO include cannot block here.
         #[cfg(target_os = "linux")]
         let nonblock = rustix::fs::OFlags::NONBLOCK.bits().cast_signed();
@@ -105,6 +112,40 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+pub(crate) fn lock(snapshot: &Snapshot) -> Result<File, WriteError> {
+    let failed = |error| {
+        refusal(error).map_or_else(
+            |source| WriteError::Io {
+                path: snapshot.path.clone(),
+                source,
+            },
+            |reason| WriteError::Refused {
+                path: snapshot.path.clone(),
+                reason,
+            },
+        )
+    };
+    let dir = snapshot
+        .real_path
+        .parent()
+        .ok_or_else(|| failed(io::ErrorKind::InvalidInput.into()))?;
+    if snapshot.stat.is_none() {
+        fs::create_dir_all(dir).map_err(failed)?;
+    }
+    // The directory inode survives replacement and aliases of the target share it.
+    let file = File::from(
+        open(dir, OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
+            .map_err(|error| failed(error.into()))?,
+    );
+    file.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => WriteError::Busy {
+            path: snapshot.path.clone(),
+        },
+        fs::TryLockError::Error(error) => failed(error),
+    })?;
+    Ok(file)
+}
+
 /// Stage `text` beside `current.real_path`, then rename it over the file unless the file changed.
 pub(crate) fn replace(current: &Snapshot, text: &[u8]) -> Result<Replaced, WriteError> {
     let path = &current.real_path;
@@ -122,31 +163,34 @@ pub(crate) fn replace(current: &Snapshot, text: &[u8]) -> Result<Replaced, Write
     let dir = path
         .parent()
         .ok_or_else(|| failed(io::ErrorKind::InvalidInput.into()))?;
-    if current.stat.is_none() {
-        fs::create_dir_all(dir).map_err(|error| refusal(error).map_or_else(failed, refused))?;
-    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let staged = dir.join(format!(".{name}.sumie-{}", std::process::id()));
-    let file = create(&staged).map_err(|error| refusal(error).map_or_else(failed, refused))?;
+    let mode = if current.stat.is_some() { 0o600 } else { 0o666 };
+    let file =
+        create(&staged, mode).map_err(|error| refusal(error).map_or_else(failed, refused))?;
     let discard = |error| {
         let _ = fs::remove_file(&staged);
         error
     };
+    if let Some(original) = current.stat {
+        let metadata = file.metadata().map_err(|error| discard(failed(error)))?;
+        if original.uid != metadata.uid() {
+            return Err(discard(refused(Refusal::Owner)));
+        }
+        if original.gid != metadata.gid() {
+            fchown(&file, None, Some(original.gid))
+                .map_err(|error| discard(refusal(error).map_or_else(failed, refused)))?;
+        }
+    }
     stage(file, current.stat, text)
         .map_err(|error| discard(refusal(error).map_or_else(failed, refused)))?;
-    // The staged file belongs to the effective user, so a differing owner means the rename
-    // would hand the settings to another user.
-    let staged_uid = fs::metadata(&staged)
-        .map_err(|error| discard(failed(error)))?
-        .uid();
-    if current.stat.is_some_and(|stat| stat.uid != staged_uid) {
-        return Err(discard(refused(Refusal::Owner)));
-    }
     #[cfg(test)]
     if let Some(hook) = BEFORE_COMPARE.take() {
         hook();
     }
-    if stat(path).map_err(|error| discard(failed(error)))? != current.stat {
+    if stat(path).map_err(|error| discard(failed(error)))? != current.stat
+        || resolve_path(&current.path).map_err(|error| discard(failed(error)))? != *path
+    {
         let _ = fs::remove_file(&staged);
         return Ok(Replaced::Changed);
     }
@@ -171,12 +215,12 @@ fn confirm(current: &Snapshot, dir: &Path, text: &[u8]) -> io::Result<Snapshot> 
     Ok(written)
 }
 
-fn create(staged: &Path) -> io::Result<File> {
+fn create(staged: &Path, mode: u32) -> io::Result<File> {
     let open = || {
         OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o666)
+            .mode(mode)
             .open(staged)
     };
     match open() {
@@ -190,10 +234,13 @@ fn create(staged: &Path) -> io::Result<File> {
 }
 
 fn stage(mut file: File, original: Option<Stat>, text: &[u8]) -> io::Result<()> {
+    file.write_all(text)?;
     if let Some(stat) = original {
         file.set_permissions(Permissions::from_mode(stat.mode))?;
+        if file.metadata()?.mode() & 0o7777 != stat.mode {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
     }
-    file.write_all(text)?;
     file.sync_all()
 }
 

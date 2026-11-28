@@ -223,8 +223,8 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
                        ".map(|line| format!(\"{line}\\n\")).collect())\n"),
           "test edit::tests::edit_keeps_comments_and_order ... FAILED")
     probe("settings write skips the identity check", "test", "crates/sumie-config/src/write.rs",
-          replace_once("discard(failed(error)))? != current.stat {",
-                       "discard(failed(error)))? != current.stat && false {"),
+          replace_once("discard(failed(error)))? != current.stat\n",
+                       "discard(failed(error)))? != current.stat && false\n"),
           "test edit::tests::rebase_on_foreign_write ... FAILED")
     probe("wide cell split", "test", VT,
           replace_once("ffi::CELL_WIDE_WIDE => 2,", "ffi::CELL_WIDE_WIDE => 1,"),

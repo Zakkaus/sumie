@@ -1,6 +1,6 @@
 use std::{
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, fchown, symlink},
     path::Path,
     time::{Duration, Instant},
 };
@@ -56,6 +56,25 @@ fn edit_keeps_comments_and_order() {
     let config = load(&main).unwrap();
     assert!(config.cursor.blink() && !config.scroll.smooth());
     assert_eq!(config.font.weight(), Some(500));
+}
+
+#[test]
+fn list_edits_keep_comments_with_their_entries() {
+    let scratch = Scratch::new("edit-list-comments");
+    let main = scratch.0.join("sumie.toml");
+    for name in ["a.toml", "b.toml", "c.toml"] {
+        fs::write(scratch.0.join(name), "").unwrap();
+    }
+    let original = "include = [\n  # local\n  'a.toml', # first\n  'b.toml', # second\n]\n";
+    fs::write(&main, original).unwrap();
+    let appended = super::parse_list("['a.toml', 'b.toml', 'c.toml']").unwrap();
+    set(&main, "include", &appended).unwrap();
+    let saved = text(&main);
+    assert!(saved.contains("# local\n  'a.toml', # first\n  'b.toml', # second\n"));
+    assert!(saved.ends_with("\"c.toml\",\n]\n"));
+    let removed = super::parse_list("['a.toml', 'c.toml']").unwrap();
+    assert!(set(&main, "include", &removed).is_err());
+    assert_eq!(text(&main), saved);
 }
 
 #[test]
@@ -143,6 +162,38 @@ fn rebase_on_foreign_write() {
 }
 
 #[test]
+fn sumie_saves_cannot_overlap() {
+    let scratch = Scratch::new("edit-lock");
+    let main = scratch.0.join("sumie.toml");
+    fs::write(&main, "[font]\nsize = 13.5\n").unwrap();
+    let snapshot = Snapshot::read(&main).unwrap();
+    let (other, other_snapshot) = (main.clone(), snapshot.clone());
+    write::BEFORE_COMPARE.set(Some(Box::new(move || {
+        let result = save(
+            &other,
+            &other_snapshot,
+            "cursor.blink",
+            Some(&Value::Boolean(false)),
+        );
+        assert!(matches!(result, Err(WriteError::Busy { .. })), "{result:?}");
+    })));
+    save(&main, &snapshot, "font.size", Some(&Value::Float(15.0))).unwrap();
+    save(
+        &main,
+        &snapshot,
+        "cursor.blink",
+        Some(&Value::Boolean(false)),
+    )
+    .unwrap();
+    let merged = load(&main).unwrap();
+    assert!(!merged.cursor.blink());
+    assert_eq!(
+        merged.font.logical_px().to_bits(),
+        (15.0 * crate::POINT_TO_PX).to_bits()
+    );
+}
+
+#[test]
 fn a_key_set_meanwhile_in_an_overriding_file_is_a_conflict() {
     let scratch = Scratch::new("edit-shadow");
     let main = scratch.0.join("sumie.toml");
@@ -195,6 +246,36 @@ fn edits_that_add_problems_are_refused() {
 }
 
 #[test]
+fn saving_a_fifo_include_is_rejected_without_a_writer() {
+    let scratch = Scratch::new("edit-fifo");
+    let main = scratch.0.join("sumie.toml");
+    let fifo = scratch.0.join("fifo.toml");
+    let original = "[font]\nsize = 13.5\n";
+    fs::write(&main, original).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (send, recv) = std::sync::mpsc::channel();
+    let target = main.clone();
+    std::thread::spawn(move || {
+        let value = super::parse_list("['fifo.toml']").unwrap();
+        send.send(set(&target, "include", &value)).unwrap();
+    });
+    let result = recv
+        .recv_timeout(Duration::from_secs(2))
+        .expect("validating a FIFO without a writer blocked");
+    assert!(
+        matches!(&result, Err(WriteError::Invalid(errors)) if matches!(&errors[..], [crate::Error::Invalid { message: crate::Problem::Read { path, .. }, .. }] if *path == fifo)),
+        "{result:?}"
+    );
+    assert_eq!(text(&main), original);
+}
+
+#[test]
 fn unsafe_targets_are_refused_cleanly() {
     let scratch = Scratch::new("edit-refusals");
     let main = scratch.0.join("sumie.toml");
@@ -240,6 +321,41 @@ fn unsafe_targets_are_refused_cleanly() {
         .collect();
     names.sort();
     assert_eq!(names, ["locked", "sumie.toml"]);
+}
+
+#[test]
+fn save_keeps_group_or_refuses_replacement() {
+    let scratch = Scratch::new("edit-group");
+    let main = scratch.0.join("sumie.toml");
+    let original = "[font]\nsize = 13.5\n";
+    fs::write(&main, original).unwrap();
+    let file = fs::File::open(&main).unwrap();
+    let inherited = file.metadata().unwrap().gid();
+    let gid = rustix::process::getgroups()
+        .unwrap()
+        .into_iter()
+        .map(rustix::process::Gid::as_raw)
+        .find(|&gid| gid != inherited)
+        .unwrap_or(inherited ^ 1);
+    if fchown(&file, None, Some(gid)).is_ok() {
+        file.set_permissions(fs::Permissions::from_mode(0o640))
+            .unwrap();
+        set(&main, "font.size", &Value::Float(15.0)).unwrap();
+        let written = fs::metadata(&main).unwrap();
+        assert_eq!((written.gid(), written.mode() & 0o7777), (gid, 0o640));
+    } else {
+        // A user with no other group can still test refusal with an inaccessible group ID.
+        let mut snapshot = Snapshot::read(&main).unwrap();
+        snapshot.stat.as_mut().unwrap().gid = gid;
+        assert!(matches!(
+            write::replace(&snapshot, b"[font]\n"),
+            Err(WriteError::Refused {
+                reason: Refusal::Permission,
+                ..
+            })
+        ));
+        assert_eq!(text(&main), original);
+    }
 }
 
 #[test]
@@ -297,6 +413,41 @@ fn symlinks_modes_and_watch_survive_writes() {
         assert_eq!(metadata.permissions().mode() & 0o7777, mode, "{real}");
     }
     assert_eq!(fs::read_dir(&dotfiles).unwrap().count(), 2);
+}
+
+#[test]
+fn a_retargeted_symlink_conflicts_before_and_during_save() {
+    let scratch = Scratch::new("edit-retarget");
+    let (main, a, b) = (
+        scratch.0.join("sumie.toml"),
+        scratch.0.join("a.toml"),
+        scratch.0.join("b.toml"),
+    );
+    let original = "[font]\nsize = 13.5\n";
+    fs::write(&a, original).unwrap();
+    fs::write(&b, original).unwrap();
+    for during_save in [false, true] {
+        symlink(&a, &main).unwrap();
+        let snapshot = Snapshot::read(&main).unwrap();
+        let (link, target) = (main.clone(), b.clone());
+        let retarget = move || {
+            fs::remove_file(&link).unwrap();
+            symlink(target, link).unwrap();
+        };
+        if during_save {
+            write::BEFORE_COMPARE.set(Some(Box::new(retarget)));
+        } else {
+            retarget();
+        }
+        let result = save(&main, &snapshot, "font.size", Some(&Value::Float(15.0)));
+        assert!(
+            matches!(result, Err(WriteError::Conflict { .. })),
+            "{result:?}"
+        );
+        assert_eq!(text(&a), original);
+        assert_eq!(text(&b), original);
+        fs::remove_file(&main).unwrap();
+    }
 }
 
 #[test]
