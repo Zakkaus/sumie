@@ -60,13 +60,13 @@ impl Locale {
         {
             "ja" => Self::Ja,
             "zh" => {
-                // A three-letter extlang can precede the script.
-                let script = parts.clone().find(|part| part.len() != 3).filter(|part| {
-                    part.len() == 4 && part.bytes().all(|b| b.is_ascii_alphabetic())
-                });
-                match script {
+                match parts
+                    .clone()
+                    .find(|p| p.len() == 4 && p.bytes().all(|b| b.is_ascii_alphabetic()))
+                {
                     Some(part) if part.eq_ignore_ascii_case("Hant") => Self::ZhTw,
-                    None if parts.any(|part| {
+                    Some(part) if part.eq_ignore_ascii_case("Hans") => Self::ZhCn,
+                    _ if parts.any(|part| {
                         ["TW", "HK", "MO"]
                             .iter()
                             .any(|region| part.eq_ignore_ascii_case(region))
