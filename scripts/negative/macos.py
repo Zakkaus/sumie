@@ -245,8 +245,8 @@ def macos_controls():
         # The unused macos_shortcut is only a warning, so the build runs and left Option+1
         # selects a tab instead of typing ESC 1.
         probe("Linux Alt+digit tab aliases on macOS", "macos-keys", "crates/sumie-core/src/shortcuts.rs",
-              replace_once("            Platform::MacOS => macos_shortcut(physical, modifiers, has_splits),\n",
-                           "            Platform::MacOS => linux_shortcut(physical, symbol, modifiers, has_splits),\n"),
+              replace_once("        Platform::MacOS => macos_shortcut(physical, modifiers, has_splits),\n",
+                           "        Platform::MacOS => linux_shortcut(physical, symbol, modifiers, has_splits),\n"),
               "keys: option: left Option: recorded 1b61 instead of 1b611b31")
         probe("Cmd+Z zooms the pane", "macos-keys", "crates/sumie-core/src/shortcuts.rs",
               replace_once("        'w' => Shortcut::Tab(TabAction::Close),\n",
