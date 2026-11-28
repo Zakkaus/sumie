@@ -292,13 +292,17 @@ fn saving_a_fifo_include_is_rejected_without_a_writer() {
     let fifo = scratch.0.join("fifo.toml");
     let original = "[font]\nsize = 13.5\n";
     fs::write(&main, original).unwrap();
-    assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success()
-    );
+    // Forking a helper can inherit another test's directory lock until exec.
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+        mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR).unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use nix::{sys::stat::Mode, unistd::mkfifo};
+        mkfifo(&fifo, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    }
     let (send, recv) = std::sync::mpsc::channel();
     let target = main.clone();
     std::thread::spawn(move || {
