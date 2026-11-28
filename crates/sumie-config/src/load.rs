@@ -69,24 +69,41 @@ fn first_error(errors: Vec<Error>) -> Error {
 }
 
 fn check_visited(path: &Path, visit: &mut impl FnMut(&Path)) -> Result<Config, Vec<Error>> {
-    check_with(path, visit, &mut read_file)
+    check_with(path, visit, &mut |path| read_file(path, None))
 }
 
-pub(crate) fn read_file(path: &Path) -> io::Result<String> {
+/// Read a UTF-8 configuration file, optionally with a byte limit.
+/// On Unix, open nonblocking and require a regular file, so a FIFO cannot block the caller.
+///
+/// # Errors
+/// Returns an error if opening or reading fails, the file is not UTF-8, or it exceeds the limit.
+pub fn read_file(path: &Path, max_bytes: Option<u64>) -> io::Result<String> {
+    use io::Read as _;
+
     #[cfg(unix)]
-    {
+    let file = {
         use rustix::fs::{Mode, OFlags, open};
 
         // Check the opened file, so a replacement FIFO cannot block between stat and open.
         let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY;
-        let file = fs::File::from(open(path, flags, Mode::empty())?);
-        if !file.metadata()?.is_file() {
-            return Err(io::Error::other("not a regular file"));
-        }
-        io::read_to_string(file)
-    }
+        fs::File::from(open(path, flags, Mode::empty())?)
+    };
     #[cfg(not(unix))]
-    fs::read_to_string(path)
+    let file = fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let Some(max_bytes) = max_bytes else {
+        return io::read_to_string(file);
+    };
+    let mut reader = file.take(max_bytes.saturating_add(1));
+    let text = io::read_to_string(&mut reader);
+    if reader.limit() == 0 {
+        return Err(io::Error::other(format!(
+            "configuration exceeds {max_bytes} bytes"
+        )));
+    }
+    text
 }
 
 #[cfg(unix)]

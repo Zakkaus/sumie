@@ -162,14 +162,17 @@ fn skips_super_keybinds() {
 #[test]
 fn fails_without_a_source() {
     let fixture = Fixture::new("missing");
-    let output = fixture.import(None);
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("No Ghostty configuration file found"),
-        "{stderr}"
-    );
-    assert!(!fixture.sumie_config().exists());
+    let missing = fixture.0.join("missing");
+    for source in [None, Some(missing.as_path())] {
+        let output = fixture.import(source);
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("No Ghostty configuration file found"),
+            "{stderr}"
+        );
+        assert!(!fixture.sumie_config().exists());
+    }
 }
 
 #[test]
@@ -215,7 +218,11 @@ fn refuses_unreadable_sources_instead_of_falling_back() {
         .unwrap();
     for (source, path, message) in [
         (None, &invalid, "valid UTF-8"),
-        (Some(oversized.as_path()), &oversized, "exceeds 1 MiB"),
+        (
+            Some(oversized.as_path()),
+            &oversized,
+            "exceeds 1048576 bytes",
+        ),
         (Some(fixture.0.as_path()), &fixture.0, "not a regular file"),
     ] {
         let output = fixture.import(source);

@@ -193,7 +193,7 @@ fn problems(main: &Path, current: &Snapshot, text: &[u8]) -> Vec<Error> {
             String::from_utf8(text.to_vec())
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
         } else {
-            load::read_file(path)
+            load::read_file(path, None)
         }
     };
     load::check_with(main, &mut |_| {}, &mut read)

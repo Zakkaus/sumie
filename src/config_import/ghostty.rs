@@ -30,7 +30,8 @@ pub(super) fn parse(sources: &[(PathBuf, String)]) -> Vec<Setting<'_>> {
     let mut palette = [false; 16];
     let mut font_reset = false;
     for (path, text) in sources.iter().rev() {
-        for (raw, line) in text.lines().rev().zip((1..=text.lines().count()).rev()) {
+        let lines: Vec<_> = text.lines().collect();
+        for (index, raw) in lines.into_iter().enumerate().rev() {
             let raw = raw.trim();
             if raw.is_empty() || raw.starts_with('#') {
                 continue;
@@ -69,7 +70,7 @@ pub(super) fn parse(sources: &[(PathBuf, String)]) -> Vec<Setting<'_>> {
             });
             settings.push(Setting {
                 path,
-                line,
+                line: index + 1,
                 key: assignment.map(|(key, _)| key),
                 value,
             });
