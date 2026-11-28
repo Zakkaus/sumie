@@ -117,6 +117,27 @@ fn a_slow_system_wide_lookup_is_pending_after_the_wait() {
     }
 }
 
+#[test]
+fn an_answer_another_lookup_took_is_not_queried_again() {
+    let mut discovery = Discovery::new("Menlo", None).unwrap();
+    discovery.system_wide_delay = Duration::from_millis(200);
+    let style = FontStyle::default();
+    for ch in ['水', '火'] {
+        let _ = discovery.find_system_wide(ch, style);
+    }
+    // The worker answers in order, so the lookup that takes 火's answer also takes 水's.
+    discovery
+        .resolve_system_wide('火', style)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let found = discovery.find_system_wide('水', style);
+    assert!(
+        !matches!(found, Err(FontError::MissingGlyph { pending: true, .. })),
+        "the taken answer was not used"
+    );
+    let worker = discovery.system_wide.as_ref().unwrap();
+    assert!(worker.sent.is_empty(), "queried again: {:?}", worker.sent);
+}
+
 /// Distinct advances of a few narrow and wide characters in the primary face.
 fn primary_advances(fonts: &FontSystem) -> Vec<f32> {
     let face = &fonts.faces[0];
