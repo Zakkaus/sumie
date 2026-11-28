@@ -144,14 +144,17 @@ pub fn settings() -> Vec<SettingInfo> {
     settings
 }
 
-type Entries<'a> = Box<dyn Iterator<Item = (&'a String, &'a Value)> + 'a>;
-
-fn split(properties: &Value) -> (Entries<'_>, Entries<'_>) {
+fn split(
+    properties: &Value,
+) -> (
+    impl Iterator<Item = (&String, &Value)>,
+    impl Iterator<Item = (&String, &Value)>,
+) {
     let entries = properties.as_object().into_iter().flatten();
     let is_table = |(_, schema): &(&String, &Value)| schema.get("properties").is_some();
     (
-        Box::new(entries.clone().filter(is_table)),
-        Box::new(entries.filter(move |entry| !is_table(entry))),
+        entries.clone().filter(is_table),
+        entries.filter(move |entry| !is_table(entry)),
     )
 }
 

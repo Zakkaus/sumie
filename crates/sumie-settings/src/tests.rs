@@ -356,6 +356,24 @@ fn disabling_vim_keys_leaves_arrow_keys_active() {
 }
 
 #[test]
+fn two_rows_show_the_selected_setting() {
+    let dir = Scratch::new();
+    let main = dir.file("sumie.toml", "language = 'en'\n[font]\nsize = 16.0\n");
+    let mut model = model(&main);
+    press(&mut model, [Key::Char('2'), Key::Down]);
+    let mut screen = Screen::default();
+    for width in [40, 100] {
+        let layout = Layout::new(&model, width, 2);
+        screen.render(&model, width, 2, &layout);
+        let selected = &screen.rows[1];
+        assert!(
+            selected.starts_with(">* Size ") && selected.contains(" 16"),
+            "{selected:?}"
+        );
+    }
+}
+
+#[test]
 fn render_wide_in_en_and_narrow_in_zh_tw() {
     use unicode_width::UnicodeWidthStr as _;
 

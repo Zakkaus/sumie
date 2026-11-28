@@ -31,6 +31,7 @@ Two edges are deliberately closed:
 ## Settings terminal UI
 
 `main` calls `sumie_settings::run` before any window, worker thread or GUI logger starts. It owns stdin, stdout and signal registrations on that thread until it returns. The terminal adapter uses rustix for termios, size and polling, and `signal-hook` for self-pipe notification. The scope guard restores termios and leaves the alternate screen on return; the panic hook restores both before forwarding the diagnostic. Hangup, interrupt, and termination restore the terminal and exit normally.
+On `SIGTSTP`, the guard restores the terminal before stopping. On resume the editor re-enters raw mode, restores recording if active, and repaints at the current terminal size.
 
 `sumie-config::EditValues` supplies each visible value and the snapshot of the file that defines it, using the same include traversal as write-back conflict detection. The editor calls `sumie-config::save` synchronously on that snapshot, then rereads the settings. Reset removes only the winning assignment, exposing an earlier include or the built-in default. The GUI picks up writes through its existing hot reload; no IPC is involved. Typed-invalid values from parseable files can be edited subject to the same write validation. Files with syntax or include errors must be repaired before the writer can validate changes.
 
