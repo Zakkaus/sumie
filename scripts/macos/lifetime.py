@@ -23,7 +23,8 @@ Each case starts a fresh `SUMIE_MACOS_CI_RUNNER=terminal` process with a throwaw
   exit          The last shell runs `exit`: the window closes and the process exits 0.
   cycle-quit    Quit while a cycle reaps: AppKit grants Quit and the runner exits 0.
   cycles        200 window open/close cycles in one process. Within 6 s of each close the
-                window drains, then each count settles at or below its peak in the first 10 cycles.
+                window drains, then each count settles at or below its peak in the first 10 cycles;
+                GPU region counts may exceed it by one, a cache macOS fills once.
                 Resource checks are recorded only under SUMIE_TIMING=record.
 SUMIE_LIFETIME_TRIGGER picks how Close or Quit enters AppKit: `runner` (the default:
 performClose:, terminate:), or, on the owner's Mac with Accessibility, `red` (a CG click on
@@ -44,7 +45,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cycles import CLEANUP, settled  # noqa: E402
+from cycles import CLEANUP, REGIONS, settled  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 CONFIG = '[font]\nfamily = "Menlo"\n\n[cursor]\nblink = false\n\n[window]\nconfirm-close = {confirm}\n'
@@ -505,13 +506,15 @@ def case_cycles(runner, _tool, result):
             break
         if number <= WARMUP:
             baseline, baseline_fds = {key: max(value, (baseline or {}).get(key, value)) for key, value in sample.items()}, fds
+            if number == WARMUP:
+                baseline.update({key: baseline[key] + 1 for key in REGIONS if key in baseline})
         else:
             for key, value in sample.items():
                 worst[key] = max(worst.get(key, value), value)
     result.update(baseline=baseline, worst=worst, drain_max=max(seconds), drain_median=statistics.median(seconds))
     print(f"cycles: {len(seconds)} of {CYCLES} drained, longest {max(seconds):.3f} s, "
           f"median {statistics.median(seconds):.3f} s from close to reaped")
-    print(f"{'':24}{'warm-up max':>14}{'worst later':>14}")
+    print(f"{'':24}{'allowed':>14}{'worst later':>14}")
     for key in baseline or {}:
         print(f"{key:24}{baseline[key]!s:>14}{worst.get(key, '-')!s:>14}")
     if RECORD:
