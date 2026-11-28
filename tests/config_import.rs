@@ -153,7 +153,7 @@ fn skips_conflicting_keybinds() {
 fn skips_super_keybinds() {
     let fixture = Fixture::new("super");
     let source = fixture.write("ghostty", "keybind = super+k=copy_to_clipboard\n");
-    let summary = stdout(&fixture.import(&source));
+    let summary = stdout(&fixture.import(Some(&source)));
     assert!(summary.contains(":1: keybind (skipped)"));
     let config = sumie_config::load(&fixture.sumie_config()).unwrap();
     assert!(config.keybinds.overrides().next().is_none());
