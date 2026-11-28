@@ -1,6 +1,7 @@
 """The macOS window gates: wake, keys, typed shell, pasteboard, frame slot, and close and Quit."""
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,23 @@ LIFETIME_TIMEOUT = 120
 ROUTE_CASES = ("close-button", "cmd-q", "menu-quit", "dock-quit", "minimized")
 # 200 cycles, with repeated resource probes after each reap.
 CYCLES_TIMEOUT = 900
+
+
+def run_check(script, *args, timeout):
+    """Run a check script in its own process group and return its exit status. On a timeout the
+    whole group goes, so the runner and tools it started do not outlive it; an interrupt is passed
+    on, since the group is not the terminal's foreground group."""
+    process = subprocess.Popen([sys.executable, ROOT / "scripts/macos" / script, *args], process_group=0)
+    try:
+        return process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+    except KeyboardInterrupt:
+        os.killpg(process.pid, signal.SIGINT)
+        process.wait()
+        raise
 
 
 def check_macos_wake():
@@ -76,8 +94,7 @@ def check_macos_frames(case):
         raise CannotCheck("the frame-slot checks need the macOS window server")
     binary = runner_binary()
     try:
-        return subprocess.run([sys.executable, ROOT / "scripts/macos/frames.py", case, binary],
-                              timeout=FRAME_TIMEOUT).returncode
+        return run_check("frames.py", case, binary, timeout=FRAME_TIMEOUT)
     except subprocess.TimeoutExpired:
         print(f"macos-{case}: the case timed out", file=sys.stderr)
         return 1
@@ -89,8 +106,7 @@ def check_macos_keys():
         raise CannotCheck("the keyboard check needs the macOS window server")
     binary = runner_binary()
     try:
-        return subprocess.run([sys.executable, ROOT / "scripts/macos/keys.py", binary],
-                              timeout=FRAME_TIMEOUT).returncode
+        return run_check("keys.py", binary, timeout=FRAME_TIMEOUT)
     except subprocess.TimeoutExpired:
         print("macos-keys: the check timed out", file=sys.stderr)
         return 1
@@ -103,8 +119,7 @@ def check_macos_shell():
         raise CannotCheck("the typed-shell check needs the macOS window server")
     binary = runner_binary()
     try:
-        return subprocess.run([sys.executable, ROOT / "scripts/macos/shell.py", binary],
-                              timeout=FRAME_TIMEOUT).returncode
+        return run_check("shell.py", binary, timeout=FRAME_TIMEOUT)
     except subprocess.TimeoutExpired:
         print("macos-shell: the check timed out", file=sys.stderr)
         return 1
@@ -116,8 +131,7 @@ def check_macos_ime():
         raise CannotCheck("the input-method check needs the macOS window server")
     binary = runner_binary()
     try:
-        return subprocess.run([sys.executable, ROOT / "scripts/macos/ime.py", binary],
-                              timeout=FRAME_TIMEOUT).returncode
+        return run_check("ime.py", binary, timeout=FRAME_TIMEOUT)
     except subprocess.TimeoutExpired:
         print("macos-ime: the check timed out", file=sys.stderr)
         return 1
@@ -129,8 +143,7 @@ def check_macos_pasteboard():
         raise CannotCheck("the pasteboard check needs the macOS window server")
     binary = runner_binary()
     try:
-        return subprocess.run([sys.executable, ROOT / "scripts/macos/pasteboard.py", binary],
-                              timeout=FRAME_TIMEOUT).returncode
+        return run_check("pasteboard.py", binary, timeout=FRAME_TIMEOUT)
     except subprocess.TimeoutExpired:
         print("macos-pasteboard: the check timed out", file=sys.stderr)
         return 1
@@ -147,8 +160,7 @@ def check_macos_routes():
     codes = []
     for case in ROUTE_CASES:
         try:
-            codes.append(subprocess.run([sys.executable, ROOT / "scripts/macos/routes.py", case, binary],
-                                        timeout=LIFETIME_TIMEOUT).returncode)
+            codes.append(run_check("routes.py", case, binary, timeout=LIFETIME_TIMEOUT))
         except subprocess.TimeoutExpired:
             print(f"macos-routes: {case}: the case timed out", file=sys.stderr)
             codes.append(1)
@@ -163,9 +175,8 @@ def check_macos_lifetime(cases):
     codes = []
     for case in cases:
         try:
-            codes.append(subprocess.run([sys.executable, ROOT / "scripts/macos/lifetime.py", case, binary],
-                                        timeout=CYCLES_TIMEOUT if case == "cycles" else LIFETIME_TIMEOUT
-                                        ).returncode)
+            codes.append(run_check("lifetime.py", case, binary,
+                                   timeout=CYCLES_TIMEOUT if case == "cycles" else LIFETIME_TIMEOUT))
         except subprocess.TimeoutExpired:
             print(f"macos-{case}: the case timed out", file=sys.stderr)
             codes.append(1)

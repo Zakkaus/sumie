@@ -222,13 +222,23 @@ pub fn run(callback: impl Callback) -> Result<()> {
 }
 
 fn control(proxy: &EventLoopProxy<Command>) {
-    for line in io::stdin().lines() {
+    forward(io::stdin().lines(), |command| {
+        proxy.send_event(command).is_ok()
+    });
+}
+
+/// Send each controller line's command until one is invalid or unreadable, or `send` fails.
+/// End of input means the controller is gone (a killed check), so it ends the runner the way
+/// an invalid command does.
+fn forward(lines: impl Iterator<Item = io::Result<String>>, mut send: impl FnMut(Command) -> bool) {
+    for line in lines {
         let command = line.map_or(Command::Invalid, |line| Command::parse(&line));
         let last = command == Command::Invalid;
-        if proxy.send_event(command).is_err() || last {
+        if !send(command) || last {
             return;
         }
     }
+    send(Command::Invalid);
 }
 
 struct RunnerHandler<F>(Handler<F>);
@@ -402,4 +412,19 @@ pub fn perform_close() -> bool {
     };
     window.performClose(None);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_controller_going_away_ends_the_runner() {
+        let mut sent = Vec::new();
+        forward(["report".to_owned()].into_iter().map(Ok), |command| {
+            sent.push(command);
+            true
+        });
+        assert_eq!(sent, [Command::Report, Command::Invalid]);
+    }
 }
