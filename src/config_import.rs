@@ -7,13 +7,13 @@ use std::{
     collections::BTreeSet,
     env,
     ffi::OsString,
-    fs,
-    io::{self, Read as _},
+    io,
     path::{Path, PathBuf},
 };
 
-use rustix::fs::{Mode, OFlags, open};
-use sumie_config::{Config, EditValues, Value, WriteError, format_list, save, user_config_path};
+use sumie_config::{
+    Config, EditValues, Value, WriteError, format_list, read_file, save, user_config_path,
+};
 use sumie_core::{Platform, binding_conflict};
 use sumie_locale::Locale;
 
@@ -112,37 +112,22 @@ fn import(source: Option<PathBuf>, destination: &Path, mut out: impl io::Write) 
 }
 
 fn read_sources(source: Option<PathBuf>) -> Result<Vec<(PathBuf, String)>> {
-    let explicit = source.is_some();
     let mut sources = Vec::new();
     for path in source.map_or_else(default_sources, |path| vec![path]) {
-        match read_source(&path) {
+        match read_file(&path, Some(MAX_SOURCE_BYTES)) {
             Ok(text) => {
                 sources.push((path, text));
                 if !cfg!(target_os = "macos") {
                     break;
                 }
             }
-            Err(error) if !explicit && error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
             Err(error) => {
                 return Err(format!("{}: {error}", path.to_string_lossy().escape_debug()).into());
             }
         }
     }
     Ok(sources)
-}
-
-fn read_source(path: &Path) -> io::Result<String> {
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY;
-    let file = fs::File::from(open(path, flags, Mode::empty())?);
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("not a regular file"));
-    }
-    let mut reader = file.take(MAX_SOURCE_BYTES + 1);
-    let text = io::read_to_string(&mut reader);
-    if reader.limit() == 0 {
-        return Err(io::Error::other("Ghostty configuration exceeds 1 MiB"));
-    }
-    text
 }
 
 // macOS reads both names in each directory in Ghostty load order; Linux probes the newer name first.

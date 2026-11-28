@@ -195,7 +195,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           "minimum-contrast = 21.00000001:")
     if sys.platform.startswith("linux"):
         probe("config load opens a FIFO with no writer", "test", "crates/sumie-config/src/load.rs",
-              replace_once("check_with(path, visit, &mut read_file)",
+              replace_once("check_with(path, visit, &mut |path| read_file(path, None))",
                            "check_with(path, visit, &mut |path| fs::read_to_string(path))"),
               "test tests::fifo_include_is_rejected_without_a_writer ... FAILED")
     probe("font size above the supported range", "test", "crates/sumie-config/src/lib.rs",
