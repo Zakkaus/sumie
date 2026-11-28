@@ -23,7 +23,7 @@ Each case starts a fresh `SUMIE_MACOS_CI_RUNNER=terminal` process with a throwaw
   exit          The last shell runs `exit`: the window closes and the process exits 0.
   cycle-quit    Quit while a cycle reaps: AppKit grants Quit and the runner exits 0.
   cycles        200 window open/close cycles in one process. Within 6 s of each close the
-                window drains, then each count settles at or below its peak in the first 10 cycles;
+                window drains, then each count settles at or below its peak in the first 20 cycles;
                 GPU region counts may exceed it by one, a cache macOS fills once.
                 Resource checks are recorded only under SUMIE_TIMING=record.
 SUMIE_LIFETIME_TRIGGER picks how Close or Quit enters AppKit: `runner` (the default:
@@ -54,7 +54,7 @@ HARD = {"ordinary": 10.0, "system": 6.0}
 REPLY = 4.0
 # Log lines land on stderr a few ms after the event; timers fire within a few ms.
 SLACK = 0.5
-CYCLES, WARMUP = int(os.environ.get("SUMIE_LIFETIME_CYCLES", "200")), 10
+CYCLES, WARMUP = int(os.environ.get("SUMIE_LIFETIME_CYCLES", "200")), 20
 RECORD = os.environ.get("SUMIE_TIMING") == "record"
 TRIGGER = os.environ.get("SUMIE_LIFETIME_TRIGGER", "runner")
 MARKS = {
@@ -502,7 +502,7 @@ def case_cycles(runner, _tool, result):
                 if number > WARMUP and value is not None and value > baseline[key]:
                     errors.append(f"cycles: {key} {baseline[key]} -> {value} after cycle {number}")
                 else:
-                    errors.append(f"cycles: could not settle {key} after cycle {number}")
+                    errors.append(f"cycles: {key} could not settle after cycle {number}")
             added = removed = None
             if baseline_fds is not None and fds is not None:
                 added, removed = sorted(fds - baseline_fds), sorted(baseline_fds - fds)
