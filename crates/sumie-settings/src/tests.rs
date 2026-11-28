@@ -261,6 +261,15 @@ fn shortcut_recording_writes_to_the_defining_file() {
             .filter_map(|&byte| decoder.push(byte)),
     );
     assert_eq!(fs::read_to_string(&included).unwrap(), initial);
+    #[cfg(target_os = "linux")]
+    {
+        press(
+            &mut editor,
+            b"\x1b[107;9u".iter().filter_map(|&byte| decoder.push(byte)),
+        );
+        assert_eq!(fs::read_to_string(&included).unwrap(), initial);
+        assert!(matches!(editor.mode, Mode::Record));
+    }
     press(
         &mut editor,
         b"\x1b[120;7u".iter().filter_map(|&byte| decoder.push(byte)),

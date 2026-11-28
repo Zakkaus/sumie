@@ -43,6 +43,8 @@ The in-memory screen uses `unicode-width` and `unicode-segmentation` for cell wi
 
 The core shortcut catalog supplies the editable actions and platform defaults. Configuration carries explicit overrides only. The TUI records a single chord and checks it against the other actions' overrides and defaults. While recording in a settings tab, Kitty keyboard event reporting lets the app route shortcut presses to the child instead of dispatching them. The terminal guard restores keyboard reporting and SGR mouse modes before leaving the alternate screen.
 
+The recorder and Ghostty import use the runtime default matcher to detect conflicts with active aliases. Both reject Super chords on Linux.
+
 ## Ghostty import
 
 `src/config_import.rs` is a headless command that runs before any window, like the settings UI.

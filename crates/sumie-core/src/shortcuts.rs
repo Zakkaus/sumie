@@ -113,6 +113,11 @@ impl Shortcuts {
         let shortcut = self.configured_shortcut(physical, symbol, modifiers, has_splits);
         let shortcut = match shortcut {
             Some(Shortcut::ScrollPage { up }) if primary_screen()? => Shortcut::ScrollPage { up },
+            Some(Shortcut::ScrollPage { .. })
+                if self.platform == Platform::MacOS && modifiers.super_key =>
+            {
+                Shortcut::Consume
+            }
             Some(Shortcut::ScrollPage { .. }) | None => return Ok(None),
             Some(shortcut) => shortcut,
         };

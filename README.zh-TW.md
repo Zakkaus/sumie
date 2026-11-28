@@ -104,6 +104,8 @@ blink = true
 
 在快捷鍵項目按 Enter 即可錄製，與其他動作衝突時會顯示該動作的名稱，不會覆寫。將 `settings-vim-keys` 設為 `false` 可停用 `h`、`j`、`k`、`l`。
 
+衝突檢查也涵蓋仍生效的預設替代按鍵。在 Linux 上，錄製與 Ghostty 匯入都不接受含 Super 的快捷鍵。
+
 按 ←／→ 或 Enter 修改其他項目，按 `/` 搜尋。按 `r` 移除目前生效的設定值，改用優先順序較低的引入檔設定或內建預設值。變更會立即儲存。按 Esc 或 `q` 離開。
 
 執行 `sumie config import ghostty [PATH]`，可把 Ghostty 設定檔（預設為 `~/.config/ghostty/config`）中的字型、配色和快捷鍵匯入 sumie。只會寫入 sumie 尚未設定的項目，遇到衝突的快捷鍵會略過，並列出所有略過的行。純量設定重複時取最後一個值，`font-family` 則取第一個字型。不讀取引入檔、主題和連續按鍵的快捷鍵。

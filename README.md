@@ -116,6 +116,9 @@ record a key combination. The editor names conflicting actions without
 replacing their shortcuts. Set `settings-vim-keys = false` to disable the
 `h`, `j`, `k`, and `l` controls.
 
+Conflict checks include active default aliases. On Linux, neither recording nor
+Ghostty import accepts shortcuts with Super.
+
 Use ←/→ or Enter to edit other options, `/` to search, and `r` to remove
 the selected override and reveal the value from a lower-priority include or
 the built-in default. sumie saves each change immediately. Press Esc or `q` to quit.

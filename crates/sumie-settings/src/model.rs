@@ -219,6 +219,10 @@ impl Model {
     }
 
     fn record(&mut self, chord: Chord) {
+        let platform = Platform::current();
+        if !chord.is_supported_on(platform) {
+            return;
+        }
         let index = self.visible()[self.selected];
         let Kind::Binding(target) = self.options[index].info.kind else {
             unreachable!("recording requires a binding");
@@ -229,7 +233,7 @@ impl Model {
             matches!(option.info.kind, Kind::Binding(binding) if binding.id == id)
         }).expect("every binding has an option")
             };
-        if let Some(other) = binding_conflict(Platform::current(), chord, target, |binding| {
+        if let Some(other) = binding_conflict(platform, chord, target, |binding| {
             self.values
                 .get(&self.options[find(binding.id)].info.path)
                 .and_then(Value::as_str)
