@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::Instant};
 
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSEvent, NSScreen, NSTextInputContext, NSWorkspace};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace};
 use objc2_foundation::{NSNumber, ns_string};
 use sumie_core::{
     KeyModifiers,
@@ -243,7 +243,10 @@ impl Input {
                 Event::ModifiersChanged(self.modifiers)
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                Event::Key(super::Key::new(&event, self.modifiers))
+                // winit has no lock state and reports no `ModifiersChanged` when only Caps Lock
+                // toggles, so each key reads AppKit's flags.
+                let modifiers = with_caps_lock(self.modifiers, NSEvent::modifierFlags_class());
+                Event::Key(super::Key::new(&event, modifiers))
             }
             WindowEvent::Ime(ime) => Event::Ime(match ime {
                 WinitIme::Enabled => return None,
@@ -313,5 +316,37 @@ fn key_modifiers(state: ModifiersState, left_alt: bool) -> KeyModifiers {
         super_key: state.super_key(),
         caps_lock: false,
         num_lock: false,
+    }
+}
+
+fn with_caps_lock(modifiers: KeyModifiers, flags: NSEventModifierFlags) -> KeyModifiers {
+    KeyModifiers {
+        caps_lock: flags.contains(NSEventModifierFlags::CapsLock),
+        ..modifiers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_carry_the_native_caps_lock_flag() {
+        let shift = KeyModifiers {
+            shift: true,
+            ..KeyModifiers::default()
+        };
+        let locked = with_caps_lock(
+            shift,
+            NSEventModifierFlags::CapsLock | NSEventModifierFlags::Shift,
+        );
+        assert_eq!(
+            locked,
+            KeyModifiers {
+                caps_lock: true,
+                ..shift
+            }
+        );
+        assert_eq!(with_caps_lock(locked, NSEventModifierFlags::Shift), shift);
     }
 }
