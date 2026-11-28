@@ -2,20 +2,22 @@
 
 [繁體中文](README.zh-TW.md)
 
-sumie is a GPU terminal emulator written in Rust with libghostty-vt and wgpu. On Linux Wayland, drag with the left mouse button to select text. Double-click to select a word or a full URL. Triple-click to select a logical line, including any soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
+sumie is a preview GPU terminal emulator for Linux Wayland and macOS, written in Rust with libghostty-vt and wgpu.
+
+On Linux Wayland, drag with the left mouse button to select text. Double-click to select a word or a full URL. Triple-click to select a logical line, including any soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
 
 Middle-click in a terminal pane to paste the primary selection. If the program tracks the mouse, it receives the middle click instead. Without the Wayland primary-selection protocol, middle-click paste is disabled.
 
-On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI directly to `xdg-open` and rejects bare paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.
+On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag to another cell selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI to `xdg-open` and rejects bare paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.
 
 If an OSC 8 link's label differs from its target, hold Ctrl over it to see the target URI in the pane's banner row.
 
-Press Ctrl+Shift+F to search the screen and scrollback. Search treats wrapped rows as one line and ignores case unless the query contains an uppercase letter. Matches are numbered from oldest to newest. Enter or F3 selects an older match; hold Shift to select a newer one. Escape closes search without moving the viewport.
+Press Ctrl+Shift+F (Cmd+F on macOS) to search the screen and scrollback. Search treats wrapped rows as one line and ignores case unless the query contains an uppercase letter. Matches are numbered from oldest to newest. Enter or F3 selects an older match; hold Shift to select a newer one. Escape closes search without moving the viewport.
 New output stays visible when the viewport is at the bottom. Typing in the terminal returns to the bottom.
 
 In the search field, Ctrl+A selects the query. Typing or pasting replaces the selection; Backspace deletes it or removes one grapheme. Left and Right move the caret one grapheme; Home and End move to the start or end of the query. Ctrl+Backspace deletes the previous word. Ctrl+V or Shift+Insert pastes from the clipboard, replacing each line break with a space.
 
-On Wayland, Ctrl+Shift+T opens a tab. Ctrl+Shift+E splits the focused pane to the right; Ctrl+Shift+O splits it down. Each new shell starts in the focused pane's last reported local directory (OSC 7), or in `$HOME` if none is available. New windows start in `$HOME`.
+On Wayland, Ctrl+Shift+T opens a tab. Ctrl+Shift+E splits the focused pane to the right; Ctrl+Shift+O splits it down. On both platforms, new tabs and panes inherit the focused pane's last reported local directory (OSC 7) if it still exists, or start in `$HOME` otherwise. The first shell in a window starts in `$HOME`.
 
 Click a pane to focus it, or press Ctrl+Alt+Arrow to focus a neighbour. Drag a divider or press Ctrl+Shift+Alt+Arrow to move it. Ctrl+Shift+Z shows the focused pane at the full tab size; press it again to restore the split. Ctrl+Shift+W closes the focused pane, as does exiting its shell. Its sibling takes the freed space. Closing the last pane closes the tab; closing the last tab closes the window.
 
@@ -25,19 +27,23 @@ The bar appears when a second tab opens. Click a numbered tab or scroll over the
 
 Press Ctrl+= or Ctrl++ to increase the terminal font size by 1 pt, or Ctrl+- to decrease it. The shortcuts clamp zoom to 4–200 pt. All tabs in the window share the size, and the grid reflows without resizing the window. Ctrl+0 restores the configured size, as does changing `[font].size` in the config file.
 
-Sumie supports macOS 26 and 27 on Apple silicon. The build's deployment target is 13.0, but earlier releases are not supported. On macOS, sumie opens a terminal window running your login shell, with settings from the same `sumie.toml` path as on Linux. Command takes the place of Ctrl+Shift: Cmd+C and Cmd+V copy and paste, Cmd+T opens a tab, Cmd+E and Cmd+O split the pane, Cmd+W closes it, Cmd+F searches, Cmd+= and Cmd+- zoom, Cmd+0 restores the size, Cmd+1 through Cmd+9 select tabs, Cmd+Arrow moves between panes and Cmd+Shift+Return shows the focused pane at the full tab size. Dragging selects without copying, and Cmd+click opens a link. Left Option is Meta; right Option types the layout's characters, including dead keys. Input methods compose in place. Run `cargo run --locked -- --exit-after-frames 3 --screenshot frame.png` to save the third presented frame and close the window.
+On macOS, the terminal uses Metal and reads the same `sumie.toml` as on Linux. Use Cmd+C and Cmd+V to copy and paste. Cmd+T opens a tab; Cmd+E splits right and Cmd+O splits down. Cmd+W closes the focused pane. Use Cmd+= and Cmd+- to zoom and Cmd+0 to restore the font size. Cmd+1 through Cmd+8 select tabs by position; Cmd+9 selects the last tab. Cmd+Arrow moves between panes, and Cmd+Shift+Return toggles pane zoom.
 
-In the macOS terminal driver, the system's Reduce Motion setting switches history scrolling to whole lines without coasting.
+Dragging selects without copying; Cmd+click opens a link. When the program tracks the mouse, hold Option to send it a left-button drag instead of selecting. Left Option is Meta for keyboard input; right Option types the layout's characters, including dead keys. Input methods compose in place.
 
-On first launch on Linux, sumie uses ncurses `tic` to install `xterm-sumie` under `$XDG_DATA_HOME/sumie/terminfo` (default: `~/.local/share/sumie/terminfo`). It reuses the entry until the bundled source changes. If it cannot install the entry, it starts the shell with `TERM=xterm-256color` instead.
+On macOS, the system's Reduce Motion setting switches history scrolling to whole lines without coasting. On Wayland, in-place input method composition and fractional scaling are available when the compositor supports them.
+
+On first launch, sumie uses ncurses `tic` to install `xterm-sumie` under `$XDG_DATA_HOME/sumie/terminfo` (default: `~/.local/share/sumie/terminfo`). It recompiles the entry if it is missing or the bundled source changes. If it cannot install the entry, it starts the shell with `TERM=xterm-256color` instead.
 
 For bash, zsh and fish login shells, sumie installs scripts under `$XDG_DATA_HOME/sumie/shell-integration` without editing your startup files. They mark prompts and commands (OSC 133) and report the working directory (OSC 7). The `ssh` wrapper sets `TERM=xterm-256color` for SSH only and requests `COLORTERM` and `TERM_PROGRAM` forwarding. The server must allow these variables through `AcceptEnv`. Set `integration = false` in `[shell]` to skip injection and leave `ssh` unchanged. Child processes also get `FORCE_HYPERLINK=1` unless it is already set, so tools that detect hyperlink support by terminal name, such as Claude Code, emit OSC 8 links.
 
-On Wayland, terminal programs can use OSC 52 to write up to 1 MiB of decoded data to the standard clipboard while the window has keyboard focus. Sumie denies OSC 52 reads. OSC 0 and OSC 2 update the window title after removing control and Unicode format characters. CSI 22 and CSI 23 save and restore it on a ten-entry stack.
+On both platforms, the active pane's program can use OSC 52 to write up to 1 MiB of decoded data to the standard clipboard while the window has keyboard focus. On macOS the data must be UTF-8. Sumie denies OSC 52 reads. OSC 0 and OSC 2 update the window title after removing control and Unicode format characters. CSI 22 and CSI 23 save and restore it on a ten-entry stack.
 
-The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. Scrolling stays stepped, three history lines per wheel notch, when the program tracks the mouse, on the alternate screen, while the search bar is open and while the config banner has focus. Set `smooth = false` in `[scroll]` to step everywhere (default `true`). If the program tracks the mouse, it receives wheel reports instead. In alternate-screen programs such as `less`, the wheel sends three arrow keys per notch when mode 1007 is enabled (the default). With mouse tracking on, hold Shift when you start a selection. You can release Shift while dragging without sending mouse motion to the program. Scrolling clears the selection once the view moves by a whole row; typing returns to the bottom.
+On Wayland, programs can send desktop notifications from panes that are not visible in a focused window. On both platforms, OSC 9;4 shows progress in the tab bar, or along the top edge of the window if only one tab is open.
 
-On Linux, programs can display PNG, RGB and RGBA images with the Kitty graphics protocol. Direct transfers work over SSH. Local file transfers (`t=f` and `t=t`) accept regular files up to 320 MiB on tmpfs, ramfs or devtmpfs under `/tmp` or `/dev/shm`. Paths must be absolute, with no symlinks or hard links. Sumie does not delete the source file for either transfer type; the sender must remove it after the reply. Use a direct transfer for images elsewhere, including on a disk-backed `/tmp`.
+The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. History scrolls in whole lines when search or a configuration banner is showing in the focused pane, or when `smooth = false` is set in `[scroll]` (default `true`). A wheel notch then scrolls three lines. If the program tracks the mouse, it receives wheel reports instead. Otherwise, in alternate-screen programs such as `less`, the wheel sends three arrow keys per notch when mode 1007 is enabled (the default). On Wayland, hold Shift to start a selection while the program tracks the mouse. You can release Shift while dragging without sending mouse motion to the program. Scrolling clears the selection once the view moves by a whole row.
+
+Programs can display PNG, RGB and RGBA images with the Kitty graphics protocol. Direct transfers work on both platforms, including over SSH. Local file transfers (`t=f` and `t=t`) are Linux-only and accept regular files up to 320 MiB on tmpfs, ramfs or devtmpfs under `/tmp` or `/dev/shm`. Paths must be absolute, with no symlinks or hard links. Sumie does not delete the source file for either transfer type; the sender must remove it after the reply. Use a direct transfer for images elsewhere, including on a disk-backed `/tmp`.
 
 Kitty clients can send animation frames, compose them, and control playback. A thumbnail and its enlarged viewer show the current frame. To play a video, run `mpv --vo=kitty FILE` with mpv's default direct transfer. The shared-memory transport (`t=s`) is not supported.
 
@@ -45,13 +51,52 @@ On the primary screen, inline images taller than three rows appear as thumbnails
 
 Set `thumbnail-rows` in `[images]` to change the limit for new images. Use `thumbnail-rows = 0` with `timg --grid`: on the primary screen, its grid layout assumes natural image sizes even though it uses inline placements.
 
+## Install
+
+Download an archive from the [releases page](https://github.com/Zakkaus/sumie/releases) and
+check it against `SHA256SUMS`.
+
+**Linux.** `sumie-VERSION-x86_64-linux.tar.gz` and `sumie-VERSION-aarch64-linux.tar.gz` hold the
+binary, the terminfo source, the shell-integration scripts, a desktop entry and the icons.
+Unpack the tarball and run `./sumie` from the extracted directory. It needs a Wayland
+compositor; there is no X11 backend.
+
+To add sumie to the application menu, run these commands from the extracted directory:
+
+```sh
+install -Dm755 sumie "$HOME/.local/bin/sumie"
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}"
+cp -R share/. "${XDG_DATA_HOME:-$HOME/.local/share}/"
+```
+
+Make sure `~/.local/bin` is on the desktop session's `PATH`.
+
+The Linux build needs `libwayland-client.so.0`, `libxkbcommon.so.0` and `libfontconfig.so.1`.
+It uses Vulkan by default (`libvulkan.so.1` and a Vulkan driver). Set `SUMIE_GPU_BACKEND=gl`
+to use OpenGL ES 3 instead (`libEGL.so.1`, `libwayland-egl.so.1` and a driver).
+Install `tic` from ncurses for `xterm-sumie` support.
+
+**macOS.** `sumie-VERSION-aarch64-macos.dmg` is for Apple silicon only. Open it and drag
+`sumie.app` to Applications. The app is signed ad hoc, not with a Developer ID, and is not
+notarized, so macOS quarantines it after a download. Do one of the following:
+
+- Open the app once, dismiss the warning, then open System Settings, Privacy & Security and
+  choose **Open Anyway** next to sumie.
+- Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/sumie.app`.
+
+Only macOS 26 and 27 are tested. The deployment target is macOS 13.0.
+
 ## Build and checks
 
-Build the workspace from the repository root with `cargo build --workspace --locked`. The VT crate needs Rust 1.96 or later, Zig 0.17 (on `PATH` or set `ZIG`), and `curl`, `tar`, and `shasum` to fetch, verify, and unpack Ghostty on the first build.
+The workspace needs Rust 1.96 or later and Zig 0.17 (on `PATH` or set `ZIG`). The VT crate
+uses `curl`, `tar`, and `shasum` to fetch, verify, and unpack Ghostty on the first build.
+On Linux, install `pkg-config` and the Wayland and xkbcommon development files
+(`libwayland-dev` and `libxkbcommon-dev` on Debian and Ubuntu). On macOS, install the Xcode command line tools.
+Run `cargo build --workspace --locked` from the repository root.
 
 With Git, Python 3.11 or newer, rustfmt, and Clippy available, run `scripts/check-all.sh` from the repository root. Use `--fast` to skip the probes that temporarily edit source files. See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate boundaries and hook setup.
 
-## Configure sumie on Linux
+## Configure sumie
 
 Create `$XDG_CONFIG_HOME/sumie/sumie.toml` (or `~/.config/sumie/sumie.toml`):
 
@@ -79,7 +124,7 @@ style = "block"
 blink = true
 ```
 
-On Linux, saving the main file or an included file applies the changes without
+On Linux and macOS, saving the main file or an included file applies the changes without
 restarting sumie. Invalid settings leave the previous settings in effect and show
 the filename, line, and column at the top of the window until the next valid save.
 If a config symlink points to a missing file, saving at the target path also triggers a reload.
@@ -96,11 +141,11 @@ can discard history immediately. Set it to `0` to clear and disable scrollback.
 | `padding-y` | `6` | Top and bottom padding per pane, in logical pixels. Set to `0` for none. |
 | `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs keep their colors. |
 | `background-blur` | `false` | Blur the background behind a translucent window when the Wayland compositor advertises blur through `ext-background-effect-v1`. Otherwise the background stays translucent without blur. |
-| `confirm-close` | `true` | Ask before closing a window, tab, or pane that still has a running program. |
+| `confirm-close` | `true` | Ask before closing a window, tab, or pane that still has a running foreground program. |
 
 Press `y` to confirm closing. Enter cancels. On macOS this also applies to Cmd+Q and the Quit menu, but not to logout or shutdown.
 
-When bracketed paste is off, pasting a line break asks for confirmation because the text may run as commands. Press Enter or `y` to confirm the paste. Escape and `n` cancel either prompt.
+When bracketed paste is off, pasting text with a line break into the terminal asks for confirmation because the text may run as commands. Press Enter or `y` to confirm the paste. Escape and `n` cancel either prompt.
 
 Bold and italic use the font family's matching faces when available. They do not change the grid size. SGR 2 dims the foreground to 50% opacity. Underlines can be single, double, curly, dotted or dashed; SGR 58 sets their color independently of text. Strikethrough and overline can appear together with an underline.
 
@@ -108,8 +153,11 @@ Set `cursor.style` to `block`, `bar`, or `underline`. Terminal applications can
 override the shape and blink setting with DECSCUSR until they reset it. An
 unfocused window shows a steady outline for a visible cursor.
 
-With `language = "auto"`, an explicit `Hans` or `Hant` in the locale tag takes
-precedence over the region: `zh-Hans-TW` selects Simplified Chinese.
+Set `language` to `en` (English), `zh-TW` (Traditional Chinese), `zh-CN` (Simplified Chinese),
+or `ja` (Japanese) to choose the interface language. The default, `auto`, uses the first
+nonempty value of `LC_ALL`, `LC_MESSAGES`, or `LANG`, with English as the fallback.
+In a Chinese locale tag, `Hans` or `Hant` takes precedence over the region: `zh-Hans-TW`
+selects Simplified Chinese.
 
 Run `sumie config` in an existing terminal, or press Ctrl+, on Linux or Cmd+,
 on macOS to open settings in a new sumie tab. Use Tab or 1–5 to switch
@@ -129,10 +177,10 @@ If another sumie save is in progress, try again after it finishes. If the config
 symlink changed targets, reopen the edit before saving.
 
 Run `sumie config import ghostty [PATH]` to copy the font, colors and shortcuts
-from Ghostty. With no path, sumie looks in `$XDG_CONFIG_HOME/ghostty` (by
-default `~/.config/ghostty`). On macOS it also reads `config` and
-`config.ghostty` from `~/Library/Application Support/com.mitchellh.ghostty`
-after the XDG files. An explicit path reads only that file.
+from Ghostty. With no path, Linux reads the first available file in `$XDG_CONFIG_HOME/ghostty`
+(default `~/.config/ghostty`), trying `config.ghostty` before `config`. On macOS it reads both
+names in reverse order, `config` then `config.ghostty`, from the XDG directory and then from
+`~/Library/Application Support/com.mitchellh.ghostty`. An explicit path reads only that file.
 sumie fills only unset settings, skips conflicting shortcuts, and lists each
 skipped line. The last scalar, palette color per index, or binding per trigger
 wins. For `font-family`, the first family after the last reset wins.
@@ -142,8 +190,6 @@ Run `sumie config show --defaults` for all options. To enable editor completion,
 run `sumie config schema > sumie.schema.json` from the config directory.
 For font comparisons, `SUMIE_FONT`, `SUMIE_FONT_PX` (logical pixels),
 `SUMIE_FONT_WEIGHT`, and `SUMIE_FONT_HINTING` override the file.
-`SUMIE_FRAME_LOG=PATH` writes per-frame stage timestamps and repainted pane
-IDs, with no terminal content, for the multi-pane frame budget harness.
 
 ## License
 
