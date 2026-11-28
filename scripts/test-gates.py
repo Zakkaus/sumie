@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -26,6 +27,25 @@ class GateTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(pasteboard["Violation"], "pasteboard: framed: recorded"):
                 pasteboard["case_paste"](check)
+
+    def test_throughput_cannot_check_when_head_fails(self):
+        frames = runpy.run_path(str(SCRIPTS / "macos/frames.py"))
+        with tempfile.TemporaryDirectory() as home:
+            runner = Mock(home=Path(home))
+
+            def shell(_command):
+                # head fails at once; base64 encodes what little it got, a second later.
+                (runner.home / "throughput.start").touch()
+                (runner.home / "throughput.head").write_text("1\n")
+                done = runner.home / "throughput.done"
+                done.touch()
+                os.utime(done, (time.time() + 1, time.time() + 1))
+
+            runner.send.side_effect = shell
+            runner.wait_for_file.return_value = time.monotonic()
+            with contextlib.redirect_stdout(io.StringIO()), \
+                 self.assertRaisesRegex(frames["CannotCheck"], "head exited with 1"):
+                frames["case_throughput"](runner, None, {})
 
     def test_panes_cannot_check_without_kscreen_doctor(self):
         with patch.object(sys, "platform", "linux"), patch.object(sys, "argv", ["check-gate.py", "panes"]), \

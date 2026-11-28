@@ -338,9 +338,11 @@ def case_throughput(runner, _cg, result):
     # sumie's: reader, readiness bridge and VT. A writer that makes one write per line (BSD
     # `head` on a tty) is bound by its own write rate in any reader; see docs/research/m1b1.md.
     start, done = runner.home / "throughput.start", runner.home / "throughput.done"
+    head = runner.home / "throughput.head"
     output = (THROUGHPUT_INPUT + 2) // 3 * 4
+    # A failed head makes base64 write less than `output`, so its exit status gates the rate.
     runner.send(f"type cd {shlex.quote(str(runner.home))}; : >{start.name}; "
-                f"head -c {THROUGHPUT_INPUT} /dev/zero | base64; : >{done.name}")
+                f"{{ head -c {THROUGHPUT_INPUT} /dev/zero; echo $? >{head.name}; }} | base64; : >{done.name}")
     began = runner.wait_for_file(start)
     limit = THROUGHPUT_RECORD_SECONDS if RECORD_TIMING else output / (THROUGHPUT_FLOOR_MB * 1e6)
     while not done.exists() and time.monotonic() < began + limit + 0.5:
@@ -351,6 +353,9 @@ def case_throughput(runner, _cg, result):
             raise CannotCheck(f"base64 did not finish within {limit:.0f} s")
         return [f"throughput: {output} bytes of base64 took over {limit:.1f} s "
                 f"(below {THROUGHPUT_FLOOR_MB:.0f} MB/s)"]
+    status = head.read_text().strip() if head.exists() else "no status"
+    if status != "0":
+        raise CannotCheck(f"throughput: head exited with {status}, so base64 wrote less than {output} bytes")
     seconds = (done.stat().st_mtime_ns - start.stat().st_mtime_ns) / 1e9
     rate = output / seconds / 1e6
     result.update(bytes=output, seconds=seconds, mb_per_s=rate)
