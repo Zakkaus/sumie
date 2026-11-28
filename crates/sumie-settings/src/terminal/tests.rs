@@ -1,7 +1,7 @@
 use std::{
     os::fd::OwnedFd,
     process::{self, Child, Command, Stdio},
-    sync::mpsc,
+    sync::{PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -52,6 +52,9 @@ impl Drop for Session {
 
 fn spawn(case: &str, slave: &OwnedFd) -> Session {
     let duplicate = || Stdio::from(fcntl_dupfd_cloexec(slave, 0).unwrap());
+    let _spawning = crate::tests::SPAWN
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
     Session(
         Command::new(std::env::current_exe().unwrap())
             .args([

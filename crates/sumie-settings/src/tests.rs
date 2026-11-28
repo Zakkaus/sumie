@@ -1,7 +1,10 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        PoisonError, RwLock, RwLockReadGuard,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use sumie_config::{CursorStyle, load};
@@ -12,7 +15,15 @@ use crate::{
     screen::{Layout, Screen},
 };
 
-struct Scratch(PathBuf);
+/// Held exclusively while a test spawns a child. A save's lock on its directory is shared with
+/// a child forked before it closes and stays held until that child's exec, so a save beside a
+/// spawn could find its own directory busy.
+pub(crate) static SPAWN: RwLock<()> = RwLock::new(());
+
+struct Scratch {
+    dir: PathBuf,
+    _spawns: RwLockReadGuard<'static, ()>,
+}
 
 impl Scratch {
     fn new() -> Self {
@@ -23,11 +34,14 @@ impl Scratch {
             ID.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&dir).unwrap();
-        Self(dir)
+        Self {
+            dir,
+            _spawns: SPAWN.read().unwrap_or_else(PoisonError::into_inner),
+        }
     }
 
     fn file(&self, name: &str, text: &str) -> PathBuf {
-        let path = self.0.join(name);
+        let path = self.dir.join(name);
         fs::write(&path, text).unwrap();
         path
     }
@@ -35,7 +49,7 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
