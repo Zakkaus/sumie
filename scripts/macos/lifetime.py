@@ -155,23 +155,29 @@ def cgtool(scratch):
 
 
 class Screen:
-    """Polls CGWindowList until the runner window is off screen."""
+    """Polls CGWindowList until the runner window is off screen. Set `minimized` before
+    minimizing it: a minimized window is listed off screen too, so then only its removal counts."""
 
     def __init__(self, tool, pid):
         self.tool, self.pid = tool, pid
         self.offscreen = None
         self.polling = True
+        self.minimized = False
         threading.Thread(target=self.poll, daemon=True).start()
 
     def state(self):
-        out = subprocess.run([self.tool, "bounds", str(self.pid)], capture_output=True, text=True).stdout.split()
-        return len(out) == 5 and out[4] == "1"
+        """The window is "on" or "off" screen, "gone" from the list, or None if cgtool failed."""
+        result = subprocess.run([self.tool, "bounds", str(self.pid)], capture_output=True, text=True)
+        out = result.stdout.split()
+        if result.returncode == 0 and len(out) == 5:
+            return "on" if out[4] == "1" else "off"
+        return "gone" if result.returncode == 1 and out == ["none"] else None
 
     def poll(self):
         # A query that sees the window gone may have started before it left, so the time it
         # returned is the earliest the window is known to be off screen.
         while self.polling and self.offscreen is None:
-            if not self.state():
+            if self.state() in (("gone",) if self.minimized else ("off", "gone")):
                 self.offscreen = time.monotonic()
             time.sleep(0.02)
 

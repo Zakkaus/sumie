@@ -47,6 +47,31 @@ class GateTests(unittest.TestCase):
                  self.assertRaisesRegex(frames["CannotCheck"], "head exited with 1"):
                 frames["case_throughput"](runner, None, {})
 
+    def test_lifetime_screen_hides_only_on_a_reading_that_shows_it(self):
+        screen_class = runpy.run_path(str(SCRIPTS / "macos/lifetime.py"))["Screen"]
+        on, off = (0, "0 0 640 480 1\n"), (0, "0 0 640 480 0\n")
+        gone, crashed = (1, "none\n"), (-11, "")
+        for minimized, readings, hidden in ((False, [on, crashed, on, off], 4),
+                                            (True, [on, off, off, gone], 4)):
+            with self.subTest(minimized=minimized):
+                screen = object.__new__(screen_class)
+                screen.tool, screen.pid, screen.offscreen, screen.polling = "cgtool", 42, None, True
+                screen.minimized = minimized
+                calls = iter(range(1, len(readings) + 1))
+                count = 0
+
+                def bounds(*_args, **_kwargs):
+                    nonlocal count
+                    count = next(calls)
+                    screen.polling = count < len(readings)
+                    code, stdout = readings[count - 1]
+                    return subprocess.CompletedProcess([], code, stdout, "")
+
+                with patch.object(subprocess, "run", bounds), patch.object(time, "sleep"), \
+                     patch.object(time, "monotonic", lambda: count):
+                    screen.poll()
+                self.assertEqual(screen.offscreen, hidden)
+
     def test_panes_cannot_check_without_kscreen_doctor(self):
         with patch.object(sys, "platform", "linux"), patch.object(sys, "argv", ["check-gate.py", "panes"]), \
              patch("gates.panes.shutil.which", side_effect=lambda tool: None if tool == "kscreen-doctor" else tool), \
