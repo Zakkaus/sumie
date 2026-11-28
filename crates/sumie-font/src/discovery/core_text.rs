@@ -204,7 +204,8 @@ impl SystemWide {
     /// [`SYSTEM_WIDE_WAIT`], unless an earlier one is still running: that query has already
     /// overrun its wait, and this one queues behind it.
     fn answer(&mut self, key: Key) -> Option<Answer> {
-        if self.sent.insert(key) {
+        // An answer an earlier lookup received is no longer in `sent`; it must not be resent.
+        if !self.answered.contains_key(&key) && self.sent.insert(key) {
             if self.requests.send(key).is_err() {
                 return Some(Err(Vec::new()));
             }
