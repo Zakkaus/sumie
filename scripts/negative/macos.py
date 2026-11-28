@@ -98,7 +98,7 @@ def ime_controls():
           replace_once("            view.preedit_cursor = cursor;\n", "            view.preedit_cursor = None;\n"),
           "ime: commit: preedit: the overlay shows 3 - - instead of 3 3 3")
     probe("commit kept after an input-source change", "test", ime,
-          replace_once(".is_some_and(|(_, owner)| *owner != source)", ".is_some_and(|_| false)"),
+          replace_once(".is_some_and(|(_, _, owner)| *owner != source)", ".is_some_and(|_| false)"),
           "test ime::tests::a_commit_from_another_input_source_is_dropped ... FAILED")
     probe("underline the whole preedit despite its selected clause", "test", "src/view/paint.rs",
           replace_once(".filter(|(begin, end)| begin != end)", ".filter(|_| false)"),

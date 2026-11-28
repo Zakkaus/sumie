@@ -34,19 +34,21 @@ def input_controls():
     probe("a search key held into Command repeats with it", "test", "src/input.rs",
           replace_once("\n                    && !self.shortcuts.command_repeat(modifiers, action) =>", " =>"),
           "test input::tests::a_search_key_held_into_command_repeats_only_without_it_on_macos ... FAILED")
-    probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
-          replace_once("window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));",
-                       'window.read_clipboard(pane.text_recipient.expect("focused text recipient"));'),
-          "test app::tabs::tests::paste_shortcut_restores_a_missing_recipient ... FAILED")
-    probe("close ignores a running foreground job", "test", "src/app/window_events.rs",
-          replace_once("None => local.pty.has_foreground_job(),", "None => false,"),
-          "test app::tabs::tests::confirm::window_close_uses_osc133_before_foreground_group ... FAILED")
-    probe("Enter confirms a close", "test", "src/app/window_events.rs",
-          replace_once(" || (enter && !paste)", " || (enter && paste)"),
-          "test app::tabs::tests::confirm::window_close_uses_osc133_before_foreground_group ... FAILED")
-    probe("unbracketed multiline paste skips confirmation", "test", "src/app/pane_input.rs",
-          replace_once("text.contains(['\\n', '\\r'])", "text.contains('\\0')"),
-          "test app::tabs::tests::confirm::multiline_paste_waits_unless_bracketed ... FAILED")
+    # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
+    if sys.platform.startswith("linux"):
+        probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
+              replace_once("window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));",
+                           'window.read_clipboard(pane.text_recipient.expect("focused text recipient"));'),
+              "test app::tabs::tests::paste_shortcut_restores_a_missing_recipient ... FAILED")
+        probe("close ignores a running foreground job", "test", "src/app/window_events.rs",
+              replace_once("None => local.pty.has_foreground_job(),", "None => false,"),
+              "test app::tabs::tests::confirm::window_close_uses_osc133_before_foreground_group ... FAILED")
+        probe("Enter confirms a close", "test", "src/app/window_events.rs",
+              replace_once(" || (enter && !paste)", " || (enter && paste)"),
+              "test app::tabs::tests::confirm::window_close_uses_osc133_before_foreground_group ... FAILED")
+        probe("unbracketed multiline paste skips confirmation", "test", "src/app/pane_input.rs",
+              replace_once("text.contains(['\\n', '\\r'])", "text.contains('\\0')"),
+              "test app::tabs::tests::confirm::multiline_paste_waits_unless_bracketed ... FAILED")
     probe("a timed-out frame publishes its scroll offset", "test", "src/app.rs",
           replace_once("if !matches!(frame, SurfaceFrame::Presented { .. }) {",
                        "if !matches!(frame, SurfaceFrame::Presented { .. } | SurfaceFrame::Timeout) {"),
