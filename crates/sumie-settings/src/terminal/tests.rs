@@ -4,7 +4,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use nix::{pty::openpty, sys::termios::tcgetattr};
+use nix::{
+    pty::openpty,
+    sys::termios::{LocalFlags, tcgetattr},
+};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::{FdFlags, fcntl_dupfd_cloexec, fcntl_setfd},
@@ -82,6 +85,19 @@ fn read_until(master: &OwnedFd, output: &mut Vec<u8>, marker: &[u8]) {
     }
 }
 
+/// The slave's settings, without `PENDIN`: XNU sets it when a write turns canonical mode back
+/// on, to rescan pending input at the next read, so a restored terminal can show it.
+fn settings(pty: &nix::pty::OpenptyResult) -> impl PartialEq + std::fmt::Debug {
+    let termios = tcgetattr(&pty.slave).unwrap();
+    (
+        termios.input_flags,
+        termios.output_flags,
+        termios.control_flags,
+        termios.local_flags - LocalFlags::PENDIN,
+        termios.control_chars,
+    )
+}
+
 fn pty() -> nix::pty::OpenptyResult {
     let pty = openpty(None, None).unwrap();
     fcntl_setfd(&pty.master, FdFlags::CLOEXEC).unwrap();
@@ -92,7 +108,7 @@ fn pty() -> nix::pty::OpenptyResult {
 #[test]
 fn restores_before_panic_diagnostic() {
     let pty = pty();
-    let original = tcgetattr(&pty.slave).unwrap();
+    let original = settings(&pty);
     let mut child = spawn("panic", &pty.slave);
     let mut output = Vec::new();
     read_until(&pty.master, &mut output, PANIC.as_bytes());
@@ -106,22 +122,22 @@ fn restores_before_panic_diagnostic() {
             .windows(LEAVE.len())
             .any(|bytes| bytes == LEAVE)
     );
-    assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
+    assert_eq!(settings(&pty), original);
 }
 
 #[test]
 fn restores_after_signal() {
     for signal in [Signal::INT, Signal::TERM, Signal::HUP] {
         let pty = pty();
-        let original = tcgetattr(&pty.slave).unwrap();
+        let original = settings(&pty);
         let mut child = spawn("signal", &pty.slave);
         let mut output = Vec::new();
         read_until(&pty.master, &mut output, ENTER);
-        assert_ne!(tcgetattr(&pty.slave).unwrap(), original);
+        assert_ne!(settings(&pty), original);
         kill_process(Pid::from_child(&child.0), signal).unwrap();
         read_until(&pty.master, &mut output, LEAVE);
         assert!(child.0.wait().unwrap().success());
-        assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
+        assert_eq!(settings(&pty), original);
     }
 }
 
