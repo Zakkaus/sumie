@@ -1,0 +1,32 @@
+This is a preview release. Expect rough edges and changes between versions.
+
+Checksums are in `SHA256SUMS`.
+
+## What's in 0.1
+
+- A terminal running your login shell on Linux Wayland and Apple silicon macOS.
+- Numbered tabs and split panes with directional focus and zoom; Linux also resizes panes from the keyboard.
+- Smooth scrollback and search that matches across soft wraps.
+- Text selection, clipboard shortcuts and clickable links, with primary selection on supported Wayland compositors.
+- In-place input method composition on both platforms and fractional scaling on supported Wayland compositors.
+- Kitty graphics with direct transfers, animated images and configurable thumbnails.
+- Shell integration for bash, zsh and fish, with working-directory inheritance for new tabs and panes.
+- Desktop notifications on Wayland and OSC 9;4 progress on both platforms.
+- Live-reloading TOML, a settings editor and import of Ghostty fonts, colors and shortcuts.
+- English, Traditional Chinese, Simplified Chinese and Japanese interface languages.
+- Configurable background opacity and blur on supported Wayland compositors.
+
+## macOS
+
+- arm64 (Apple silicon) only.
+- Drag `sumie.app` to Applications. The app is signed ad hoc and not notarized. If Gatekeeper
+  blocks the first launch, dismiss the warning, then go to System Settings → Privacy & Security
+  and choose **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/sumie.app`.
+- The app bundles JetBrains Mono, the default font, under the SIL Open Font License 1.1; the
+  license is in `sumie.app/Contents/Resources/Fonts/OFL.txt`.
+- The deployment target is macOS 13.0. Only macOS 26 and 27 are tested.
+
+## Linux
+
+- Wayland only; there is no X11 backend.
+- x86_64 and aarch64 tarballs. The runtime libraries are listed in the README.
