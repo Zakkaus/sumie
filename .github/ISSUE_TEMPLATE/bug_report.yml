@@ -1,0 +1,114 @@
+name: Bug report
+description: Report a reproducible problem in sumie.
+title: 'bug: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See [CONTRIBUTING.md](https://github.com/Zakkaus/sumie/blob/main/CONTRIBUTING.md) for the AI-assistance policy.
+        State each fact once; do not restate the title, diff or template.
+        No filler, praise, summaries of your own work or emoji.
+        Paste only relevant log lines; link or collapse long output.
+        Say what you could not verify.
+  - type: input
+    id: version
+    attributes:
+      label: sumie version
+      description: Enter the release version from the archive or disk image name, or the commit if you built from source.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and version
+      description: Include the Linux distribution or macOS version, and the CPU architecture.
+    validations:
+      required: true
+  - type: input
+    id: compositor
+    attributes:
+      label: Desktop and Wayland compositor
+      description: On Linux, give your desktop and compositor names and versions. Leave this blank on macOS.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      description: Give the GPU model and driver version if known. Say if you use software rendering.
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - Vulkan (Linux default)
+        - OpenGL ES (Linux with SUMIE_GPU_BACKEND=gl)
+        - Metal (macOS)
+        - Unknown
+    validations:
+      required: true
+  - type: input
+    id: input-method
+    attributes:
+      label: Input method
+      description: For input issues, give the input method or keyboard layout and its version if known.
+  - type: textarea
+    id: config
+    attributes:
+      label: Config excerpt
+      description: Paste only the relevant parts of sumie.toml and any included files. Remove credentials and private data.
+      render: toml
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest sequence that reproduces the problem, including relevant commands or keystrokes.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: State what should have happened.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: State what happened instead. Attach a screenshot if it helps show the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: 'From an existing terminal, run `RUST_LOG=debug sumie` (use the binary path if needed). Reproduce the problem and paste relevant lines from stderr after removing private data. If there are no logs, say so.'
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: owner
+    attributes:
+      label: Human responsible
+      description: Enter your GitHub username; you verified this content and will answer follow-up questions.
+      placeholder: '@your-name'
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirm
+      description: Check only true claims.
+      options:
+        - label: I searched existing issues
+          required: true
+        - label: This describes what I observed
+          required: true
+        - label: I checked the boxes above without reading them
+        - label: I am an AI agent, and this content was submitted without human review

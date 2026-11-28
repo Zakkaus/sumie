@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/Zakkaus/sumie/security/advisories/new
+    about: Use a private GitHub security advisory, not a public issue.
+  - name: Usage questions
+    url: https://github.com/Zakkaus/sumie/blob/main/.github/SUPPORT.md
+    about: Find help with installing, configuring, or running sumie.

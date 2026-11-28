@@ -1,0 +1,44 @@
+name: Feature request
+description: Describe an unmet need in sumie.
+title: 'feature: '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See [CONTRIBUTING.md](https://github.com/Zakkaus/sumie/blob/main/CONTRIBUTING.md) for the AI-assistance policy.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Describe your goal and what currently prevents it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the behavior you would like to use.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Say whether the request applies to Linux Wayland, macOS, or both, if known.
+  - type: input
+    id: owner
+    attributes:
+      label: Human responsible
+      description: Enter your GitHub username; you verified this content and will answer follow-up questions.
+      placeholder: '@your-name'
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirm
+      description: Check only true claims.
+      options:
+        - label: I searched existing issues
+          required: true
+        - label: I checked the boxes above without reading them
+        - label: I am an AI agent, and this content was submitted without human review
