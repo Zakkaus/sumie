@@ -106,6 +106,8 @@ mod tests {
 
     #[test]
     fn opener_does_not_inherit_an_ambient_descriptor() {
+        // Without the lock, a concurrent spawn marks the descriptor close-on-exec on macOS.
+        let _creating = crate::spawn::creating();
         let file = File::open("/dev/null").unwrap();
         let fd = fcntl_dupfd_cloexec(file, 64).unwrap();
         fcntl_setfd(&fd, FdFlags::empty()).unwrap();

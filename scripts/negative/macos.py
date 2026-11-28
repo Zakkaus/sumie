@@ -175,13 +175,17 @@ def macos_controls():
               "test discovery::core_text::tests::a_slow_system_wide_lookup_is_pending_after_the_wait ... FAILED")
         login = "test macos::login::tests::"
         lsof = login + "a_login_shell_inherits_no_parent_descriptor ... "
+        probe("spawn passes a framework's stray descriptor", "test", "crates/sumie-pty/src/spawn.rs",
+              replace_once(".filter(|&fd| fd > 2)", ".filter(|&fd| fd > 2 && false)"),
+              lsof + "FAILED")
+        # A spawn marks every descriptor close-on-exec, so the lsof test stays green when the
+        # bridge's own flags are wrong; the flag test catches those. XNU never copies a kqueue
+        # into a child either.
         probe("bridge duplicate inherited across exec", "test", "crates/sumie-macos/src/readiness.rs",
               replace_once("        let fd = fd.try_clone_to_owned()?;\n",
                            "        let fd = fd.try_clone_to_owned()?;\n"
                            "        fcntl(&fd, FcntlArg::F_SETFD(FdFlag::empty()))?;\n"),
-              lsof + "FAILED")
-        # XNU never copies a kqueue into a child, so the lsof test stays green here; the flag
-        # test catches it, and the duplicates above are what the bridge could leak.
+              "test readiness::tests::bridge_descriptors_close_on_exec ... FAILED")
         probe("bridge kqueue without FD_CLOEXEC", "test", "crates/sumie-macos/src/readiness.rs",
               replace_once("fcntl(&queue, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;",
                            "fcntl(&queue, FcntlArg::F_SETFD(FdFlag::empty()))?;"),

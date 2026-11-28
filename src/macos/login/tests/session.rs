@@ -68,21 +68,23 @@ pub(super) fn isolated(module: &str, test: &str, env: &[(&str, &str)]) -> Option
     // Test names omit the crate.
     let name = format!("{}::{test}", module.split_once("::").unwrap().1);
     let log = home.path.join("scenario.log");
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([name.as_str(), "--exact", "--test-threads=1"])
-        .env_clear()
-        .env(SCENARIO, "1")
-        .env("HOME", root)
-        .env("XDG_DATA_HOME", home.path.join("data"))
-        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-        .env("BASH_SILENCE_DEPRECATION_WARNING", "1")
-        .envs(
-            env.iter()
-                .map(|&(key, value)| (key, value.replace("{home}", root))),
-        )
-        .stdout(std::fs::File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
+    // Through the spawn lock, so the scenario inherits none of this process's descriptors.
+    let mut child = sumie_pty::spawn(
+        Command::new(std::env::current_exe().unwrap())
+            .args([name.as_str(), "--exact", "--test-threads=1"])
+            .env_clear()
+            .env(SCENARIO, "1")
+            .env("HOME", root)
+            .env("XDG_DATA_HOME", home.path.join("data"))
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .env("BASH_SILENCE_DEPRECATION_WARNING", "1")
+            .envs(
+                env.iter()
+                    .map(|&(key, value)| (key, value.replace("{home}", root))),
+            )
+            .stdout(std::fs::File::create(&log).unwrap()),
+    )
+    .unwrap();
     let deadline = Instant::now() + SCENARIO_WAIT;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {

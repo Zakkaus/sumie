@@ -37,6 +37,10 @@ WAYLAND_DIR = Path("crates/sumie-wayland")
 WAYLAND_LIB = WAYLAND_DIR / "src/lib.rs"
 WAYLAND_HANDLE = WAYLAND_DIR / "src/platform.rs"
 RAW_WINDOW_BORROW = "unsafe { WindowHandle : : borrow_raw ( raw ) }".split()
+PTY_DIR = Path("crates/sumie-pty")
+PTY_LIB = PTY_DIR / "src/lib.rs"
+PTY_SPAWN = PTY_DIR / "src/spawn.rs"
+STRAY_FD_BORROW = "unsafe { BorrowedFd : : borrow_raw ( fd ) }".split()
 FORBIDDEN_NAMES = {"util", "common", "helper", "misc"}
 FILE_LIMIT = 600
 GATED_LINTS = {
@@ -155,7 +159,7 @@ def suppressed_lints(meta):
 def check_rust(path, source, safe):
     tokens = list(rust_tokens(source))
     header_end = 0
-    required_lint = "deny" if path == WAYLAND_LIB else "forbid"
+    required_lint = "deny" if path in (WAYLAND_LIB, PTY_LIB) else "forbid"
     has_unsafe_lint = False
     errors = []
     for start, end, inner, meta in attributes(tokens):
@@ -172,6 +176,11 @@ def check_rust(path, source, safe):
         if uses and not (path == WAYLAND_HANDLE and len(uses) == 1
                          and tokens[uses[0]:uses[0] + len(RAW_WINDOW_BORROW)] == RAW_WINDOW_BORROW):
             errors.append(f"unsafe: {path}: only the raw window handle borrow may use unsafe")
+    if path.is_relative_to(PTY_DIR):
+        uses = [i for i, token in enumerate(tokens) if token == "unsafe"]
+        if uses and not (path == PTY_SPAWN and len(uses) == 1
+                         and tokens[uses[0]:uses[0] + len(STRAY_FD_BORROW)] == STRAY_FD_BORROW):
+            errors.append(f"unsafe: {path}: only the stray descriptor borrow may use unsafe")
     names = set(path.with_suffix("").parts) | set(module_names(tokens))
     for name in sorted(names & FORBIDDEN_NAMES):
         errors.append(f"names: {path}: forbidden module name {name}")

@@ -278,6 +278,10 @@ fn a_login_shell_inherits_no_parent_descriptor() {
         return;
     };
     home.write(".zshrc", "PS1='$ '\n");
+    // Metal keeps its shader cache open without close-on-exec once a pipeline exists; this file
+    // stands in for it, so the check does not depend on a GPU test running first.
+    let stray = std::fs::File::open(home.path.join(".zshrc")).unwrap();
+    rustix::io::fcntl_setfd(&stray, rustix::io::FdFlags::empty()).unwrap();
     // The bridge, a pane and the config child, with their duplicates, exist before the shell.
     let bridge = sumie_macos::readiness::Bridge::spawn(|| ()).unwrap();
     let mut watches = super::super::sources::Watches::new(bridge.readiness().clone());
@@ -318,4 +322,5 @@ fn a_login_shell_inherits_no_parent_descriptor() {
         child.kqueues
     );
     reload.close(&mut watches).unwrap();
+    drop(stray);
 }

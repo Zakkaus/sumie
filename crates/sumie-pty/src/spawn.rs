@@ -10,6 +10,10 @@
 //! `F_DUPFD_CLOEXEC`, `kqueue`, which XNU never copies into a child) need no lock. A spawn
 //! that bypasses this module must name every descriptor its child inherits, as `posix_spawn`
 //! with `POSIX_SPAWN_CLOEXEC_DEFAULT` does for the link opener.
+//!
+//! System frameworks do not take the lock: Metal keeps its shader cache files open, read-write
+//! and without `FD_CLOEXEC`, in every process that builds a pipeline. So on macOS a spawn also
+//! marks every descriptor above stderr close-on-exec once it holds the lock.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -33,7 +37,36 @@ pub(crate) fn spawning() -> RwLockWriteGuard<'static, ()> {
             signal.send(()).unwrap();
         }
     });
-    FORK.write().unwrap_or_else(PoisonError::into_inner)
+    let guard = FORK.write().unwrap_or_else(PoisonError::into_inner);
+    #[cfg(target_os = "macos")]
+    if let Err(error) = close_strays_on_exec() {
+        tracing::warn!(%error, "could not mark inherited descriptors close-on-exec");
+    }
+    guard
+}
+
+/// Mark every open descriptor above stderr close-on-exec; a child keeps only its stdio.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn close_strays_on_exec() -> io::Result<()> {
+    use rustix::io::{Errno, FdFlags, fcntl_getfd, fcntl_setfd};
+    use std::os::fd::{BorrowedFd, RawFd};
+
+    let listed: Vec<RawFd> = std::fs::read_dir("/dev/fd")?
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in listed {
+        // SAFETY: the borrow lasts two fcntl calls that only read and set the descriptor flag.
+        // A descriptor another thread closed since the listing fails them with EBADF; one that
+        // reused the number must not reach a child either.
+        let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+        match fcntl_getfd(fd).and_then(|flags| fcntl_setfd(fd, flags | FdFlags::CLOEXEC)) {
+            Ok(()) | Err(Errno::BADF) => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }
 
 /// Start `command` while no descriptor is being made close-on-exec.

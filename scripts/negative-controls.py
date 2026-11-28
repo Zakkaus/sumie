@@ -85,6 +85,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     for path in (WAYLAND, "crates/sumie-wayland/src/platform.rs"):
         probe("Wayland unsafe outside the handle borrow", "structure", path, append(UNSAFE_READ),
               f"unsafe: {path}: only the raw window handle borrow may use unsafe")
+    for path in ("crates/sumie-pty/src/lib.rs", "crates/sumie-pty/src/spawn.rs"):
+        probe("PTY unsafe outside the stray descriptor borrow", "structure", path, append(UNSAFE_READ),
+              f"unsafe: {path}: only the stray descriptor borrow may use unsafe")
     if sys.platform.startswith("linux"):
         probe("cursor surface resizes the window", "test", "crates/sumie-wayland/src/scale.rs",
               replace_once("if !is_window || self.viewport.is_some()",
