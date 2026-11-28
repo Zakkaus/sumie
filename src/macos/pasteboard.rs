@@ -99,7 +99,8 @@ struct Running {
 struct Helper {
     id: u64,
     child: Child,
-    exit: ExitWatch,
+    /// `None` only for a helper whose watch could not be attached; it is reaped by polling.
+    exit: Option<ExitWatch>,
     socket: Option<UnixStream>,
     kill: Option<(Instant, Key)>,
     reaped: bool,
@@ -268,25 +269,30 @@ impl Pasteboard {
             sumie_pty::spawn(command.stdin(OwnedFd::from(remote)).stdout(Stdio::null()))?;
         // The command holds the child's end; the child alone must keep it open.
         drop(command);
-        let registered = (|| -> Result<(ExitWatch, (Instant, Key))> {
-            let exit = ExitWatch::attach(&child)?;
+        let mut exit = None;
+        let registered = (|| -> Result<(Instant, Key)> {
+            let exit = exit.insert(ExitWatch::attach(&child)?);
             watches.watch_pasteboard(exit_key(id), exit.as_fd())?;
             watches.watch_pasteboard(socket_key(id), socket.as_fd())?;
             watches.watch_pasteboard(write_key(id), socket.as_fd())?;
             let at = Instant::now() + self.timeout;
-            Ok((exit, (at, self.timers.register(at)?)))
+            Ok((at, self.timers.register(at)?))
         })();
-        let (exit, deadline) = match registered {
-            Ok(registered) => registered,
+        let deadline = match registered {
+            Ok(deadline) => deadline,
             Err(error) => {
-                for key in [exit_key(id), socket_key(id), write_key(id)] {
-                    watches.stop_pasteboard(key);
-                }
-                // Never wait: an unreaped child becomes the OS's to reap at exit.
-                if child.kill().is_ok() {
-                    let _ = child.try_wait();
-                }
-                return Err(error);
+                // Never wait: kill it now and reap it like a cancelled helper, by its kill
+                // deadline at the latest, since its exit watch may be missing.
+                let _ = child.kill();
+                let helper = Helper {
+                    id,
+                    child,
+                    exit,
+                    socket: None,
+                    kill: None,
+                    reaped: false,
+                };
+                return self.retire(helper, watches).and(Err(error));
             }
         };
         Ok(Running {
@@ -389,7 +395,12 @@ impl Running {
                     if self.helper.reaped {
                         break;
                     }
-                    self.helper.reaped = reap(&self.helper.exit, &mut self.helper.child)?.is_some();
+                    let exit = self
+                        .helper
+                        .exit
+                        .as_ref()
+                        .expect("a running helper's exit watch");
+                    self.helper.reaped = reap(exit, &mut self.helper.child)?.is_some();
                     if !self.helper.reaped {
                         return Ok(Outcome::Pending);
                     }
@@ -409,7 +420,11 @@ impl Running {
 impl Helper {
     /// Reap the child or kill it at its deadline; returns whether it is reaped.
     fn service(&mut self, timers: &Timers) -> Result<bool> {
-        if self.exit.try_reap(&mut self.child)?.is_some() {
+        let status = match &self.exit {
+            Some(exit) => exit.try_reap(&mut self.child)?,
+            None => self.child.try_wait()?,
+        };
+        if status.is_some() {
             if let Some((_, key)) = self.kill.take() {
                 timers.cancel(key);
             }
