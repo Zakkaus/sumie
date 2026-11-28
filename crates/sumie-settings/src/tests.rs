@@ -371,6 +371,14 @@ fn two_rows_show_the_selected_setting() {
             "{selected:?}"
         );
     }
+
+    press(&mut model, [Key::Enter, Key::Backspace, Key::Char('7')]);
+    let layout = Layout::new(&model, 40, 2);
+    screen.render(&model, 40, 2, &layout);
+    assert!(screen.rows[1].starts_with(">* Size "), "{:?}", screen.rows);
+    assert_eq!(screen.rows[0], "Size: 17");
+    press(&mut model, [Key::Enter]);
+    assert_font_size(&main, 17.0);
 }
 
 #[test]
