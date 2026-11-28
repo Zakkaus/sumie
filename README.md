@@ -25,7 +25,7 @@ The bar appears when a second tab opens. Click a numbered tab or scroll over the
 
 Press Ctrl+= or Ctrl++ to increase the terminal font size by 1 pt, or Ctrl+- to decrease it. The shortcuts clamp zoom to 4–200 pt. All tabs in the window share the size, and the grid reflows without resizing the window. Ctrl+0 restores the configured size, as does changing `[font].size` in the config file.
 
-Sumie supports macOS 26 and 27. The build's deployment target is 13.0, but earlier releases are not supported. Sumie opens a Metal test page, not a shell. Run `cargo run --locked -- --exit-after-frames 3 --screenshot smoke.png` to save the third presented frame and close the window.
+Sumie supports macOS 26 and 27 on Apple silicon. The build's deployment target is 13.0, but earlier releases are not supported. On macOS, sumie opens a terminal window running your login shell, with settings from the same `sumie.toml` path as on Linux. Command takes the place of Ctrl+Shift: Cmd+C and Cmd+V copy and paste, Cmd+T opens a tab, Cmd+E and Cmd+O split the pane, Cmd+W closes it, Cmd+F searches, Cmd+= and Cmd+- zoom, Cmd+0 restores the size, Cmd+1 through Cmd+9 select tabs, Cmd+Arrow moves between panes and Cmd+Shift+Return shows the focused pane at the full tab size. Dragging selects without copying, and Cmd+click opens a link. Left Option is Meta; right Option types the layout's characters, including dead keys. Input methods compose in place. Run `cargo run --locked -- --exit-after-frames 3 --screenshot frame.png` to save the third presented frame and close the window.
 
 In the macOS terminal driver, the system's Reduce Motion setting switches history scrolling to whole lines without coasting.
 
