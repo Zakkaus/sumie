@@ -59,15 +59,24 @@ impl Locale {
             .as_str()
         {
             "ja" => Self::Ja,
-            "zh" if parts.any(|part| {
-                ["TW", "HK", "MO", "Hant"]
-                    .iter()
-                    .any(|suffix| part.eq_ignore_ascii_case(suffix))
-            }) =>
-            {
-                Self::ZhTw
+            "zh" => {
+                // A three-letter extlang can precede the script.
+                let script = parts.clone().find(|part| part.len() != 3).filter(|part| {
+                    part.len() == 4 && part.bytes().all(|b| b.is_ascii_alphabetic())
+                });
+                match script {
+                    Some(part) if part.eq_ignore_ascii_case("Hant") => Self::ZhTw,
+                    None if parts.any(|part| {
+                        ["TW", "HK", "MO"]
+                            .iter()
+                            .any(|region| part.eq_ignore_ascii_case(region))
+                    }) =>
+                    {
+                        Self::ZhTw
+                    }
+                    _ => Self::ZhCn,
+                }
             }
-            "zh" => Self::ZhCn,
             _ => Self::En,
         }
     }

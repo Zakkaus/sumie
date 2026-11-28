@@ -27,18 +27,33 @@ fn translations_match_source_keys_and_placeholders() {
         for (key, source) in &english {
             let text = &catalog[key];
             assert!(!text.is_empty(), "{locale:?}: {key} is empty");
-            for placeholder in source
-                .split('{')
-                .skip(1)
-                .filter_map(|part| part.split_once('}').map(|(name, _)| name))
-            {
-                assert!(
-                    text.contains(&format!("{{{placeholder}}}")),
-                    "{locale:?}: {key} missing {{{placeholder}}}"
-                );
-            }
+            assert_matching_placeholders(locale, key, source, text);
         }
     }
+}
+
+fn assert_matching_placeholders(locale: Locale, key: &str, source: &str, text: &str) {
+    let [source, translation] = [source, text].map(|text| {
+        text.split('{')
+            .skip(1)
+            .filter_map(|part| part.split_once('}').map(|(name, _)| name))
+            .collect::<BTreeSet<_>>()
+    });
+    assert_eq!(
+        source, translation,
+        "{locale:?}: {key} placeholder names differ"
+    );
+}
+
+#[test]
+#[should_panic(expected = "Ja: ui.binding-conflict placeholder names differ")]
+fn translation_with_extra_placeholder_fails() {
+    assert_matching_placeholders(
+        Locale::Ja,
+        "ui.binding-conflict",
+        "{action} already uses {chord}.",
+        "{chord} {action} {key}",
+    );
 }
 
 #[test]
@@ -79,4 +94,12 @@ fn language_overrides_environment_and_auto_uses_locale_precedence() {
     );
     assert_eq!(Locale::from_tag("zh-Hant"), Locale::ZhTw);
     assert_eq!(Locale::from_tag("zh_CN.GB18030"), Locale::ZhCn);
+}
+
+#[test]
+fn chinese_script_takes_precedence_over_region() {
+    assert_eq!(Locale::from_tag("zh-Hans-TW"), Locale::ZhCn);
+    assert_eq!(Locale::from_tag("ZH_hAnS_HK.UTF-8"), Locale::ZhCn);
+    assert_eq!(Locale::from_tag("zh-Hant-CN"), Locale::ZhTw);
+    assert_eq!(Locale::from_tag("zh-Latn-TW"), Locale::ZhCn);
 }

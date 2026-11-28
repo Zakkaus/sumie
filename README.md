@@ -108,6 +108,9 @@ Set `cursor.style` to `block`, `bar`, or `underline`. Terminal applications can
 override the shape and blink setting with DECSCUSR until they reset it. An
 unfocused window shows a steady outline for a visible cursor.
 
+With `language = "auto"`, an explicit `Hans` or `Hant` in the locale tag takes
+precedence over the region: `zh-Hans-TW` selects Simplified Chinese.
+
 Run `sumie config` in an existing terminal, or press Ctrl+, on Linux or Cmd+,
 on macOS to open settings in a new sumie tab. Use Tab or 1–5 to switch
 categories and ↑/↓ to select an option. Click a row to select it and click it

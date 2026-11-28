@@ -36,6 +36,8 @@ Two edges are deliberately closed:
 
 The in-memory screen uses `unicode-width` and `unicode-segmentation` for cell widths and grapheme boundaries. Its text slots truncate before terminal output. The workspace test gate includes PTY cleanup checks. The settings negative controls check for termios restoration, English fallback, and immediate persistence.
 
+For automatic interface language selection, `sumie-locale` uses the Chinese script subtag before inferring from region. Its catalog test requires the same placeholder names as the English source, in any order.
+
 The core shortcut catalog supplies the editable actions and platform defaults. Configuration carries explicit overrides only. The TUI records a single chord and checks it against the other actions' overrides and defaults. While recording in a settings tab, Kitty keyboard event reporting lets the app route shortcut presses to the child instead of dispatching them. The terminal guard restores keyboard reporting and SGR mouse modes before leaving the alternate screen.
 
 ## Ghostty import
