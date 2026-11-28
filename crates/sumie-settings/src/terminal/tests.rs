@@ -162,7 +162,7 @@ fn restores_keyboard_protocol_after_cancelling_recording() {
 #[test]
 fn suspend_restores_terminal_and_resume_repaints_recording() {
     let pty = pty();
-    let original = tcgetattr(&pty.slave).unwrap();
+    let original = settings(&pty);
     let mut child = spawn("signal", &pty.slave);
     let pid = Pid::from_child(&child.0);
     let mut output = Vec::new();
@@ -181,7 +181,7 @@ fn suspend_restores_terminal_and_resume_repaints_recording() {
     });
     assert!(receive.recv_timeout(Duration::from_secs(5)).unwrap());
     wait.join().unwrap();
-    assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
+    assert_eq!(settings(&pty), original);
 
     tcsetwinsize(
         &pty.slave,
@@ -201,11 +201,11 @@ fn suspend_restores_terminal_and_resume_repaints_recording() {
         &mut output,
         "\x1b[=3u\x1b[?25l\x1b[H\x1b[K…".as_bytes(),
     );
-    assert_ne!(tcgetattr(&pty.slave).unwrap(), original);
+    assert_ne!(settings(&pty), original);
 
     kill_process(pid, Signal::TERM).unwrap();
     output.clear();
     read_until(&pty.master, &mut output, LEAVE);
     assert!(child.0.wait().unwrap().success());
-    assert_eq!(tcgetattr(&pty.slave).unwrap(), original);
+    assert_eq!(settings(&pty), original);
 }
