@@ -1,7 +1,7 @@
 //! Translate a Ghostty `keybind` value to the sumie binding for the same action.
 
 use sumie_config::Value;
-use sumie_core::{BINDINGS, Binding, Chord};
+use sumie_core::{BINDINGS, Binding, Chord, Platform};
 
 use super::ghostty::Target;
 
@@ -45,7 +45,7 @@ pub(super) fn translate(value: &str) -> Option<(Target, Value)> {
             _ => return None,
         },
     };
-    let chord = chord(trigger)?;
+    let chord = chord(trigger).filter(|chord| chord.is_supported_on(Platform::current()))?;
     Some((
         Target::Key(format!("keybinds.{id}")),
         Value::String(chord.to_string()),

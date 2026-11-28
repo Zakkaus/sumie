@@ -96,15 +96,21 @@ impl Shortcuts {
         has_splits: bool,
     ) -> Option<Shortcut> {
         if !self.bindings.is_empty()
+            && (self.platform != Platform::Linux || !mods.super_key)
             && let Some(chord) = Chord::from_event(physical, symbol, mods)
             && let Some(&(_, action)) = self.bindings.iter().find(|&&(key, _)| key == chord)
-            && (has_splits
+        {
+            if has_splits
                 || !matches!(
                     action,
                     Shortcut::Pane(PaneAction::Focus(_) | PaneAction::Resize(_))
-                ))
-        {
-            return Some(action);
+                )
+            {
+                return Some(action);
+            }
+            if self.platform == Platform::MacOS && mods.super_key {
+                return Some(Shortcut::Consume);
+            }
         }
         let default = default_shortcut(self.platform, physical, symbol, mods, has_splits)?;
         if self.bindings.iter().any(|&(_, action)| action == default) {
@@ -115,7 +121,7 @@ impl Shortcuts {
     }
 }
 
-/// Find the action whose override, or default when it has none, is already the chord.
+/// Find another action using the chord as an override or an active default (including aliases).
 #[must_use]
 pub fn binding_conflict(
     platform: Platform,
@@ -123,18 +129,20 @@ pub fn binding_conflict(
     target: &Binding,
     override_for: impl Fn(&Binding) -> Option<Chord>,
 ) -> Option<&'static Binding> {
+    let (key, symbol, mods) = chord.event();
+    let default = default_shortcut(platform, key, symbol, mods, true);
     BINDINGS
         .iter()
         .filter(|binding| binding.action != target.action)
         .find(|binding| {
-            override_for(binding).or_else(|| Chord::parse(binding.default_on(platform)))
-                == Some(chord)
+            override_for(binding).map_or(default == Some(binding.action), |key| key == chord)
         })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::KeyAction;
 
     #[test]
     fn every_displayed_default_matches_its_application_action() {
@@ -148,5 +156,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn active_default_aliases_conflict_unless_rebound_or_self() {
+        let copy = BINDINGS.iter().find(|b| b.id == "copy").unwrap();
+        let next = BINDINGS.iter().find(|b| b.id == "next-tab").unwrap();
+        let alias = Chord::parse("Ctrl+PageDown").unwrap();
+        let other = Chord::parse("Ctrl+F1").unwrap();
+        for platform in [Platform::Linux, Platform::MacOS] {
+            assert_eq!(
+                binding_conflict(platform, alias, copy, |_| None),
+                Some(next)
+            );
+            assert_eq!(binding_conflict(platform, alias, next, |_| None), None);
+            assert_eq!(
+                binding_conflict(platform, alias, copy, |b| (b == next).then_some(other)),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn overrides_preserve_platform_modifier_rules() {
+        let scroll = Shortcut::ScrollPage { up: true };
+        let focus = Shortcut::Pane(PaneAction::Focus(Direction::Left));
+        let results = [
+            (Platform::Linux, "Super+K", Shortcut::Copy),
+            (Platform::MacOS, "Super+K", scroll),
+            (Platform::MacOS, "Super+C", focus),
+        ]
+        .map(|(platform, text, action)| {
+            let chord = Chord::parse(text).unwrap();
+            let (key, symbol, mods) = chord.event();
+            let mut shortcuts = Shortcuts::new(platform);
+            shortcuts.set_bindings([(chord, action)]);
+            shortcuts.match_key(key, symbol, mods, KeyAction::Press, false, || {
+                Ok::<_, ()>(false)
+            })
+        });
+        let consumed = Ok(Some(Shortcut::Consume));
+        assert_eq!(results, [Ok(None), consumed, consumed]);
     }
 }

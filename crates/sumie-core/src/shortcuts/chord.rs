@@ -146,6 +146,12 @@ impl Chord {
         Self::from_terminal(key, mods)
     }
 
+    /// Whether this chord can be assigned to an application shortcut on this platform.
+    #[must_use]
+    pub const fn is_supported_on(self, platform: Platform) -> bool {
+        matches!(platform, Platform::MacOS) || self.mods & SUPER == 0
+    }
+
     /// Format the chord for the selected platform rather than for storage.
     #[must_use]
     pub fn display(self, platform: Platform) -> String {
@@ -210,7 +216,6 @@ impl Chord {
         Self::from_terminal(key, mask)
     }
 
-    #[cfg(test)]
     pub(super) fn event(self) -> (PhysicalKey, Option<char>, KeyModifiers) {
         let mods = KeyModifiers {
             control: self.mods & CTRL != 0,
