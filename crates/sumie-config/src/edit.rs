@@ -253,8 +253,8 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
         };
         if let Some(array) = table.get_mut(name).and_then(Item::as_array_mut)
             && let Some(values) = value.as_array()
+            && edit_array(array, values)?
         {
-            edit_array(array, values)?;
             return Ok(document.to_string());
         }
         let mut new = to_edit(value);
@@ -277,62 +277,53 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
     Ok(document.to_string())
 }
 
-fn edit_array(array: &mut toml_edit::Array, values: &[Value]) -> io::Result<()> {
+fn edit_array(array: &mut toml_edit::Array, values: &[Value]) -> io::Result<bool> {
     let refuse = || io::Error::other("the list edit would detach a comment");
-    for (index, value) in values.iter().enumerate() {
-        let existing = (index..array.len()).find(|&i| {
-            array.get(i).and_then(toml_edit::Value::as_str) == value.as_str() && value.is_str()
-        });
-        if existing == Some(index) {
-            continue;
-        }
-        let item = if let Some(i) = existing {
-            if [index, i, i + 1]
-                .into_iter()
-                .any(|next| inline_note(array, next).is_some())
-            {
-                return Err(refuse());
-            }
-            array.remove(i)
-        } else {
-            let mut item = to_edit(value);
-            if let Some((note, rest)) = inline_note(array, index) {
-                if index != array.len() {
-                    return Err(refuse());
-                }
-                item.decor_mut().set_prefix(format!("{note}\n "));
-                array.set_trailing(format!("\n{rest}"));
-            }
-            item
-        };
-        array.insert_formatted(index, item);
-    }
     let comment = |part: Option<&toml_edit::RawString>| {
         part.and_then(toml_edit::RawString::as_str)
             .is_some_and(|s| s.contains('#'))
     };
-    while array.len() > values.len() {
-        if inline_note(array, array.len()).is_some() {
+    let commented = |item: &toml_edit::Value| {
+        comment(item.decor().prefix())
+            || comment(item.decor().suffix())
+            || ((item.is_array() || item.is_inline_table()) && item.to_string().contains('#'))
+    };
+    let shared = array.len().min(values.len());
+    let same_prefix = array
+        .iter()
+        .zip(values)
+        .all(|(old, new)| new.as_str().is_some_and(|text| old.as_str() == Some(text)));
+    if !same_prefix {
+        if comment(Some(array.trailing())) || array.iter().any(commented) {
             return Err(refuse());
         }
-        let item = array.remove(array.len() - 1);
-        if comment(item.decor().prefix())
-            || comment(item.decor().suffix())
-            || (!item.is_str() && item.to_string().contains('#'))
-        {
+        return Ok(false);
+    }
+    // toml_edit stores the note after the last comma on the array tail.
+    let note = array
+        .trailing()
+        .as_str()
+        .and_then(|s| s.split_once('\n'))
+        .filter(|(line, _)| line.contains('#'));
+    if let Some(value) = values.get(shared) {
+        let mut item = to_edit(value);
+        if let Some((line, rest)) = note {
+            item.decor_mut().set_prefix(format!("{line}\n "));
+            array.set_trailing(format!("\n{rest}"));
+        }
+        array.push_formatted(item);
+        for value in &values[shared + 1..] {
+            array.push(to_edit(value));
+        }
+    } else if array.len() > shared {
+        if note.is_some() || array.iter().skip(shared).any(commented) {
             return Err(refuse());
+        }
+        while array.len() > shared {
+            array.remove(array.len() - 1);
         }
     }
-    Ok(())
-}
-
-// toml_edit stores a note after a comma on the following element or the array tail.
-fn inline_note(array: &toml_edit::Array, next: usize) -> Option<(&str, &str)> {
-    let prefix = array
-        .get(next)
-        .map_or(Some(array.trailing()), |item| item.decor().prefix())?;
-    let (line, rest) = prefix.as_str()?.split_once('\n')?;
-    line.contains('#').then_some((line, rest))
+    Ok(true)
 }
 
 fn to_edit(value: &Value) -> toml_edit::Value {

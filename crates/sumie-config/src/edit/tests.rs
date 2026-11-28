@@ -78,6 +78,23 @@ fn list_edits_keep_comments_with_their_entries() {
 }
 
 #[test]
+fn reordering_a_commented_list_is_refused() {
+    let scratch = Scratch::new("edit-list-reorder");
+    let main = scratch.0.join("sumie.toml");
+    for name in ["a.toml", "b.toml"] {
+        fs::write(scratch.0.join(name), "").unwrap();
+    }
+    let original = "include = [\n  # machine overrides\n  'a.toml',\n  'b.toml',\n]\n";
+    fs::write(&main, original).unwrap();
+    let reordered = super::parse_list("['b.toml', 'a.toml']").unwrap();
+    assert!(matches!(
+        set(&main, "include", &reordered),
+        Err(WriteError::Io { .. })
+    ));
+    assert_eq!(text(&main), original);
+}
+
+#[test]
 fn winner_matches_merge() {
     let scratch = Scratch::new("edit-winner");
     let main = scratch.0.join("sumie.toml");
@@ -191,6 +208,29 @@ fn sumie_saves_cannot_overlap() {
         merged.font.logical_px().to_bits(),
         (15.0 * crate::POINT_TO_PX).to_bits()
     );
+}
+
+#[test]
+fn saves_without_a_lock_only_for_unsupported_errors() {
+    use rustix::io::Errno;
+
+    let scratch = Scratch::new("edit-lock-unsupported");
+    let main = scratch.0.join("sumie.toml");
+    fs::write(&main, "[font]\nsize = 13.5\n").unwrap();
+    for (error, size) in [Errno::BADF, Errno::NOLCK, Errno::NOTSUP, Errno::OPNOTSUPP]
+        .into_iter()
+        .zip([14.0, 15.0, 16.0, 17.0])
+    {
+        write::LOCK_ERROR.set(Some(error));
+        set(&main, "font.size", &Value::Float(size)).unwrap();
+        assert_eq!(text(&main), format!("[font]\nsize = {size:.1}\n"));
+    }
+    write::LOCK_ERROR.set(Some(Errno::IO));
+    assert!(matches!(
+        set(&main, "font.size", &Value::Float(18.0)),
+        Err(WriteError::Io { .. })
+    ));
+    assert_eq!(text(&main), "[font]\nsize = 17.0\n");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Replace one settings file by rename without losing a save made since it was read.
 //!
-//! The target directory's lock serializes sumie saves. Editors that ignore it can still
-//! save between the last identity check and the rename.
+//! The target directory's lock serializes sumie saves where supported. Without it, another
+//! writer can still save between the last identity check and the rename.
 
 use std::{
     fs::{self, File, OpenOptions, Permissions},
@@ -10,7 +10,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rustix::fs::{Mode, OFlags, open};
+use rustix::{
+    fs::{Mode, OFlags, open},
+    io::Errno,
+};
 
 use crate::{WriteError, load::resolve_path};
 
@@ -106,9 +109,11 @@ thread_local! {
     /// Runs between staging and the identity check, where a foreign save is hardest to see.
     pub(crate) static BEFORE_COMPARE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
+    pub(crate) static LOCK_ERROR: std::cell::Cell<Option<Errno>> =
+        const { std::cell::Cell::new(None) };
 }
 
-pub(crate) fn lock(snapshot: &Snapshot) -> Result<File, WriteError> {
+pub(crate) fn lock(snapshot: &Snapshot) -> Result<Option<File>, WriteError> {
     let failed = |error| {
         refusal(error).map_or_else(
             |source| WriteError::Io {
@@ -133,13 +138,29 @@ pub(crate) fn lock(snapshot: &Snapshot) -> Result<File, WriteError> {
         open(dir, OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
             .map_err(|error| failed(error.into()))?,
     );
-    file.try_lock().map_err(|error| match error {
-        fs::TryLockError::WouldBlock => WriteError::Busy {
+    #[cfg(not(test))]
+    let result = file.try_lock();
+    #[cfg(test)]
+    let result = LOCK_ERROR.take().map_or_else(
+        || file.try_lock(),
+        |error| Err(fs::TryLockError::Error(error.into())),
+    );
+    match result {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Err(WriteError::Busy {
             path: snapshot.path.clone(),
-        },
-        fs::TryLockError::Error(error) => failed(error),
-    })?;
-    Ok(file)
+        }),
+        Err(fs::TryLockError::Error(error)) => {
+            if error.raw_os_error().is_some_and(|code| {
+                [Errno::BADF, Errno::NOLCK, Errno::NOTSUP, Errno::OPNOTSUPP]
+                    .contains(&Errno::from_raw_os_error(code))
+            }) {
+                Ok(None)
+            } else {
+                Err(failed(error))
+            }
+        }
+    }
 }
 
 /// Stage `text` beside `current.real_path`, then rename it over the file unless the file changed.
