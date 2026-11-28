@@ -1,5 +1,7 @@
 //! Translate a Ghostty `keybind` value to the sumie binding for the same action.
 
+use std::collections::HashSet;
+
 use sumie_config::Value;
 use sumie_core::{BINDINGS, Binding, Chord};
 
@@ -35,21 +37,32 @@ const ACTIONS: &[(&str, &str)] = &[
     ("scroll_page_down", "page-down"),
 ];
 
-pub(super) fn translate(value: &str) -> Option<(Target, Value)> {
-    // The action has no `=`, but the trigger may end in one.
-    let (trigger, action) = value.rsplit_once('=')?;
-    let id = match ACTIONS.iter().find(|(name, _)| *name == action) {
-        Some((_, id)) => (*id).to_owned(),
+pub(super) fn translate(value: &str, seen: &mut HashSet<Chord>) -> Option<(Target, Value)> {
+    // A literal `=` in a Ghostty trigger is followed by `=` or `+`.
+    let (end, _) = value
+        .match_indices('=')
+        .find(|(index, _)| !matches!(value.as_bytes().get(index + 1), Some(b'=' | b'+')))?;
+    let (trigger, action) = value.split_at(end);
+    let mut bare = trigger;
+    while let Some((flag, rest)) = bare.split_once(':') {
+        if !matches!(flag, "all" | "global" | "unconsumed" | "performable") {
+            break;
+        }
+        bare = rest;
+    }
+    let chord = chord(bare)?;
+    if !seen.insert(chord) || bare != trigger {
+        return None;
+    }
+    let action = &action[1..];
+    let target = match ACTIONS.iter().find(|(name, _)| *name == action) {
+        Some((_, id)) => format!("keybinds.{id}"),
         None => match action.strip_prefix("goto_tab:")?.parse::<u8>().ok()? {
-            number @ 1..=8 => format!("tab-{number}"),
+            number @ 1..=8 => format!("keybinds.tab-{number}"),
             _ => return None,
         },
     };
-    let chord = chord(trigger)?;
-    Some((
-        Target::Key(format!("keybinds.{id}")),
-        Value::String(chord.to_string()),
-    ))
+    Some((Target::Key(target), Value::String(chord.to_string())))
 }
 
 pub(super) fn binding(target: &str, value: &Value) -> Option<(&'static Binding, Chord)> {

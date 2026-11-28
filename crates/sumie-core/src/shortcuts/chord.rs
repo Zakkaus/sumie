@@ -90,7 +90,7 @@ const SHIFTED: &[u8] = b"~!@#$%^&*()_+{}|:\"<>?";
 const BASE: &[u8] = b"`1234567890-=[]\\;',./";
 
 /// A single shortcut chord, independent of TOML and platform modifier names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
     key: u32,
     mods: u8,
