@@ -15,7 +15,8 @@ check (no Accessibility permission, no Dock item, or a window over the close but
   menu-quit     An AX press on the application menu's Quit item.
   dock-quit     Quit from the runner's Dock item menu, through AX.
   minimized     Minimize, then Quit from the menu and again from the Dock: one intercept, a
-                veto and one grant.
+                veto and one grant. A minimized window is listed off screen, so here the
+                window must leave the list before the reap.
 """
 import json
 import os
@@ -89,6 +90,7 @@ def case(name, runner, tool, result):
     if name == "close-button":
         sent = click_close(runner, tool)
     elif name == "minimized":
+        screen.minimized = True
         asked = time.monotonic()
         runner.send("minimize")
         if runner.wait_for("out", "runner occluded true", 5, asked) is None:
