@@ -96,8 +96,8 @@ impl Shortcuts {
         has_splits: bool,
     ) -> Option<Shortcut> {
         if !self.bindings.is_empty()
-            && (self.platform != Platform::Linux || !mods.super_key)
             && let Some(chord) = Chord::from_event(physical, symbol, mods)
+            && chord.is_supported_on(self.platform)
             && let Some(&(_, action)) = self.bindings.iter().find(|&&(key, _)| key == chord)
         {
             if has_splits
@@ -109,15 +109,11 @@ impl Shortcuts {
                 return Some(action);
             }
             if self.platform == Platform::MacOS && mods.super_key {
-                return Some(Shortcut::Consume);
+                return None;
             }
         }
         let default = default_shortcut(self.platform, physical, symbol, mods, has_splits)?;
-        if self.bindings.iter().any(|&(_, action)| action == default) {
-            (self.platform == Platform::MacOS && mods.super_key).then_some(Shortcut::Consume)
-        } else {
-            Some(default)
-        }
+        (!self.bindings.iter().any(|&(_, action)| action == default)).then_some(default)
     }
 }
 
