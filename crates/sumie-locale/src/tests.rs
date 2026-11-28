@@ -101,5 +101,5 @@ fn chinese_script_takes_precedence_over_region() {
     assert_eq!(Locale::from_tag("zh-Hans-TW"), Locale::ZhCn);
     assert_eq!(Locale::from_tag("ZH_hAnS_HK.UTF-8"), Locale::ZhCn);
     assert_eq!(Locale::from_tag("zh-Hant-CN"), Locale::ZhTw);
-    assert_eq!(Locale::from_tag("zh-Latn-TW"), Locale::ZhCn);
+    assert_eq!(Locale::from_tag("zh-Latn-TW"), Locale::ZhTw);
 }
