@@ -6,7 +6,7 @@ use rustix::{
     termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr},
 };
 use signal_hook::{
-    consts::{SIGCONT, SIGHUP, SIGINT, SIGTERM, SIGTSTP, SIGWINCH},
+    consts::{SIGHUP, SIGINT, SIGTERM, SIGTSTP, SIGWINCH},
     iterator::{backend::SignalDelivery, exfiltrator::SignalOnly},
     low_level::emulate_default_handler,
 };
@@ -106,7 +106,7 @@ pub(crate) fn run(model: &mut Model) -> io::Result<()> {
         reader,
         writer,
         SignalOnly,
-        [SIGINT, SIGTERM, SIGHUP, SIGWINCH, SIGTSTP, SIGCONT],
+        [SIGINT, SIGTERM, SIGHUP, SIGWINCH, SIGTSTP],
     )?;
     event_loop(model, &mut signals, Terminal::enter()?)
 }
@@ -158,7 +158,7 @@ fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) 
             for signal in signals.pending() {
                 match signal {
                     SIGTSTP => suspend = true,
-                    SIGCONT | SIGWINCH => (),
+                    SIGWINCH => (),
                     _ => return Ok(()),
                 }
             }

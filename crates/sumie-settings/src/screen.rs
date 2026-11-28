@@ -31,7 +31,10 @@ impl Layout {
             bottom -= 1;
             Some(row)
         };
-        let prompt = model.mode.line().and_then(|_| footer(0));
+        let prompt = model
+            .mode
+            .line()
+            .and_then(|_| if height == 2 { Some(0) } else { footer(0) });
         let notice = model.notice().and_then(|_| footer(1));
         let keys = footer(1);
         let end = bottom + 1;
@@ -104,7 +107,9 @@ impl Screen {
         if width == 0 || height == 0 {
             return;
         }
-        self.tabs(model, width);
+        if layout.prompt != Some(0) {
+            self.tabs(model, width);
+        }
         self.options(model, width, layout);
         self.help(model, width, layout);
         if let (Some(row), Some(message)) = (layout.notice, model.notice()) {
