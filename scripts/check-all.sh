@@ -16,7 +16,7 @@ if [ "$(uname -s)" = Darwin ]; then
     macos_ci=clippy-macos-ci
     if [ "$fast" = false ]; then
         macos_window='macos-wake macos-keys macos-pasteboard macos-ime macos-resize macos-idle macos-flood macos-timeout macos-throughput macos-loading
-            macos-close macos-repeat macos-fatal macos-system macos-stuck macos-exit'
+            macos-close macos-repeat macos-fatal macos-system macos-stuck macos-exit macos-cycles'
     fi
 fi
 # These Linux gates drive a private KWin.
