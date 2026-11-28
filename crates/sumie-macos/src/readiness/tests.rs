@@ -166,7 +166,7 @@ fn removing_a_fired_timer_drops_its_untaken_report() {
     readiness.remove(key);
 
     assert!(!readiness.accept_wake());
-    assert!(readiness.take().is_empty());
+    assert_eq!(readiness.take(), Vec::<Key>::new());
 }
 
 #[test]
