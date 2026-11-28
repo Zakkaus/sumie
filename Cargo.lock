@@ -1908,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "sumie-locale"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "sumie-config",
  "toml",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "sumie-settings"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "nix",
  "rustix 1.1.6",
