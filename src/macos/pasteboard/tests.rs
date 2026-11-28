@@ -1,5 +1,8 @@
 use std::{
+    cell::RefCell,
     env,
+    fs::File,
+    rc::Rc,
     sync::{
         atomic::{AtomicU32, Ordering},
         mpsc,
@@ -14,6 +17,7 @@ const WAIT: Duration = Duration::from_secs(5);
 /// The main-thread budget for one request's calls.
 const BUDGET: Duration = Duration::from_millis(100);
 const CHILD_ENV: &str = "SUMIE_TEST_PASTEBOARD_CHILD";
+const SCARCE_ENV: &str = "SUMIE_TEST_PASTEBOARD_SCARCE";
 
 /// Serves one request when another test starts this binary as its child.
 #[test]
@@ -249,4 +253,73 @@ fn closing_drops_waiting_requests_and_reaps_the_running_one() {
     fixture.settle();
     assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
     assert_eq!(fixture.pasted, []);
+}
+
+#[test]
+fn a_helper_whose_watches_fail_is_still_reaped() {
+    // Few descriptors, in a process of its own so no other test runs out of them.
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", r#"ulimit -S -n 64 && exec "$0" "$@""#])
+        .arg(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "macos::pasteboard::tests::scarce_descriptors",
+            "--ignored",
+        ])
+        .env(SCARCE_ENV, "1");
+    let status = sumie_pty::spawn(&mut command).unwrap().wait().unwrap();
+    assert!(status.success(), "{status}");
+}
+
+/// Its launch takes every free descriptor but the one the spawn opens for the helper's
+/// stdout, so the helper starts and its watches fail with `EMFILE`.
+#[test]
+#[ignore = "run by a_helper_whose_watches_fail_is_still_reaped"]
+fn scarce_descriptors() {
+    if env::var_os(SCARCE_ENV).is_none() {
+        return;
+    }
+    let held = Rc::new(RefCell::new(Vec::new()));
+    let launch: Launch = {
+        let held = Rc::clone(&held);
+        Box::new(move || {
+            let null = File::open("/dev/null")?;
+            let mut held = held.borrow_mut();
+            while let Ok(fd) = null.as_fd().try_clone_to_owned() {
+                held.push(fd);
+            }
+            let mut command = Command::new("/bin/sleep");
+            command.arg("60");
+            Ok(command)
+        })
+    };
+    let mut fixture = Fixture::new(launch, TIMEOUT);
+    fixture.request(Request::Read { recipient: 1 });
+    held.borrow_mut().clear();
+    assert!(
+        fixture.pasteboard.running.is_none(),
+        "its watches registered"
+    );
+    assert_eq!(
+        fixture.pasteboard.children(),
+        1,
+        "the started helper is kept until it is reaped"
+    );
+    fixture.settle();
+    let ps = Command::new("/bin/ps")
+        .args(["-A", "-o", "ppid=,stat="])
+        .output()
+        .unwrap();
+    let parent = process::id().to_string();
+    let zombies = String::from_utf8(ps.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next() == Some(parent.as_str())
+                && fields.next().is_some_and(|stat| stat.starts_with('Z'))
+        })
+        .count();
+    assert_eq!(zombies, 0, "a helper was left unreaped");
 }
