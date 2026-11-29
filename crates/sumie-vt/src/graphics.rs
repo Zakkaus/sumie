@@ -17,6 +17,7 @@ const STORAGE_LIMIT: c_int = 16;
 const MEDIUM_FILE: c_int = 17;
 #[cfg(target_os = "linux")]
 const MEDIUM_TEMP_FILE: c_int = 18;
+const MEDIUM_SHARED_MEM: c_int = 19;
 const TERMINAL_KITTY_GRAPHICS: c_int = 30;
 const RENDER_IMAGE_ITERATOR: c_int = 22;
 const PLACEMENTS_GENERATION: c_int = 23;
@@ -278,6 +279,10 @@ impl Terminal {
         // SAFETY: The terminal is live. The option reads a u64 during this call.
         check(unsafe {
             ffi::ghostty_terminal_set(self.raw, STORAGE_LIMIT, from_ref(&LIMIT).cast())
+        })?;
+        // SAFETY: The shared-memory option copies a bool during the call.
+        check(unsafe {
+            ffi::ghostty_terminal_set(self.raw, MEDIUM_SHARED_MEM, from_ref(&true).cast())
         })?;
         #[cfg(target_os = "linux")]
         {

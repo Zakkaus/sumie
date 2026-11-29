@@ -37,6 +37,44 @@ fn install_transport(source: &Path, kitty: &Path) {
         "\n    }\n",
         "\n        assert(self.data.items.len == 0);\n        self.data = try @import(\"sumie_file.zig\").read(io, alloc, path, t.offset, t.size);",
     );
+    let image = kitty.join("graphics_image.zig");
+    replace_once(
+        &image,
+        &[(
+            "result.readSharedMemory(io, alloc, t, cmd.data)",
+            "result.readSharedMemory(io, alloc, cmd)",
+        )],
+    );
+    replace_between(
+        &image,
+        "    /// Reads the data from a shared memory segment.\n",
+        "\n    const SharedMemoryRange = struct {",
+        r#"    fn readSharedMemory(self: *LoadingImage, io: std.Io, alloc: Allocator, cmd: *const command.Command) !void {
+        const shm = @import("sumie_file.zig");
+        var buf: [posix.NAME_MAX + 1]u8 = undefined;
+        const name = try shm.nameZ(&buf, cmd.data);
+        // A FIFO in /dev/shm must not block before objectSize rejects it.
+        const flags: std.c.O = .{ .ACCMODE = .RDONLY, .NONBLOCK = builtin.os.tag == .linux };
+        const fd = std.c.shm_open(name, @as(c_int, @bitCast(flags)), @as(c_uint, 0));
+        if (fd < 0) return error.InvalidData;
+        const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+        defer file.close(io);
+        const size = try shm.objectSize(fd);
+        const t = cmd.transmission().?;
+        var region = t;
+        if (t.format != .png and t.compression == .none) region.size = 0;
+        const range = try self.sharedMemoryRange(region, size);
+        if (region.size != t.size) {
+            const needed = range.end - range.start;
+            if (t.size > size - range.start or t.size < needed or
+                (t.size != needed and cmd.control != .transmit_animation_frame)) return error.InvalidData;
+        }
+        assert(self.data.items.len == 0);
+        self.data = try shm.readRange(io, alloc, file, range.start, range.end);
+        _ = std.c.shm_unlink(name);
+    }
+"#,
+    );
 }
 
 fn patch_frame_commands(path: &Path) {

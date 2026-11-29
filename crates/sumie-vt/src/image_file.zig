@@ -1,8 +1,57 @@
-//! Linux file transport for the pinned Kitty loader. The stream controls `path`.
+//! Local transports for the pinned Kitty loader. Names and ranges come from the PTY.
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
 const linux = std.os.linux;
+const image_budget = 320 * 1024 * 1024;
+
+pub fn nameZ(buf: []u8, path: []const u8) ![:0]const u8 {
+    // XNU pshm_get_name copies the whole name into PSHMNAMLEN + 1 bytes, including the NUL.
+    const max = if (builtin.os.tag == .macos) 31 else std.posix.NAME_MAX;
+    const base = if (std.mem.startsWith(u8, path, "/")) path[1..] else path;
+    // Ghostty already refused NUL bytes; a Linux directory or FIFO fails objectSize.
+    if (base.len == 0 or base.len >= max or std.mem.indexOfScalar(u8, base, '/') != null or
+        (builtin.os.tag == .linux and std.mem.startsWith(u8, base, "sem."))) return error.InvalidData;
+    return std.mem.printSentinel(buf, "/{s}", .{base}, 0) catch error.InvalidData;
+}
+
+pub fn objectSize(fd: std.posix.fd_t) !usize {
+    const uid = std.c.getuid();
+    const size: u64 = if (builtin.os.tag == .linux) size: {
+        var st: linux.Statx = undefined;
+        const mask: linux.STATX = .{ .TYPE = true, .UID = true, .NLINK = true, .SIZE = true };
+        if (linux.errno(linux.statx(fd, "", linux.AT.EMPTY_PATH, mask, &st)) != .SUCCESS or
+            !st.mask.TYPE or !st.mask.UID or !st.mask.NLINK or !st.mask.SIZE or
+            !linux.S.ISREG(st.mode) or st.uid != uid or st.nlink != 1 or !memoryFilesystem(fd)) return error.InvalidData;
+        break :size st.size;
+    } else size: {
+        // Darwin shm_open addresses a kernel namespace; pshm_stat reports permissions, not S_IFREG.
+        var st: std.c.Stat = undefined;
+        if (std.c.fstat(fd, &st) != 0 or st.uid != uid) return error.InvalidData;
+        break :size @intCast(st.size);
+    };
+    if (size == 0 or size > image_budget) return error.InvalidData;
+    return @intCast(size);
+}
+
+pub fn readRange(io: Io, alloc: std.mem.Allocator, file: Io.File, start: usize, end: usize) !std.ArrayList(u8) {
+    const len = end - start;
+    var data = try std.ArrayList(u8).initCapacity(alloc, len);
+    errdefer data.deinit(alloc);
+    const dest = data.addManyAsSliceAssumeCapacity(len);
+    if (builtin.os.tag == .macos) {
+        // Darwin shm descriptors do not support pread and cannot shrink after allocation.
+        const base = std.mem.alignBackward(usize, start, std.heap.pageSize());
+        const map = std.posix.mmap(null, end - base, .{ .READ = true }, .{ .TYPE = .SHARED }, file.handle, base) catch return error.InvalidData;
+        defer std.posix.munmap(map);
+        @memcpy(dest, map[start - base ..]);
+    } else {
+        // A Linux producer can truncate concurrently. pread returns a short read instead of SIGBUS.
+        const n = file.readPositionalAll(io, dest, start) catch return error.InvalidData;
+        if (n != len) return error.InvalidData;
+    }
+    return data;
+}
 
 pub fn read(io: Io, alloc: std.mem.Allocator, path: []const u8, offset: u64, size: u64) !std.ArrayList(u8) {
     if (comptime builtin.os.tag != .linux) return error.UnsupportedMedium;
@@ -36,7 +85,7 @@ pub fn read(io: Io, alloc: std.mem.Allocator, path: []const u8, offset: u64, siz
     const mask: linux.STATX = .{ .TYPE = true, .NLINK = true, .SIZE = true };
     if (linux.errno(linux.statx(entry, "", linux.AT.EMPTY_PATH, mask, &stat)) != .SUCCESS or
         !stat.mask.TYPE or !stat.mask.NLINK or !stat.mask.SIZE or
-        !linux.S.ISREG(stat.mode) or stat.nlink != 1 or stat.size > 320 * 1024 * 1024 or
+        !linux.S.ISREG(stat.mode) or stat.nlink != 1 or stat.size > image_budget or
         offset > stat.size or size > stat.size - offset) return error.InvalidData;
     var buf: [64]u8 = undefined;
     const proc_path = std.fmt.bufPrint(&buf, "/proc/self/fd/{d}", .{entry}) catch unreachable;

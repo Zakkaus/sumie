@@ -8,7 +8,7 @@ import sys
 # Importing the control modules must not leave bytecode in the worktree: the controls compare
 # its status before and after.
 sys.dont_write_bytecode = True
-from negative.input import input_controls  # noqa: E402
+from negative.input import input_controls, kitty_controls  # noqa: E402
 from negative.macos import macos_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
@@ -296,14 +296,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           replace_once("if len > OUTPUT_LIMIT - self.clipboard_bytes {",
                        "if len > OUTPUT_LIMIT + 1 - self.clipboard_bytes {"),
           "test effects::tests::osc52_queues_only_bounded_standard_writes ... FAILED")
-    probe("VT ignores the Kitty thumbnail row cap", "test", "crates/sumie-vt/src/graphics.rs",
-          replace_once("sumie_set_thumbnail_rows(self.raw, rows)",
-                       "sumie_set_thumbnail_rows(self.raw, rows.min(0))"),
-          "test tests::kitty_thumbnails_size_and_advance_before_rendering ... FAILED")
-    if sys.platform.startswith("linux"):
-        probe("Kitty file transfer accepts hard links", "test", "crates/sumie-vt/src/image_file.zig",
-              replace_once(" or stat.nlink != 1", ""),
-              "Kitty hard-link query returned OK")
+    kitty_controls()
     probe("missing title event", "test", "crates/sumie-vt/src/effects.rs",
           replace_once(".chain(self.title.take().map(Event::Title))",
                        ".chain(self.title.take().filter(|_| false).map(Event::Title))"),
@@ -581,6 +574,8 @@ def main():
                 linux_clipboard_controls()
             elif sys.argv[1:] == ["settings"]:
                 settings_controls()
+            elif sys.argv[1:] == ["kitty"]:
+                kitty_controls()
             else:
                 controls()
         finally:

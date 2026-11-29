@@ -8,5 +8,8 @@ license.workspace = true
 [dependencies]
 sumie-core = { path = "../sumie-core" }
 
+[dev-dependencies]
+rustix = { workspace = true, features = ["mm", "param", "shm"] }
+
 [lints]
 workspace = true

@@ -20,6 +20,19 @@ def without_key_patch(call, offset):
     return change
 
 
+def kitty_controls():
+    probe("VT ignores the Kitty thumbnail row cap", "test", "crates/sumie-vt/src/graphics.rs",
+          replace_once("sumie_set_thumbnail_rows(self.raw, rows)",
+                       "sumie_set_thumbnail_rows(self.raw, rows.min(0))"),
+          "test tests::kitty_thumbnails_size_and_advance_before_rendering ... FAILED")
+    if sys.platform.startswith("linux"):
+        probe("Kitty file transfer accepts hard links", "test", "crates/sumie-vt/src/image_file.zig",
+              replace_once(" or stat.nlink != 1", ""), "Kitty hard-link query returned OK")
+    probe("Kitty shared memory remains named", "test", "crates/sumie-vt/build/kitty.rs",
+          replace_once("_ = std.c.shm_unlink(name);", ""),
+          "kitty_shared_memory_checks_range_pixels_and_unlink ... FAILED")
+
+
 def input_controls():
     probe("legacy Shift+Enter sends CSI 27", "test", BUILD, without_key_patch("install_plain_enter", 1),
           "test tests::keys::modified_enter_is_cr_until_a_mode_asks_for_more ... FAILED")

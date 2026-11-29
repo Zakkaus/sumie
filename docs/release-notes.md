@@ -9,7 +9,7 @@ Checksums are in `SHA256SUMS`.
 - Smooth scrollback and search that matches across soft wraps.
 - Text selection, clipboard shortcuts and clickable links, with primary selection on supported Wayland compositors.
 - In-place input method composition on both platforms and fractional scaling on supported Wayland compositors.
-- Kitty graphics with direct transfers, animated images and configurable thumbnails.
+- Kitty graphics with direct and local shared-memory transfers, animated images and configurable thumbnails.
 - Shell integration for bash, zsh and fish, with working-directory inheritance for new tabs and panes.
 - Desktop notifications on Wayland and OSC 9;4 progress on both platforms.
 - Live-reloading TOML, a settings editor and import of Ghostty fonts, colors and shortcuts.
