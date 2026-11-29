@@ -332,12 +332,7 @@ impl Terminal {
                 colors.as_ptr().cast(),
             ))?;
         }
-        let light = reports::background_is_light(self.raw);
-        if light != was_light && self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
-            let report = reports::color_scheme_report(light);
-            self.effects().replies.extend_from_slice(report);
-        }
-        Ok(())
+        self.report_scheme_change(was_light)
     }
 
     /// Resize the grid. Ghostty reflows the primary screen when wraparound is enabled.

@@ -119,12 +119,19 @@ pub(super) fn background_is_light(terminal: ffi::Terminal) -> bool {
     background.is_some_and(is_light)
 }
 
-/// The unsolicited mode 2031 notification for the given class.
-pub(super) fn color_scheme_report(light: bool) -> &'static [u8] {
-    if light {
-        b"\x1b[?997;2n"
-    } else {
-        b"\x1b[?997;1n"
+impl crate::Terminal {
+    /// Queue the unsolicited mode 2031 notification if the background changed class.
+    pub(super) fn report_scheme_change(&mut self, was_light: bool) -> Result<(), crate::Error> {
+        let light = background_is_light(self.raw);
+        if light != was_light && self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
+            let report: &[u8] = if light {
+                b"\x1b[?997;2n"
+            } else {
+                b"\x1b[?997;1n"
+            };
+            self.effects().replies.extend_from_slice(report);
+        }
+        Ok(())
     }
 }
 
