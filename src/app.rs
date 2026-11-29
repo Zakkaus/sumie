@@ -282,11 +282,9 @@ impl Session {
         let tab = self.tabs.active().unwrap();
         let active = tab.focused();
         active.prepare_search_view(&mut self.view, language)?;
-        for retry in [true, false] {
-            self.view.begin_frame(
-                tab.layout.dividers.iter().map(|d| d.rect),
-                active.snapshot.as_ref().unwrap().background,
-            );
+        let background = active.snapshot.as_ref().unwrap().background;
+        self.view.compose_frame(|view| {
+            view.begin_frame(tab.layout.dividers.iter().map(|d| d.rect), background);
             for &(id, rect) in &tab.layout.panes {
                 let pane = tab.get(id);
                 let focus = PaneFocus {
@@ -297,7 +295,7 @@ impl Session {
                     viewer: pane.viewer.as_ref().map(|viewer| &viewer.placement),
                     scroll: pane.scroll.offset(),
                 };
-                self.view.build_pane(
+                view.build_pane(
                     rect,
                     pane.snapshot.as_ref().expect("visible pane snapshot"),
                     pane.selection.range(),
@@ -306,10 +304,7 @@ impl Session {
                     focus,
                 );
             }
-            if !self.view.end_frame(retry) {
-                break;
-            }
-        }
+        });
         self.draw_tab_strip();
         if let Some(gpu) = gpu {
             gpu.upload_atlas(&self.view.atlas());

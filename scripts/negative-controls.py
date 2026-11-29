@@ -211,6 +211,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
                        'FontError::MissingGlyph { .. } => error.to_string(),'),
           "test view::tests::missing_glyph_reason_omits_the_code_point ... FAILED")
     for name, before, after in (
+        ("atlas retry skipped", "if self.end_frame(true) {", "if self.end_frame(true) && false {"),
         ("atlas reset on retry", "self.font.finish_atlas_pass(retry)", "self.font.finish_atlas_pass(true)"),
         ("atlas pressure clears pane IDs", "        if self.repaint_all && retry {",
          "        if self.repaint_all { self.panes.iter_mut().for_each(|pane| pane.id = None); }\n"

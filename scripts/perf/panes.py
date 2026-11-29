@@ -304,12 +304,14 @@ def main():
     for name in ('WAYLAND_DEBUG', 'ENV', 'BASH_ENV'):
         env.pop(name, None)
     fallback_env = dict(env, VK_DRIVER_FILES='/dev/null', LIBGL_ALWAYS_SOFTWARE='1',
-                        RUST_LOG='warn')
+                        RUST_LOG='debug')
     for name in ('SUMIE_GPU_BACKEND', 'SUMIE_PRESENT_LOG'):
         fallback_env.pop(name, None)
     fallback = subprocess.run([binary, '--exit-after-frames', '1'], env=fallback_env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=10)
-    if fallback.returncode or 'trying GLES' not in fallback.stdout:
+    if (fallback.returncode or 'trying GLES' not in fallback.stdout
+            or 'GPU backend backends=Backends(GL)' not in fallback.stdout
+            or 'submitted terminal frame' not in fallback.stdout):
         print(f'FAIL: no GLES frame with Vulkan disabled\n{fallback.stdout}', end='')
         return 1
     print('PASS: presented a GLES frame with Vulkan disabled', flush=True)
