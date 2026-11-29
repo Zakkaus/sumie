@@ -10,10 +10,11 @@ baseline records those metrics for manual comparison; it is not a merge gate.
 
 On the baseline host, run from the repository root. The harness uses virtual
 KWin at scale 1.25 in a private runtime without a D-Bus session. It requires
-`/scratch/ram`, KWin, `kscreen-doctor`, Python 3.11+, Linux pidfds and CPU frequency
-reporting, libwayland 1.26 trace timestamps, and an executable Ghostty launcher
-at `/scratch/ssd/sumie-p0/run-ghostty.sh` (or set `GHOSTTY_BIN`). The launcher
-must exec Ghostty. Build before measuring and use a private directory outside the checkout.
+`/scratch/ram`, KWin, `kscreen-doctor`, Python 3.11+, GNU `timeout`, libwayland
+1.26 timestamp format, a Ghostty launcher that execs Ghostty at
+`/scratch/ssd/sumie-p0/run-ghostty.sh` (or `GHOSTTY_BIN`), and an existing
+artifact directory outside the checkout. Build before the benchmark so the build
+cannot affect the measurements.
 
 ```sh
 export CARGO_TARGET_DIR=/scratch/ssd/sumie-target-baseline
@@ -21,22 +22,24 @@ cargo build --release --locked
 flock /scratch/ssd/sumie/.gate.lock scripts/perf/baseline.sh /absolute/path/to/artifacts
 ```
 
-The harness alternates ten fresh processes per app after one warm-up each. Both
-use a 15 pt monospace font, the same measured grid and a steady block cursor.
-The fixture prints one line and waits for the supervisor to finish the round.
-Only numeric samples and measurement context survive; raw traces do not.
-After both clients exit, the harness atomically publishes `record.json` in the
-printed artifact directory. To reproduce the table, use that file for both inputs:
+It warms both clients once, then alternates ten fresh processes per app in the
+same private KWin instance without clearing caches. Both use a 15 pt monospace
+font, the grid sumie opens with and a steady block cursor; Ghostty also disables
+shell integration. The shell prints one line and exits when the round ends, so
+each terminal closes itself. The harness parses the protocol trace live, prints
+a Markdown table and atomically writes the raw samples and measurement context
+to `record.json` in a unique artifact directory; a failed run leaves only
+`aborted.json`. Recompute a comparison offline, with Ghostty taken from the
+first record and sumie from the second:
 
 ```sh
 python3 scripts/perf/record.py REF.json RUN.json
 ```
 
-The first input supplies Ghostty, the second sumie. The comparison requires the
-same host and method, ten samples per client, CPU clock and load observations,
-and a capture rate (`null` for these non-capture endpoints). Invalid records
-and indeterminate comparisons exit 2. A valid improvement or regression exits
-0 for manual review; neither changes the reference nor gates a merge or release.
+Records must match in host, method and settings and hold ten samples per client
+with CPU clock and load. Invalid records and indeterminate verdicts exit 2. An
+improvement or regression exits 0 for manual review and never gates a merge or
+release.
 
 Pass `--startup-only` after the artifact directory to repeat the ten startup
 samples without collecting idle or memory results.
@@ -65,21 +68,15 @@ baseline update when enforced. Idle is an exact zero-count requirement, not a
 statistical band. The virtual refresh period is not the resolution of the
 protocol timestamps.
 
-For new records, expand the observed difference on each side by half of each
-client's resolution plus both clock-error bounds. An interval wholly inside
-the inclusive band is unchanged unless it spans zero for a nonzero observed
-difference. An interval wholly outside is an improvement or a regression.
-Other intervals are indeterminate. A wall-clock step or an uncertain clock
-reading over 0.05 ms invalidates the round. Idle checks every count against
-zero and covers blink-off only. The historical tables retain their original
-endpoints and have not been reclassified.
+The verdict widens the observed difference by half of each client's
+resolution. Wholly inside the inclusive band is unchanged, unless the widened
+difference spans zero for a nonzero difference; wholly outside is an improvement
+or a regression; anything else is indeterminate. Idle checks every round
+against zero. The historical tables keep their original endpoints.
 
-On 2026-11-29 UTC the startup-only record and its offline replay both reported
+On 2026-11-29 a startup-only record and its offline recompute both reported
 225.066 ms for Ghostty 1.4.0-arch2 and 155.870 ms for sumie at the `presented`
-receipt endpoint (Ghostty sample SD 5.768 ms, tolerance ±11.536 ms). The virtual
-output was 1600 × 1000 at 60 Hz and scale 1.25; both PTYs were 66 × 21 with Noto
-Sans Mono 15 pt. One-minute load ranged from 6.24 to 6.30. This run measured
-neither idle activity nor memory.
+endpoint (Ghostty SD 5.768 ms, tolerance ±11.536 ms, improvement).
 
 ### Original commit-based run
 

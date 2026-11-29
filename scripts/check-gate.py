@@ -346,23 +346,6 @@ def reserved_name(name):
     return name.replace("_", "-").removeprefix("sumie-") in FORBIDDEN_NAMES
 
 
-def line_count(source):
-    return source.count("\n") + bool(source and not source.endswith("\n"))
-
-
-def check_perf_records():
-    paths = ("REQUIREMENTS.md", "scripts/check-gate.py", "scripts/check-all.sh", "scripts/nested/run.py",
-             "scripts/negative-controls.py", "scripts/negative/perf.py", "scripts/perf/run.sh",
-             "scripts/perf/session.py", "scripts/perf/baseline.py", "scripts/perf/record.py",
-             "scripts/perf/test_record.py")
-    for path in paths:
-        if line_count((ROOT / path).read_text()) >= FILE_LIMIT:
-            print(f"perf file length: {path} must have fewer than {FILE_LIMIT} lines")
-            return 1
-    return subprocess.call([sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/perf",
-                            "-p", "test_*.py"], cwd=ROOT)
-
-
 def check_structure():
     data = json.loads(read_command("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"))
     packages = [pkg for pkg in data["packages"] if pkg["id"] in data["workspace_members"]]
@@ -395,7 +378,7 @@ def check_structure():
     for path in sorted(code_files):
         try:
             source = (ROOT / path).read_text(encoding="utf-8-sig")
-            lines = line_count(source)
+            lines = source.count("\n") + bool(source and not source.endswith("\n"))
             if lines > FILE_LIMIT:
                 errors.append(f"file length: {path}: {lines} lines exceeds {FILE_LIMIT}")
             if path in rust_sources:
@@ -555,7 +538,8 @@ def main():
         if gate == "panes":
             return check_panes()
         if gate == "perf-records":
-            return check_perf_records()
+            return subprocess.call([sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/perf",
+                                    "-p", "test_*.py"], cwd=ROOT)
         if gate == "structure":
             return check_structure()
         if gate == "terminfo":

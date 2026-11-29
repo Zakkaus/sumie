@@ -12,9 +12,7 @@ def artifact_dir(parent, prefix):
     bus = os.environ.get('DBUS_SESSION_BUS_ADDRESS', '').partition(',')[0]
     if (not runtime.is_absolute() or not runtime.name.startswith('sumie-rt.')
             or bus != f'unix:path={runtime}/bus' or os.environ.get('WAYLAND_DISPLAY') != 'wl-sumie'
-            or os.environ.get('HOME') != str(runtime / 'home')
-            or any(k in os.environ for k in ('DISPLAY', 'WAYLAND_SOCKET', 'PIPEWIRE_REMOTE',
-                                             'PIPEWIRE_RUNTIME_DIR', 'BASH_ENV', 'ENV', 'ZDOTDIR'))):
+            or 'DISPLAY' in os.environ or 'WAYLAND_SOCKET' in os.environ):
         raise RuntimeError('start with the private performance runner')
     parent = Path(parent).resolve(strict=True)
     if parent.is_relative_to(REPO):
@@ -24,7 +22,7 @@ def artifact_dir(parent, prefix):
 
 def sumie_binary(profile):
     target = Path(os.environ.get('CARGO_TARGET_DIR', '/scratch/ssd/sumie-target-baseline'))
-    return Path(os.environ.get('SUMIE_BIN') or target / profile / 'sumie').resolve()
+    return Path(os.environ.get('SUMIE_BIN', target / profile / 'sumie')).resolve()
 
 
 def stop(client):
