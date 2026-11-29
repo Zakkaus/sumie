@@ -213,7 +213,16 @@ impl App {
             .or(self.hint.as_deref());
         session.update_link_hover(window, banner.is_some(), self.focused)?;
         session.watch_blink(window, self.focused && !self.suspended, banner)?;
-        if ready && session.draw(gpu, window, &self.capture, banner, self.focused)? {
+        if ready
+            && session.draw(
+                gpu,
+                window,
+                &self.capture,
+                banner,
+                self.focused,
+                self.config.language(),
+            )?
+        {
             return Ok(true);
         }
         animation
@@ -296,6 +305,12 @@ impl App {
     pub(crate) fn preedit(&self) -> Option<(&str, Option<(usize, usize)>)> {
         let view = &self.session.as_ref()?.view;
         Some((&view.preedit, view.preedit_cursor))
+    }
+
+    /// The interface language of the active settings.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn language(&self) -> sumie_config::Language {
+        self.config.language()
     }
 
     /// The presented confirmation or settings banner.

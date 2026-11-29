@@ -1,5 +1,7 @@
 use std::fmt::Write as _;
 
+use sumie_config::Language;
+use sumie_locale::Locale;
 use sumie_vt::{GridAnchor, Search, SearchMatch, Terminal};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
@@ -344,11 +346,11 @@ impl PaneState {
         Ok(())
     }
 
-    pub(super) fn prepare_search_view(&self, view: &mut View) -> Result<()> {
-        const PREFIX: &str = "Search: ";
+    pub(super) fn prepare_search_view(&self, view: &mut View, language: Language) -> Result<()> {
         let Some(bar) = &self.search else {
             return Ok(());
         };
+        let prompt = Locale::from_language(language).text("search.prompt");
         let size = view.pane_size(self.rect);
         let label = view.search_bar.as_mut().expect("search bar is open");
         let matches = bar.matches();
@@ -357,12 +359,12 @@ impl PaneState {
             matches.get(i).filter(|m| m.start == pos).map(|_| i)
         });
         label.clear();
-        let end = PREFIX.len() + bar.caret.unwrap_or(bar.query.len());
-        let start = bar.caret.map_or(PREFIX.len(), |_| end);
+        let end = prompt.len() + bar.caret.unwrap_or(bar.query.len());
+        let start = bar.caret.map_or(prompt.len(), |_| end);
         view.search_selection = start..end;
         write!(
             label,
-            "{PREFIX}{}\t{}/{}",
+            "{prompt}{}\t{}/{}",
             bar.query,
             current.map_or(0, |i| i + 1),
             matches.len()

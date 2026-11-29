@@ -19,6 +19,7 @@ mod window_events;
 
 use std::time::{Duration, Instant};
 
+use sumie_config::Language;
 use sumie_core::{
     CellPosition, CellRange, Pane, PaneCommand, PaneEffect, Selection, WindowTabs,
     mouse::{SelectStep, SelectionUnit},
@@ -273,10 +274,11 @@ impl Session {
         gpu: Option<&mut Gpu>,
         banner: Option<&str>,
         focused: bool,
+        language: Language,
     ) -> Result<()> {
         let tab = self.tabs.active().unwrap();
         let active = tab.focused();
-        active.prepare_search_view(&mut self.view)?;
+        active.prepare_search_view(&mut self.view, language)?;
         // A reset atlas invalidates glyphs placed earlier in the frame, so compose it once more.
         for pass in 0..2 {
             self.view.begin_frame(
@@ -351,6 +353,7 @@ impl Session {
         options: &capture::Options,
         banner: Option<&str>,
         focused: bool,
+        language: Language,
     ) -> Result<bool> {
         self.frame_retry = None;
         let tab = self.tabs.active_mut().unwrap();
@@ -380,7 +383,7 @@ impl Session {
             DrawTarget::Frame(frame) => (None, Some(frame)),
         };
         if dirty {
-            self.rebuild(gpu.as_deref_mut(), banner, focused)?;
+            self.rebuild(gpu.as_deref_mut(), banner, focused, language)?;
         }
         let tab = self.tabs.active().unwrap();
         let panes = tab.layout.panes.iter();

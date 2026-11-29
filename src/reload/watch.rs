@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sumie_config::{Config, Watch};
+use sumie_config::{Config, Language, Watch};
+use sumie_locale::Locale;
 
 use crate::Result;
 
@@ -15,6 +16,8 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 pub(crate) struct Reload {
     watch: Option<Watch>,
     pub(crate) deadline: Option<Instant>,
+    /// The language of the last settings loaded, which a diagnostic uses.
+    language: Language,
 }
 
 impl Reload {
@@ -24,6 +27,7 @@ impl Reload {
                 .map(Watch::new)
                 .transpose()?,
             deadline: None,
+            language: Language::default(),
         })
     }
 
@@ -33,7 +37,11 @@ impl Reload {
             .watch
             .as_mut()
             .map_or_else(|| Ok(Ok(Config::default())), Watch::load)?;
-        Ok(loaded.map_err(|error| super::diagnostic(&error)))
+        if let Ok(config) = &loaded {
+            self.language = config.language();
+        }
+        let locale = Locale::from_language(self.language);
+        Ok(loaded.map_err(|error| super::diagnostic(&error, locale)))
     }
 
     pub(crate) fn watch_fd(&self) -> Option<BorrowedFd<'_>> {
