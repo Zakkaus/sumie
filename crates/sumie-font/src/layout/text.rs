@@ -141,7 +141,7 @@ impl Layout {
                         .count();
                 let input = &self.input[start..end];
                 let font = &faces[first.face.0].font;
-                shape_segment(&mut self.buffer, &mut self.plans, font, input)?;
+                shape_segment(&mut self.buffer, &mut self.plans, font, input, true)?;
                 let scale = f64::from(ppem) / f64::from(font.units_per_em());
                 for (info, pos) in self
                     .buffer

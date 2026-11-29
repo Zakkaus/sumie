@@ -577,3 +577,21 @@ fn core_text_system_wide_fallback_covers_cjk() {
         );
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ligature_narrower_than_its_cells_draws_each_character() {
+    let mut fonts =
+        crate::FontSystem::new("Menlo", 20.0, 1.0, crate::FontOptions::default()).unwrap();
+    let width = fonts.metrics().width.cast_signed();
+    // Menlo's `liga` turns "fi" into one glyph a single cell wide.
+    let run = fonts.shape("fir", &[1, 1, 1]).unwrap();
+    assert!(
+        run.glyphs
+            .iter()
+            .map(|glyph| (glyph.column, glyph.cells, glyph.x))
+            .eq([(0, 1, 0), (1, 1, width), (2, 1, 2 * width)]),
+        "{:?}",
+        run.glyphs
+    );
+}

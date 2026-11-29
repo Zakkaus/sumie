@@ -47,12 +47,13 @@ struct Input {
 pub(crate) struct Layout {
     buffer: Buffer,
     input: Vec<Input>,
-    // Face IDs distinguish variation instances; direction, language and features are fixed.
-    plans: HashMap<(FaceId, Option<Script>), ShapePlan>,
+    // Face IDs distinguish variation instances; direction, language and `calt` are fixed.
+    plans: HashMap<(FaceId, Option<Script>, bool), ShapePlan>,
 }
 
 impl FontSystem {
     /// Shapes an ordered left-to-right run with `calt` and `liga` enabled.
+    /// A run whose ligature advance does not match its cells is shaped without `liga`.
     ///
     /// Pass one width per Unicode scalar: 1 or 2 for the first scalar of a cell,
     /// 0 for continuations. Use the grid's widths rather than recomputing them.
@@ -226,7 +227,12 @@ impl Layout {
                     .count();
             let face = &faces[first.face.0];
             let input = &self.input[start..end];
-            shape_segment(&mut self.buffer, &mut self.plans, &face.font, input)?;
+            shape_segment(&mut self.buffer, &mut self.plans, &face.font, input, true)?;
+            // A typographic ligature such as Menlo's "fi" has one cell's advance, so it
+            // would leave a gap in its second cell. Shape that run again without `liga`.
+            if misfit_ligature(&self.buffer, input, face, metrics.width) {
+                shape_segment(&mut self.buffer, &mut self.plans, &face.font, input, false)?;
+            }
             let end_column = self.input.get(end).map_or(columns, |next| {
                 // A run of detached marks starts in the preceding run's last cell.
                 next.column + u32::from(next.continuation) * u32::from(next.width)
@@ -246,9 +252,10 @@ impl Layout {
 
 fn shape_segment(
     buffer: &mut Buffer,
-    plans: &mut HashMap<(FaceId, Option<Script>), ShapePlan>,
+    plans: &mut HashMap<(FaceId, Option<Script>, bool), ShapePlan>,
     font: &Font,
     input: &[Input],
+    liga: bool,
 ) -> Result<(), FontError> {
     buffer.clear();
     buffer.set_direction(Direction::LeftToRight);
@@ -267,10 +274,11 @@ fn shape_segment(
     buffer.guess_segment_properties();
     let features = [
         Feature::new(Tag::new(b"calt"), 1, ..),
-        Feature::new(Tag::new(b"liga"), 1, ..),
+        Feature::new(Tag::new(b"liga"), u32::from(liga), ..),
     ];
     let script = buffer.script();
-    let plan = plans.entry((input[0].face, script)).or_insert_with(|| {
+    let key = (input[0].face, script, liga);
+    let plan = plans.entry(key).or_insert_with(|| {
         ShapePlan::new(
             font,
             buffer.direction(),
@@ -285,6 +293,35 @@ fn shape_segment(
         ShapeOptions::new().plan(Some(plan)).features(&features),
     )
     .map_err(FontError::Shape)
+}
+
+/// Whether a cluster joins several cells into glyphs whose advance rounds to another span.
+#[allow(clippy::cast_precision_loss)]
+fn misfit_ligature(buffer: &Buffer, input: &[Input], face: &Face, width: u32) -> bool {
+    let scale = face.ppem / f32::from(face.font.units_per_em());
+    let mut positions = buffer.glyph_positions().iter();
+    let mut clusters = buffer
+        .glyph_infos()
+        .chunk_by(|a, b| a.cluster == b.cluster)
+        .peekable();
+    while let Some(glyphs) = clusters.next() {
+        let units = positions
+            .by_ref()
+            .take(glyphs.len())
+            .map(|pos| pos.x_advance);
+        let advance = px(units.sum(), scale);
+        let next = clusters
+            .peek()
+            .map_or(input.len(), |next| next[0].cluster as usize);
+        let cells = input[glyphs[0].cluster as usize..next]
+            .iter()
+            .filter(|cell| !cell.continuation)
+            .count();
+        if cells > 1 && (advance - cells as f32 * width as f32).abs() * 2.0 > width as f32 {
+            return true;
+        }
+    }
+    false
 }
 
 struct Segment<'a> {
