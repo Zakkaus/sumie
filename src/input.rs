@@ -290,7 +290,12 @@ pub(crate) fn route(
                     .as_deref()
                     .filter(|text| !text.chars().any(char::is_control))
                     .unwrap_or(""),
-                unshifted: symbol.filter(|ch| !modifiers.shift && !ch.is_control()),
+                // Kitty reports a key by its unshifted character. The platforms give the
+                // shifted symbol, which only a letter's case can undo.
+                unshifted: symbol.filter(|ch| !ch.is_control()).and_then(|ch| {
+                    let lower = ch.to_lowercase().next().filter(|&lower| lower != ch);
+                    if modifiers.shift { lower } else { Some(ch) }
+                }),
                 action,
             }
         }
