@@ -155,6 +155,8 @@ if [ "$make_dmg" = true ]; then
     ln -s /Applications "$stage/Applications"
     hdiutil create -volname sumie -srcfolder "$stage" -ov -format UDZO "$dmg" >&2
     rm -rf "$stage"
+    codesign --force --sign - "$dmg"
+    codesign --verify "$dmg"
     printf '%s\n' "$dmg"
 else
     printf '%s\n' "$app"
