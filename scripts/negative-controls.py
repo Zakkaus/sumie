@@ -10,7 +10,7 @@ import sys
 # its status before and after.
 sys.dont_write_bytecode = True
 from negative.input import input_controls, kitty_controls, shortcut_controls  # noqa: E402
-from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
+from negative.macos import macos_controls, macos_quit_controls, notification_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
 CORE = "crates/sumie-core/src/lib.rs"
@@ -561,6 +561,7 @@ def main():
         "settings": settings_controls,
         "input": input_controls,
         "shortcuts": shortcut_controls,
+        "macos-notify": notification_controls,
         "kitty": kitty_controls,
         "pane-writer": lambda: pane_controls(writer_only=True),
     }

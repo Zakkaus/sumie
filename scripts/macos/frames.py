@@ -69,7 +69,7 @@ def build_tools(scratch, cg):
 
 
 class Runner:
-    def __init__(self, binary, hook, home, loading=False, stderr=None):
+    def __init__(self, binary, hook, home, loading=False, stderr=None, *, hook_fd="SUMIE_FRAME_HOOK_FD"):
         self.home = Path(home)
         config = Path(home) / "config"
         (config / "sumie").mkdir(parents=True)
@@ -82,7 +82,7 @@ class Runner:
         (config / "sumie/sumie.toml").write_text(LOADING_CONFIG if loading else CONFIG)
         control, self.hook = os.pipe()
         env = {**os.environ, "SUMIE_MACOS_CI_RUNNER": "terminal", "HOME": home, "XDG_CONFIG_HOME": str(config),
-               "SHELL": "/bin/sh", "DYLD_INSERT_LIBRARIES": str(hook), "SUMIE_FRAME_HOOK_FD": str(control)}
+               "SHELL": "/bin/sh", "DYLD_INSERT_LIBRARIES": str(hook), hook_fd: str(control)}
         self.process = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
                                         stderr=stderr, env=env, pass_fds=(control,))
         os.close(control)

@@ -149,6 +149,13 @@ def check_macos_pasteboard():
         return 1
 
 
+def check_macos_notify():
+    """Deliver a hidden tab's notice after the owner re-enables notifications."""
+    if sys.platform != "darwin":
+        raise CannotCheck("the notification check needs macOS and an interactive desktop")
+    return run_check("notify.py", runner_binary(), timeout=180)
+
+
 def check_macos_routes():
     """Close button, Cmd+Q, menu, Dock and repeated Quit while minimized; see scripts/macos/routes.py."""
     if sys.platform != "darwin":

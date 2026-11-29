@@ -127,6 +127,17 @@ def ime_controls():
           "ime: cancel: a pane split: a continued the old composition")
 
 
+def notification_controls():
+    source = "crates/sumie-macos/src/window.rs"
+    missing = "Notification Center did not deliver the hidden tab's title and body"
+    probe("never recheck denied macOS authorization", "macos-notify", source,
+          replace_once("                AUTHORIZATION.store(READY, Relaxed);\n", ""), missing)
+    probe("skip native macOS notification submission", "macos-notify", source,
+          replace_once("    UNUserNotificationCenter::currentNotificationCenter()\n"
+                       "        .addNotificationRequest_withCompletionHandler(&request, Some(&DELIVERY_COMPLETION));",
+                       "    let _ = (request, &DELIVERY_COMPLETION);"), missing)
+
+
 def macos_controls():
     if sys.platform == "darwin":
         probe("pedantic lint in macos-ci code", "clippy-macos-ci", "crates/sumie-macos/src/runner.rs",
