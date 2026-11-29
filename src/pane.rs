@@ -1,6 +1,7 @@
 mod mouse;
 
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::time::Instant;
 
 use sumie_core::{KeyAction, KeyModifiers, Pane, PaneCommand, PaneEffect};
 use sumie_pty::{Pty, Size, SpawnOptions};
@@ -76,15 +77,27 @@ impl LocalPane {
     }
 
     /// Returns the bytes written to the terminal (non-zero means the snapshot needs refreshing)
-    /// and whether output reached EOF.
-    pub(crate) fn drain_output(&mut self) -> Result<(usize, bool)> {
+    /// and whether output reached EOF. With `until`, waits for EOF until then.
+    pub(crate) fn drain_output(&mut self, until: Option<Instant>) -> Result<(usize, bool)> {
         self.pty.clear_output_wake()?;
         let mut drained = 0;
         let mut eof = false;
         // Any chunks beyond the queue's initial capacity were sent after clear_output_wake
         // and come with a fresh wake. Yield to other panes even if this writer never stops.
-        for _ in 0..=sumie_pty::OUTPUT_SLOTS {
-            match self.pty.try_recv_output() {
+        let mut slots = 0..=sumie_pty::OUTPUT_SLOTS;
+        loop {
+            let next = match until {
+                Some(at) if Instant::now() < at => self
+                    .pty
+                    .recv_output_until(at)
+                    .map_err(|end| end == RecvTimeoutError::Disconnected),
+                None if slots.next().is_some() => self
+                    .pty
+                    .try_recv_output()
+                    .map_err(|end| end == TryRecvError::Disconnected),
+                _ => break,
+            };
+            match next {
                 Ok(chunk) => {
                     if !chunk.is_empty() {
                         self.terminal.write(&chunk);
@@ -92,7 +105,7 @@ impl LocalPane {
                     }
                 }
                 Err(end) => {
-                    eof = end == TryRecvError::Disconnected;
+                    eof = end;
                     break;
                 }
             }

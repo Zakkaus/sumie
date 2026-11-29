@@ -7,7 +7,7 @@ pub(super) use host::PaneHost;
 pub(super) use pace::SnapshotPace;
 
 use std::ops::ControlFlow::{self, Break, Continue};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::platform::{
     Event, PointerButton as Button, PointerEvent, PointerPhase as Phase, Position,
@@ -19,6 +19,9 @@ use super::notices::{Alerts, Serviced};
 use super::window_events::{Confirmation, running};
 use super::{Launch, PaneState, PaneTab, Result, Session, View};
 use crate::platform::WindowOps;
+
+/// How long the event loop waits for an exited child's last output to reach EOF.
+const EXIT_DRAIN: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
@@ -191,10 +194,11 @@ impl PaneState {
             self.pane.pty.service_child()?;
             serviced.exited = self.pane.pty.exit_fd().is_none();
         }
-        if ready.output {
+        if ready.output || serviced.exited {
             let batch =
                 activity::Batch::begin(&mut self.pane.terminal, watch_at, self.activity_after)?;
-            let (drained, eof) = self.pane.drain_output()?;
+            let until = serviced.exited.then(|| Instant::now() + EXIT_DRAIN);
+            let (drained, eof) = self.pane.drain_output(until)?;
             let dirty = drained > 0;
             if dirty {
                 self.snapshot_dirty |= self.snapshot_pace.output(now, self.snapshot_dirty, drained);
@@ -513,7 +517,7 @@ impl Session {
         Ok(())
     }
 
-    // Retirement can lose final output that the PTY reader has not yet delivered.
+    // Output after the exit drain (a descendant keeping the PTY open) is lost.
     pub(super) fn close_exited(&mut self, window: &mut impl WindowOps) -> Result<bool> {
         for index in (0..self.tabs.as_slice().len()).rev() {
             for leaf in (0..self.tabs.as_slice()[index].panes.len()).rev() {
