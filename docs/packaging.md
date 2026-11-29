@@ -182,7 +182,8 @@ enforced. The constants are `FONT_VERSION`, `FONT_URL` and `FONT_SHA256` at the 
 Both release packagers take a `LICENSES` path and copy it next to `LICENSE` in the artifact.
 Install `cargo-about` 0.9.3 (`cargo install --locked --version 0.9.3 --features cli cargo-about`).
 From the repository root, build the binary and generate the report. The report includes the
-locked Cargo dependencies, the Ghostty license from the build output, and the bindings license.
+locked Cargo dependencies, the bindings license, and the licenses of Ghostty, of the packages
+linked into libghostty-vt, and of Zig (the script runs `zig env`, or `$ZIG env` when set).
 
 ```sh
 cargo build --release --locked --message-format=json-render-diagnostics > /path/to/build.jsonl

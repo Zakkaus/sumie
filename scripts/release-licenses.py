@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ package = subprocess.check_output(["cargo", "pkgid", "--locked", "-p", "sumie-vt
 with build.open(encoding="utf-8") as lines:
     for message in map(json.loads, lines):
         if message["reason"] == "build-script-executed" and message["package_id"] == package:
-            ghostty = Path(message["out_dir"]) / "LICENSE.ghostty"
+            source = Path(dict(message["env"])["SUMIE_GHOSTTY_SOURCE"])
             break
     else:
         sys.exit("No sumie-vt build output in Cargo messages")
@@ -36,12 +38,35 @@ for entry in licenses:
         print(f"- {crate['name']} {crate['version']}")
     print(entry["text"])
 
-notices = (
-    ("libghostty-vt (Ghostty)", ghostty),
-    ("libghostty-rs bindings", Path("crates/sumie-vt/LICENSE.bindings")),
-)
-for title, path in notices:
-    text = path.read_text(encoding="utf-8")
-    if not text.strip():
-        sys.exit(f"Empty license file: {path}")
-    print(f"\n{title}\n{text}")
+# libghostty-vt.a also holds the packages Ghostty reports as linked, the oniguruma
+# that build.rs enables, and Zig's compiler_rt and standard library.
+packages = json.loads((source / "deps/libghostty-vt-third-party.json").read_text(encoding="utf-8"))
+oniguruma = (source / "pkg/oniguruma/build.zig.zon").read_text(encoding="utf-8")
+zig = subprocess.check_output([os.environ.get("ZIG", "zig"), "env"], text=True)
+notices = [
+    ("libghostty-vt (Ghostty)", source, ["LICENSE"]),
+    ("libghostty-rs bindings", Path("crates/sumie-vt"), ["LICENSE.bindings"]),
+]
+linked = [package for package in packages["third_party"] if package["use"] == "linked"]
+linked.append({
+    "name": "oniguruma",
+    "kind": "zig-package",
+    "version": re.search(r'\.version = "([^"]+)"', oniguruma)[1],
+    "hash": re.search(r'\.hash = "([^"]+)"', oniguruma)[1],
+})
+for package in linked:
+    vendored = package["kind"] == "vendored"
+    root = source / package["path"] if vendored else source / "zig-pkg" / package["hash"]
+    notices.append((f"{package['name']} {package['version']}", root, ["LICENSE*", "COPYING*"]))
+zig_root = Path(re.search(r'\.lib_dir = "([^"]+)"', zig)[1]).parent
+notices.append(("Zig compiler_rt and standard library", zig_root, ["LICENSE"]))
+for title, root, patterns in notices:
+    paths = sorted(path for pattern in patterns for path in root.glob(pattern))
+    if not paths:
+        sys.exit(f"Missing {title} license: {root}")
+    print(f"\n{title}")
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            sys.exit(f"Empty license file: {path}")
+        print(text)
