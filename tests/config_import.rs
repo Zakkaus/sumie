@@ -79,6 +79,11 @@ window-padding-x = 4
 "#,
     );
     let summary = stdout(&fixture.import(Some(&source)));
+    let written = fs::read_to_string(fixture.sumie_config()).unwrap();
+    assert!(
+        written.starts_with("#:schema ./sumie.schema.json\n\n"),
+        "{written}"
+    );
     let config = sumie_config::load(&fixture.sumie_config()).unwrap();
     assert_eq!(config.font.family(), "Primary Mono");
     assert_eq!(
