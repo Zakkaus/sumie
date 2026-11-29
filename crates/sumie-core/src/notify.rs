@@ -134,11 +134,10 @@ mod tests {
     #[test]
     fn desktop_content_preserves_text_and_titles_body_only_notices() {
         let body = "第一行\nA & B";
-        let note = Notification::from_bytes(b"", body.as_bytes());
-        assert_eq!(note.content(), ("sumie", body));
-
-        let note = Notification::from_bytes(b"<Build>", body.as_bytes());
-        assert_eq!(note.content(), ("<Build>", body));
+        for (title, expected) in [("", "sumie"), ("<Build>", "<Build>")] {
+            let note = Notification::from_bytes(title.as_bytes(), body.as_bytes());
+            assert_eq!(note.content(), (expected, body));
+        }
     }
 
     #[test]

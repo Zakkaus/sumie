@@ -134,7 +134,7 @@ impl Platform {
         self.0.set_title(title);
     }
 
-    /// Submit an admitted notice without waiting for authorization or delivery.
+    /// On the main thread, submit an admitted notice without waiting for authorization or delivery.
     pub fn notify(notification: Notification) {
         const READY: u8 = 0;
         const REQUESTING: u8 = 1;
@@ -142,17 +142,11 @@ impl Platform {
         const NO_BUNDLE: u8 = 3;
         static AUTHORIZATION: AtomicU8 = AtomicU8::new(READY);
 
-        let state = AUTHORIZATION.load(Relaxed);
-        if state == AUTHORIZED {
-            post_notification(&notification);
-            return;
-        }
-        if state != READY
-            || AUTHORIZATION
-                .compare_exchange(READY, REQUESTING, Relaxed, Relaxed)
-                .is_err()
-        {
-            return;
+        // Only the main thread starts a request; its callback leaves REQUESTING.
+        match AUTHORIZATION.load(Relaxed) {
+            READY => AUTHORIZATION.store(REQUESTING, Relaxed),
+            AUTHORIZED => return post_notification(&notification),
+            _ => return,
         }
 
         let bundle = NSBundle::mainBundle();
@@ -165,7 +159,6 @@ impl Platform {
         }
         let completion = RcBlock::new(move |granted: Bool, error: *mut NSError| {
             if !error.is_null() || !granted.as_bool() {
-                // macOS remembers the decision, but the user can change it in System Settings.
                 AUTHORIZATION.store(READY, Relaxed);
                 log_notification_unavailable("authorization denied or unavailable");
                 return;

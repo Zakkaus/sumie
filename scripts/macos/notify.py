@@ -18,20 +18,6 @@ from frames import CannotCheck, Runner, SCRIPTS  # noqa: E402
 APP_NAME = "sumie notification test"
 
 
-def bundle(scratch, binary):
-    app = scratch / "sumie.app"
-    executable = app / "Contents/MacOS/sumie"
-    executable.parent.mkdir(parents=True)
-    shutil.copy2(binary, executable)
-    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleExecutable": "sumie", "CFBundleName": APP_NAME,
-        "CFBundleIdentifier": "io.github.zakkaus.sumie.notify-test", "CFBundlePackageType": "APPL",
-        "CFBundleVersion": "1",
-    }))
-    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
-    return executable
-
-
 def until(condition, timeout):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -53,7 +39,34 @@ def osc(writer, token):
     writer.write(f"\x1b]777;notify;title-{token};body-{token}\x1b\\".encode())
 
 
+def open_notice_fifo(runner, fifo):
+    runner.report()
+    runner.send(f"type cat {shlex.quote(str(fifo))}")
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            return os.fdopen(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK), "wb", buffering=0)
+        except OSError as error:
+            if error.errno != ENXIO or time.monotonic() >= deadline:
+                raise CannotCheck("the first tab did not open the fixture FIFO") from error
+            time.sleep(0.05)
+
+
 def check(runner, writer, log, tty):
+    runner.send("focus")
+    if not until(lambda: snapshot(runner, "")[1], 5):
+        raise CannotCheck("the test window did not take focus")
+    asked = time.monotonic()
+    runner.send("key 17 down command")  # Cmd+T
+    _, fields = runner.wait_for("runner", "posted", "key", since=asked)
+    if fields[-1] != "true":
+        raise CannotCheck("cannot post Cmd+T; grant Accessibility and focus the test window")
+    runner.send("key 17 up command")
+    runner.wait_for("runner", "present", since=asked)
+    marker = runner.home / "second-tab"
+    runner.send(f"type touch {shlex.quote(str(marker))}")
+    runner.wait_for_file(marker)
+
     first, second = uuid4().hex, uuid4().hex
     status, foreground, _ = snapshot(runner, first)
     if status not in ("new", "denied"):
@@ -81,36 +94,6 @@ def check(runner, writer, log, tty):
     return 0
 
 
-def hidden_tab(runner, fifo):
-    """Leave cat copying the fixture FIFO to the first tab's PTY, then show the second tab."""
-    runner.report()
-    runner.send(f"type cat {shlex.quote(str(fifo))}")
-    deadline = time.monotonic() + 5
-    while True:
-        try:
-            return os.fdopen(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK), "wb", buffering=0)
-        except OSError as error:
-            if error.errno != ENXIO or time.monotonic() >= deadline:
-                raise CannotCheck("the first tab did not open the fixture FIFO") from error
-            time.sleep(0.05)
-
-
-def show_second_tab(runner):
-    runner.send("focus")
-    if not until(lambda: snapshot(runner, "")[1], 5):
-        raise CannotCheck("the test window did not take focus")
-    asked = time.monotonic()
-    runner.send("key 17 down command")  # Cmd+T
-    _, fields = runner.wait_for("runner", "posted", "key", since=asked)
-    if fields[-1] != "true":
-        raise CannotCheck("cannot post Cmd+T; grant Accessibility and focus the test window")
-    runner.send("key 17 up command")
-    runner.wait_for("runner", "present", since=asked)
-    marker = runner.home / "second-tab"
-    runner.send(f"type touch {shlex.quote(str(marker))}")
-    runner.wait_for_file(marker)
-
-
 def main(binary):
     os.environ["RUST_LOG"] = "debug"
     with tempfile.TemporaryDirectory(prefix="sumie-notify.") as directory, open("/dev/tty", "w") as tty:
@@ -120,17 +103,26 @@ def main(binary):
                         "-dynamiclib", "-framework", "AppKit", "-framework", "UserNotifications",
                         "-framework", "Foundation",
                         SCRIPTS / "notify-hook.m", "-o", hook], check=True)
+        app = scratch / "sumie.app"
+        executable = app / "Contents/MacOS/sumie"
+        executable.parent.mkdir(parents=True)
+        shutil.copy2(binary, executable)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": "sumie", "CFBundleName": APP_NAME,
+            "CFBundleIdentifier": "io.github.zakkaus.sumie.notify-test", "CFBundlePackageType": "APPL",
+            "CFBundleVersion": "1",
+        }))
+        subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
         log = scratch / "stderr.log"
         fifo = scratch / "notice"
         os.mkfifo(fifo)
         with log.open("w") as stderr:
-            runner = Runner(bundle(scratch, binary), hook, str(scratch / "home"), stderr=stderr,
+            runner = Runner(executable, hook, str(scratch / "home"), stderr=stderr,
                             hook_fd="SUMIE_NOTIFY_HOOK_FD")
             try:
                 if not runner.first.wait(30):
                     raise CannotCheck("no first frame")
-                with hidden_tab(runner, fifo) as writer:
-                    show_second_tab(runner)
+                with open_notice_fifo(runner, fifo) as writer:
                     status = check(runner, writer, log, tty)
             finally:
                 exit_code = runner.close()

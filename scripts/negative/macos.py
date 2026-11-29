@@ -128,14 +128,15 @@ def ime_controls():
 
 
 def notification_controls():
-    source = "crates/sumie-macos/src/window.rs"
     missing = "Notification Center did not deliver the hidden tab's title and body"
-    probe("never recheck denied macOS authorization", "macos-notify", source,
-          replace_once("                AUTHORIZATION.store(READY, Relaxed);\n", ""), missing)
-    probe("skip native macOS notification submission", "macos-notify", source,
-          replace_once("    UNUserNotificationCenter::currentNotificationCenter()\n"
-                       "        .addNotificationRequest_withCompletionHandler(&request, Some(&DELIVERY_COMPLETION));",
-                       "    let _ = (request, &DELIVERY_COMPLETION);"), missing)
+    for name, old, new in (
+        ("never recheck denied macOS authorization", "                AUTHORIZATION.store(READY, Relaxed);\n", ""),
+        ("skip native macOS notification submission",
+         "    UNUserNotificationCenter::currentNotificationCenter()\n"
+         "        .addNotificationRequest_withCompletionHandler(&request, Some(&DELIVERY_COMPLETION));",
+         "    let _ = (request, &DELIVERY_COMPLETION);"),
+    ):
+        probe(name, "macos-notify", "crates/sumie-macos/src/window.rs", replace_once(old, new), missing)
 
 
 def macos_controls():
