@@ -184,7 +184,11 @@ names in reverse order, `config` then `config.ghostty`, from the XDG directory a
 sumie fills only unset settings, skips conflicting shortcuts, and lists each
 skipped line. The last scalar, palette color per index, or binding per trigger
 wins. For `font-family`, the first family after the last reset wins.
-Includes, themes and sequence shortcuts are not read.
+A `theme` is read first, so the config overrides it, from an absolute path or by name from
+`$XDG_CONFIG_HOME/ghostty/themes` and then Ghostty's installed themes
+(`/Applications/Ghostty.app/Contents/Resources/ghostty/themes` on macOS,
+`/usr/share/ghostty/themes` on Linux). A missing theme or a `light:…,dark:…` pair is skipped.
+Includes and sequence shortcuts are not read.
 
 Run `sumie config show --defaults` for all options. To enable editor completion,
 run `sumie config schema > sumie.schema.json` from the config directory.

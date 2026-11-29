@@ -161,7 +161,7 @@ blink = true
 
 執行 `sumie config import ghostty [PATH]` 可匯入 Ghostty 的字型、配色與快捷鍵。未指定路徑時，Linux 會在 `$XDG_CONFIG_HOME/ghostty`（預設為 `~/.config/ghostty`）依序尋找 `config.ghostty`、`config`，並讀取先找到的檔案。macOS 則先讀 `config` 再讀 `config.ghostty`，依此順序讀取 XDG 目錄，再讀 `~/Library/Application Support/com.mitchellh.ghostty`。指定路徑時只讀取該檔案。
 
-sumie 只會寫入尚未設定的項目，遇到衝突的快捷鍵會略過，並列出所有略過的行。重複的單值設定、同一索引的色碼或同一按鍵組合的設定，都取最後一筆。`font-family` 則取最後一次清空後指定的第一個字型。不讀取引入檔、主題和連續按鍵的快捷鍵。
+sumie 只會寫入尚未設定的項目，遇到衝突的快捷鍵會略過，並列出所有略過的行。重複的單值設定、同一索引的色碼或同一按鍵組合的設定，都取最後一筆。`font-family` 則取最後一次清空後指定的第一個字型。`theme` 最先讀取，所以設定檔會蓋過它；絕對路徑直接讀取，名稱則先找 `$XDG_CONFIG_HOME/ghostty/themes`，再找 Ghostty 安裝的主題（macOS 為 `/Applications/Ghostty.app/Contents/Resources/ghostty/themes`，Linux 為 `/usr/share/ghostty/themes`）。找不到的主題和 `light:…,dark:…` 的組合會略過。不讀取引入檔和連續按鍵的快捷鍵。
 
 `size` 以 96 DPI 下的點數為單位。執行 `sumie config show --defaults` 可檢視所有選項與預設值。
 要啟用編輯器自動補全，請在設定目錄執行 `sumie config schema > sumie.schema.json`。
