@@ -64,10 +64,10 @@ pub const BINDINGS: &[Binding] = {
         ("last-tab", "Last tab", Tab(TabAction::Last), "Alt+9", "Super+9"),
         ("split-right", "Split right", Pane(PaneAction::Split(Axis::Horizontal)), "Ctrl+Shift+E", "Super+E"),
         ("split-down", "Split down", Pane(PaneAction::Split(Axis::Vertical)), "Ctrl+Shift+O", "Super+O"),
-        ("focus-left", "Focus pane left", Pane(PaneAction::Focus(Direction::Left)), "Ctrl+Alt+Left", "Super+Left"),
-        ("focus-right", "Focus pane right", Pane(PaneAction::Focus(Direction::Right)), "Ctrl+Alt+Right", "Super+Right"),
-        ("focus-up", "Focus pane above", Pane(PaneAction::Focus(Direction::Up)), "Ctrl+Alt+Up", "Super+Up"),
-        ("focus-down", "Focus pane below", Pane(PaneAction::Focus(Direction::Down)), "Ctrl+Alt+Down", "Super+Down"),
+        ("focus-left", "Focus pane left", Pane(PaneAction::Focus(Direction::Left)), "Ctrl+Shift+Left", "Super+Left"),
+        ("focus-right", "Focus pane right", Pane(PaneAction::Focus(Direction::Right)), "Ctrl+Shift+Right", "Super+Right"),
+        ("focus-up", "Focus pane above", Pane(PaneAction::Focus(Direction::Up)), "Ctrl+Shift+Up", "Super+Up"),
+        ("focus-down", "Focus pane below", Pane(PaneAction::Focus(Direction::Down)), "Ctrl+Shift+Down", "Super+Down"),
         ("resize-left", "Move divider left", Pane(PaneAction::Resize(Direction::Left)), "Ctrl+Alt+Shift+Left"),
         ("resize-right", "Move divider right", Pane(PaneAction::Resize(Direction::Right)), "Ctrl+Alt+Shift+Right"),
         ("resize-up", "Move divider up", Pane(PaneAction::Resize(Direction::Up)), "Ctrl+Alt+Shift+Up"),
@@ -100,6 +100,7 @@ impl Shortcuts {
         symbol: Option<char>,
         mods: KeyModifiers,
         has_splits: bool,
+        searching: bool,
     ) -> Option<Shortcut> {
         if !self.bindings.is_empty()
             && let Some(chord) = Chord::from_event(physical, symbol, mods)
@@ -118,6 +119,12 @@ impl Shortcuts {
             }
         }
         let default = default_shortcut(self.platform, physical, symbol, mods, has_splits)?;
+        if searching
+            && self.platform == Platform::Linux
+            && matches!(default, Shortcut::Pane(PaneAction::Focus(_)))
+        {
+            return None;
+        }
         (!self.bindings.iter().any(|&(_, action)| action == default)).then_some(default)
     }
 }
@@ -192,7 +199,7 @@ mod tests {
             let (key, symbol, mods) = chord.event();
             let mut shortcuts = Shortcuts::new(platform);
             shortcuts.set_bindings([(chord, action)]);
-            shortcuts.match_key(key, symbol, mods, KeyAction::Press, false, || {
+            shortcuts.match_key(key, symbol, mods, KeyAction::Press, (false, false), || {
                 Ok::<_, ()>(false)
             })
         });

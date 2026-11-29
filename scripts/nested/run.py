@@ -22,7 +22,7 @@ def parse_args():
     parser.add_argument("seconds", type=float)
     inject = parser.add_mutually_exclusive_group()
     inject.add_argument("--type", dest="text", help="UTF-8 text; a newline presses Enter")
-    inject.add_argument("--keys", help="comma-separated chords such as ctrl+shift+e,ctrl+alt+left")
+    inject.add_argument("--keys", help="comma-separated chords such as ctrl+shift+e,ctrl+shift+left")
     inject.add_argument("--injector", action="store_true",
                         help="export the input helper to the client as SUMIE_NESTED_TYPE")
     parser.add_argument("--after-ms", type=int, help="delay from client launch (default: 1500)")

@@ -20,6 +20,26 @@ def without_key_patch(call, offset):
     return change
 
 
+def shortcut_controls():
+    probe("physical arrows override Linux layout shortcuts", "test", "crates/sumie-core/src/shortcuts.rs",
+          replace_once("letter.or_else(|| directional_shortcut(physical, false))",
+                       "directional_shortcut(physical, false).or(letter)"),
+          "test shortcuts::tests::linux_layout_shortcut_wins_on_a_remapped_arrow ... FAILED")
+    if not sys.platform.startswith("linux"):
+        return
+    probe("single-pane focus chord reaches the PTY", "test", "crates/sumie-core/src/shortcuts.rs",
+          replace_once("if !has_splits => Shortcut::Consume,", "if !has_splits => return Ok(None),"),
+          "test tests::keyboard::single_pane_focus_chord_never_reaches_the_pty ... FAILED")
+    probe("single-pane Ctrl+Alt+Arrow is swallowed", "test", "crates/sumie-core/src/shortcuts.rs",
+          replace_once("        (true, true, true) if has_splits => directional_shortcut(physical, true),\n",
+                       "        (true, true, true) if has_splits => directional_shortcut(physical, true),\n"
+                       "        (true, true, false) if !has_splits => directional_shortcut(physical, false),\n"),
+          "test tests::keyboard::single_pane_focus_chord_never_reaches_the_pty ... FAILED")
+    probe("a default focus chord overrides the search caret", "test", "crates/sumie-core/src/shortcuts/bindings.rs",
+          replace_once("        if searching\n", "        if searching && false\n"),
+          "test tests::keyboard::default_focus_chord_moves_the_search_caret ... FAILED")
+
+
 def input_controls():
     probe("legacy Shift+Enter sends CSI 27", "test", BUILD, without_key_patch("install_plain_enter", 1),
           "test tests::keys::modified_enter_is_cr_until_a_mode_asks_for_more ... FAILED")
@@ -41,7 +61,7 @@ def input_controls():
     probe("a key over the input limit is dropped without the bell", "test", "src/input.rs",
           replace_once("PaneCommand::Key { .. } | PaneCommand::Paste(_)", "PaneCommand::Paste(_)"),
           "test app::tabs::tests::rejected_paste_key_and_ime_commit_ring_the_input_bell ... FAILED")
-    # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
+    shortcut_controls()
     if sys.platform.startswith("linux"):
         probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
               replace_once("window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));",

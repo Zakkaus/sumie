@@ -19,7 +19,7 @@ window to take focus. Omit `--type` to run without injection. `SECONDS` limits t
 client's runtime; a timeout exits with status 124 (137 if forced to kill it).
 
 `--keys CHORDS` sends comma-separated chords instead of text, for example
-`--keys ctrl+shift+e,ctrl+alt+left`. Each chord presses its keys in order and
+`--keys ctrl+shift+e,ctrl+shift+left`. Each chord presses its keys in order and
 releases them in reverse. Names are `ctrl`, `shift`, `alt`, `super`, `left`,
 `right`, `up`, `down`, `enter`, `tab`, `esc` and the letters `a`–`z`; they are
 sent as US keycodes on both fake input versions. `--injector` builds the helper
