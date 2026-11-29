@@ -252,6 +252,8 @@ fn dropping_a_blocked_child_does_not_wait() {
 
 #[test]
 fn malformed_results_and_early_eof_are_faults_that_end_the_watcher() {
+    // The fault itself goes to the log; the banner only says that watching stopped.
+    let stopped = Locale::from_language(Language::default()).text("banner.watcher-stopped");
     // `ignores_eof` marks a child that never exits by itself; only the deadline kill ends it.
     for (script, fault, ignores_eof) in [
         ("exit 0", "the watcher exited", false),
@@ -283,8 +285,8 @@ fn malformed_results_and_early_eof_are_faults_that_end_the_watcher() {
         let started = Instant::now();
         let update = fixture.next();
         assert!(
-            matches!(&update, Update::Fault(message) if message.contains(fault)),
-            "{script}: {update:?}"
+            matches!(&update, Update::Diagnostic(message) if message == stopped),
+            "{script} ({fault}): {update:?}"
         );
         // A fault closes the socket without waiting: a child that ignores the EOF still runs
         // until the deadline kills it. A thread preempted past the deadline sees that kill

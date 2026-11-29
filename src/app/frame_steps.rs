@@ -307,12 +307,6 @@ impl App {
         Some((&view.preedit, view.preedit_cursor))
     }
 
-    /// The interface language of the active settings.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn language(&self) -> sumie_config::Language {
-        self.config.language()
-    }
-
     /// The presented confirmation or settings banner.
     #[cfg(feature = "macos-ci")]
     pub(crate) fn banner(&self) -> Option<&str> {

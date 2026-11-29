@@ -375,8 +375,6 @@ impl Open {
             reload,
             animation,
         } = self;
-        let locale =
-            Locale::from_language(app.as_ref().map_or_else(Language::default, App::language));
         let mut results =
             reload
                 .service(&mut window.watches)?
@@ -384,10 +382,6 @@ impl Open {
                 .map(|update| match update {
                     Update::Settings(config) => Ok(config),
                     Update::Diagnostic(message) => Err(message),
-                    Update::Fault(fault) => {
-                        tracing::warn!("configuration watcher stopped: {fault}");
-                        Err(locale.text("banner.watcher-stopped").to_owned())
-                    }
                 });
         let app = if let Some(app) = app {
             app
