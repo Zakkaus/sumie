@@ -180,6 +180,22 @@ fn syntax_and_type_errors_keep_the_parser_message() {
 }
 
 #[test]
+fn unknown_key_wording_matches_serde() {
+    for table in [
+        "font", "cursor", "colors", "images", "shell", "window", "scroll",
+    ] {
+        let text = format!("[{table}]\nbogus = 1");
+        let serde = toml::from_str::<Config>(&text).unwrap_err();
+        let key = format!("{table}.bogus");
+        assert_eq!(
+            Problem::UnknownKey { key }.to_string(),
+            serde.message(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn unknown_root_key_suggests_only_schema_fields() {
     let message = Problem::UnknownKey {
         key: "bogus".into(),
