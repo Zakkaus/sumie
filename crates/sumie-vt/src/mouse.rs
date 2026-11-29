@@ -510,4 +510,12 @@ mod tests {
             assert_eq!(terminal.viewport_top().unwrap(), top);
         }
     }
+
+    #[test]
+    fn alternate_scroll_is_on_until_a_program_turns_it_off() {
+        let mut terminal = Terminal::new(10, 3).unwrap();
+        assert_eq!(terminal.mouse_modes().unwrap(), (false, false, true));
+        terminal.write(b"\x1b[?1007l");
+        assert_eq!(terminal.mouse_modes().unwrap(), (false, false, false));
+    }
 }
