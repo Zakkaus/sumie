@@ -90,7 +90,7 @@ impl Decorations {
         }
     }
 
-    fn draw_mark(
+    pub(super) fn draw_mark(
         &mut self,
         view: &mut PanePainter<'_>,
         [col, row]: [u32; 2],
