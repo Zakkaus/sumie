@@ -276,6 +276,14 @@ impl View {
         true
     }
 
+    pub(crate) fn compose_frame(&mut self, mut paint: impl FnMut(&mut Self)) {
+        paint(self);
+        if self.end_frame(true) {
+            paint(self);
+            self.end_frame(false);
+        }
+    }
+
     /// Start a composition on the event-loop thread. Panes follow in layout order.
     pub(crate) fn begin_frame(
         &mut self,
@@ -440,10 +448,10 @@ impl View {
         banner: Option<&str>,
         focused: bool,
     ) {
-        for retry in [true, false] {
-            self.begin_frame([], snapshot.background);
-            self.build_pane(
-                self.content_rect(),
+        self.compose_frame(|view| {
+            view.begin_frame([], snapshot.background);
+            view.build_pane(
+                view.content_rect(),
                 snapshot,
                 selection,
                 LinkHighlight {
@@ -461,10 +469,7 @@ impl View {
                     scroll: 0,
                 },
             );
-            if !self.end_frame(retry) {
-                break;
-            }
-        }
+        });
     }
 
     #[cfg(test)]
