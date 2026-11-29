@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - &linux-x64
+            runner: ubuntu-24.04
             zig-platform: x86_64-linux
             zig-sha256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
           - runner: ubuntu-24.04-arm
@@ -44,11 +45,13 @@ jobs:
             echo 'SUMIE_REQUIRE_GPU=1'
           } >> "$GITHUB_ENV"
       # ziglang.org sometimes serves a runner at a few KiB/s; keep the checked archive.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &zig-archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zig-archive
           key: zig-${{ matrix.zig-platform }}-${{ matrix.zig-sha256 }}
-      - name: Install Zig 0.17.1
+      - &zig
+        name: Install Zig 0.17.1
         shell: bash
         env:
           ZIG_PLATFORM: ${{ matrix.zig-platform }}
@@ -128,6 +131,28 @@ jobs:
           name: macos-screenshot
           path: frame.png
           if-no-files-found: error
+
+  # Cargo.toml's rust-version must keep building; the checks job covers the latest stable.
+  msrv:
+    strategy:
+      matrix:
+        include: [*linux-x64]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev
+      - *zig-archive
+      - *zig
+      - name: Check the workspace with the declared rust-version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked --workspace
 
   dependencies:
     runs-on: ubuntu-24.04
