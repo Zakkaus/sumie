@@ -76,7 +76,7 @@ cp -R share/. "${XDG_DATA_HOME:-$HOME/.local/share}/"
 
 請確認桌面工作階段的 `PATH` 包含 `~/.local/bin`。
 
-Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式。設定 `SUMIE_GPU_BACKEND=gl` 可改用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
+Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式；找不到 Vulkan 介面卡時改用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。設定 `SUMIE_GPU_BACKEND=gl` 可直接使用 OpenGL ES 3。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
 
 **macOS。** `sumie-VERSION-aarch64-macos.dmg` 僅適用於 Apple 晶片。開啟後將 `sumie.app` 拖曳到「應用程式」。此 App 使用臨時簽章（ad-hoc），並非 Developer ID 簽章，也未經公證，因此下載後會被 macOS 隔離。請擇一處理：
 
