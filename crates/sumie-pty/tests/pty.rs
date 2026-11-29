@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, retry_on_intr};
-use rustix::process::{Signal, WaitOptions, waitpid};
+use rustix::process::{Signal, WaitOptions, kill_process, waitpid};
 use sumie_pty::{Command, Pty, Size, SpawnOptions};
 
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -28,6 +28,40 @@ fn shell_echoes_queued_input_on_its_controlling_terminal() {
     send(&mut pty, b"hello\n");
     assert_eq!(read_output(&pty, |_| false), b"hello\r\ngot:hello\r\n");
     assert_eq!(wait_for_exit(&mut pty, TIMEOUT).code(), Some(7));
+}
+
+#[test]
+fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
+    // The pane enqueues a bracketed paste, markers included, as one message.
+    let mut paste = b"\x1b[200~".to_vec();
+    paste.resize(paste.len() + 256 * 1024, b'p');
+    paste.extend(b"\x1b[201~");
+    let out = std::env::temp_dir().join(format!("sumie-pty-stop-{}", std::process::id()));
+    let mut pty = shell(
+        &format!(
+            "stty raw -echo; printf 'ready\\n'; exec head -c {} > '{}'",
+            paste.len() + 1,
+            out.display()
+        ),
+        None,
+    );
+    read_output(&pty, |bytes| bytes.ends_with(b"\n"));
+    let child = pty.child_pid().unwrap();
+    kill_process(child, Signal::STOP).unwrap();
+    pty.enqueue_input(&paste).unwrap();
+    pty.enqueue_input(b"z").unwrap();
+    assert!(pty.flush_input().unwrap());
+    assert!(
+        pty.input_fd().is_some(),
+        "the stopped child took the whole paste"
+    );
+    kill_process(child, Signal::CONT).unwrap();
+    send(&mut pty, b"");
+    assert!(wait_for_exit(&mut pty, TIMEOUT).success());
+    let received = std::fs::read(&out).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    paste.push(b'z');
+    assert!(received == paste, "queued input arrived out of order");
 }
 
 #[test]
