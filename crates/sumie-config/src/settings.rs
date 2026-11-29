@@ -238,11 +238,14 @@ fn kind(path: &str, leaf: &Value) -> Kind {
     }
 }
 
+/// The first lines of a settings file sumie writes from nothing: Taplo reads the schema from it.
+pub(crate) const SCHEMA_HEADER: &str = "#:schema ./sumie.schema.json\n\n";
+
 /// Generate a parseable example with descriptions and defaults from the schema.
 #[must_use]
 pub fn defaults_toml() -> String {
     let (tables, leaves) = split(&SCHEMA.as_value()["properties"]);
-    let mut text = String::from("#:schema ./sumie.schema.json\n\n");
+    let mut text = String::from(SCHEMA_HEADER);
     for (key, leaf) in leaves {
         write_default(&mut text, key, leaf);
     }

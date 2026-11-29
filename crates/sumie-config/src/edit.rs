@@ -11,6 +11,7 @@ use toml_edit::{DocumentMut, Item, TableLike};
 use crate::{
     Error, Problem,
     load::{self, MAX_INCLUDE_DEPTH},
+    settings,
     write::{self, Refusal, Replaced, Snapshot},
 };
 
@@ -168,7 +169,10 @@ pub fn save(
         {
             return Err(conflict());
         }
-        let text = edited(&current.bytes, key, value).map_err(failed)?;
+        let mut text = edited(&current.bytes, key, value).map_err(failed)?;
+        if current.stat.is_none() {
+            text.insert_str(0, settings::SCHEMA_HEADER);
+        }
         let after = problems(main, &current, text.as_bytes());
         let known = |error: &Error| before.iter().any(|old| same(old, error));
         if !after

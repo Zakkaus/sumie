@@ -297,10 +297,11 @@ fn edits_that_add_problems_are_refused() {
         "{suspended:?}"
     );
     assert_eq!(text(&main), "[font\n");
-    // A missing main file is created.
+    // A missing main file is created with the schema header.
     fs::remove_file(&main).unwrap();
     set(&main, "font.size", &Value::Float(16.0)).unwrap();
-    assert_eq!(text(&main), "[font]\nsize = 16.0\n");
+    let header = settings::SCHEMA_HEADER;
+    assert_eq!(text(&main), format!("{header}[font]\nsize = 16.0\n"));
 }
 
 #[test]
@@ -533,7 +534,8 @@ fn a_link_to_a_missing_file_stays_a_link() {
             .unwrap()
             .is_symlink()
     );
-    assert_eq!(text(&dotfiles.join("sumie.toml")), "[font]\nsize = 16.0\n");
+    let (written, header) = (text(&dotfiles.join("sumie.toml")), settings::SCHEMA_HEADER);
+    assert_eq!(written, format!("{header}[font]\nsize = 16.0\n"));
 }
 
 /// A loaded watch on `main`, waited on the way the platform's event loop does.
