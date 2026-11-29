@@ -2,9 +2,13 @@
 //!
 //! Connecting, authenticating and sending block, so a worker thread owns the socket and the
 //! main thread only queues requests: a full queue drops the request, never waits. No D-Bus crate
-//! is linked and no bus is ever started; the address comes from the environment.
+//! is linked and no bus is ever started; the address comes from the environment. The portal's
+//! reduce motion setting (`motion`) is read over the same connection code.
 
+mod motion;
 mod wire;
+
+pub(crate) use motion::ReduceMotion;
 
 use std::io::{Read, Write};
 use std::os::linux::net::SocketAddrExt as _;
@@ -207,7 +211,7 @@ impl Connection {
         let serial = connection.next_serial();
         connection.socket.write_all(&wire::hello(serial))?;
         // Wait for the reply, so a connection that cannot register is not reused.
-        if connection.await_reply(serial)? == wire::ERROR {
+        if connection.await_reply(serial)?[1] == wire::ERROR {
             return Err(std::io::Error::other("the bus rejected Hello"));
         }
         Ok(connection)
@@ -233,14 +237,13 @@ impl Connection {
         }
     }
 
-    /// The type of the reply to call `serial`, skipping signals such as `NameAcquired` and
-    /// replies to anything else.
-    fn await_reply(&mut self, serial: u32) -> Result<u8> {
+    /// The reply to call `serial`, skipping signals such as `NameAcquired` and replies to
+    /// anything else.
+    fn await_reply(&mut self, serial: u32) -> Result<Vec<u8>> {
         loop {
             let message = self.read_message()?;
-            let kind = message[1];
-            if kind != wire::SIGNAL && wire::reply_serial(&message) == Some(serial) {
-                return Ok(kind);
+            if message[1] != wire::SIGNAL && wire::reply_serial(&message) == Some(serial) {
+                return Ok(message);
             }
         }
     }
@@ -261,7 +264,7 @@ impl Connection {
 
     /// The reply carries the notification id, which nothing uses; only refusals matter.
     fn reply(&mut self, serial: u32) -> Result<()> {
-        if self.await_reply(serial)? == wire::ERROR {
+        if self.await_reply(serial)?[1] == wire::ERROR {
             tracing::warn!("org.freedesktop.Notifications refused a notification");
         }
         Ok(())
