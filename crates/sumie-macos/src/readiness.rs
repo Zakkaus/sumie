@@ -236,14 +236,13 @@ impl Readiness {
 
     /// Whether a wake still carries reports. [`Readiness::remove`] drops a removed key's
     /// report but cannot recall a wake already sent for it, so check this before handling a
-    /// wake: a removed key never surfaces after `remove` returns. A stale wake re-enables
-    /// signalling, so the next report sends a new one.
+    /// wake: a removed key never surfaces after `remove` returns. Any delivered wake re-enables
+    /// signalling, so the next report sends a new one even if nobody takes this one.
     #[must_use]
     pub fn accept_wake(&self) -> bool {
         let mut state = self.lock();
-        let live = !state.ready.is_empty();
-        state.signalled &= live;
-        live
+        state.signalled = false;
+        !state.ready.is_empty()
     }
 
     /// Take the keys reported since the last call; the next report sends a new wake.

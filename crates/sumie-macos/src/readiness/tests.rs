@@ -104,6 +104,24 @@ fn a_wake_sent_before_removal_is_refused_and_signalling_resumes() {
 }
 
 #[test]
+fn a_delivered_wake_nobody_takes_does_not_block_later_wakes() {
+    let (bridge, wakes) = bridge();
+    let readiness = bridge.readiness();
+    // A reopening driver ignores a stale report while no window is open.
+    readiness.timer(Instant::now()).unwrap();
+    wakes.recv_timeout(WAIT).unwrap();
+    assert!(readiness.accept_wake());
+
+    let (reader, mut writer) = pipe().unwrap();
+    let output = Key::new(1, Interest::Output);
+    readiness.watch(output, reader.as_fd()).unwrap();
+    writer.write_all(b"o").unwrap();
+    wakes
+        .recv_timeout(WAIT)
+        .expect("an untaken delivered wake left signalling blocked");
+}
+
+#[test]
 fn an_exit_watch_reports_every_rearm_until_removed() {
     // An early NOTE_EXIT leaves the child unreaped; the watch must survive the first report.
     let (bridge, wakes) = bridge();
