@@ -306,7 +306,7 @@ impl Terminal {
         cursor: Option<Rgb>,
         palette: &[Rgb; 16],
     ) -> Result<(), Error> {
-        let mut colors = [[0; 3]; 256];
+        let (was_light, mut colors) = (reports::background_is_light(self.raw), [[0; 3]; 256]);
         // SAFETY: Ghostty copies RGB and palette inputs and accepts null for an unset RGB default.
         unsafe {
             check(ffi::ghostty_terminal_get(
@@ -332,8 +332,9 @@ impl Terminal {
                 colors.as_ptr().cast(),
             ))?;
         }
-        if self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
-            let report = reports::color_scheme_report(self.raw);
+        let light = reports::background_is_light(self.raw);
+        if light != was_light && self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
+            let report = reports::color_scheme_report(light);
             self.effects().replies.extend_from_slice(report);
         }
         Ok(())

@@ -112,11 +112,16 @@ unsafe extern "C" fn report_color_scheme(
     true
 }
 
-/// The unsolicited mode 2031 notification, from the same background the 996 query reads.
-pub(super) fn color_scheme_report(terminal: ffi::Terminal) -> &'static [u8] {
+/// Whether the background is light, by the rule the 996 query and mode 2031 share.
+pub(super) fn background_is_light(terminal: ffi::Terminal) -> bool {
     // SAFETY: The caller owns the live terminal, and the key's output type is an RGB triple.
     let background = unsafe { get::<Rgb>(terminal, TERMINAL_DATA_COLOR_BACKGROUND) };
-    if background.is_some_and(is_light) {
+    background.is_some_and(is_light)
+}
+
+/// The unsolicited mode 2031 notification for the given class.
+pub(super) fn color_scheme_report(light: bool) -> &'static [u8] {
+    if light {
         b"\x1b[?997;2n"
     } else {
         b"\x1b[?997;1n"

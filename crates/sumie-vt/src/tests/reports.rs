@@ -100,8 +100,11 @@ fn new_colors_notify_only_under_mode_2031() {
     };
     assert_eq!(recolor(&mut terminal, [0xf0; 3]), "");
     terminal.write(b"\x1b[?2031h");
-    assert_eq!(recolor(&mut terminal, [0xf0; 3]), "\\x1b[?997;2n");
-    assert_eq!(recolor(&mut terminal, [0x12; 3]), "\\x1b[?997;1n");
-    terminal.write(b"\x1b[?2031l");
     assert_eq!(recolor(&mut terminal, [0xf0; 3]), "");
+    assert_eq!(recolor(&mut terminal, [0xe0; 3]), "");
+    assert_eq!(recolor(&mut terminal, [0x12; 3]), "\\x1b[?997;1n");
+    assert_eq!(recolor(&mut terminal, [0x20; 3]), "");
+    assert_eq!(recolor(&mut terminal, [0xf0; 3]), "\\x1b[?997;2n");
+    terminal.write(b"\x1b[?2031l");
+    assert_eq!(recolor(&mut terminal, [0x12; 3]), "");
 }
