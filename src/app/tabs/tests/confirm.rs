@@ -1,4 +1,4 @@
-//! Close and paste confirmations.
+//! Close and paste confirmations, and a copy with no selection.
 
 use super::*;
 
@@ -193,4 +193,38 @@ fn multiline_paste_waits_unless_bracketed() {
         .dispatch_input(paste("bracketed\npaste"), &mut window, false, &config)
         .unwrap();
     assert!(session.active().pane.pty.input_fd().is_some());
+}
+
+#[test]
+fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let macos = cfg!(target_os = "macos");
+    let copy = || Event::Key {
+        physical: PhysicalKey::Code(KeyCode::KeyC),
+        logical: LogicalKey::Character('c'),
+        utf8: None,
+        modifiers: KeyModifiers {
+            super_key: macos,
+            control: !macos,
+            shift: !macos,
+            ..KeyModifiers::default()
+        },
+        action: KeyAction::Press,
+    };
+    let pane = &mut session.active_mut().pane;
+    let mut routing = crate::input::Routing::default();
+    let scope = crate::input::Scope::Single;
+    let effect = crate::input::route((0, 0), pane, &mut routing, false, copy(), scope);
+    assert_eq!(effect.unwrap(), crate::input::Effect::Copy);
+    assert!(
+        pane.pty.input_fd().is_none(),
+        "the copy chord reached the PTY"
+    );
+    session.input(copy(), &mut window, false, None).unwrap();
+    assert!(
+        window.copied.is_empty(),
+        "a copy without a selection wrote the clipboard"
+    );
 }

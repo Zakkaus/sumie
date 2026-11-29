@@ -44,6 +44,7 @@ fn wheel_counts_whole_notches_and_keeps_the_remainder() {
 struct TestWindow {
     ready: Ready,
     clipboard: Vec<Option<Vec<u8>>>,
+    copied: Vec<String>,
     paste_request: Option<u64>,
     notifications: Vec<Notification>,
     ime_rects: Vec<LogicalRect>,
@@ -104,7 +105,9 @@ impl WindowOps for TestWindow {
         self.paste_request = Some(recipient);
     }
     fn read_primary(&mut self, _: u64) {}
-    fn write_clipboard(&mut self, _: String, _: bool) {}
+    fn write_clipboard(&mut self, text: String, _: bool) {
+        self.copied.push(text);
+    }
     fn write_terminal_clipboard(&mut self, bytes: Option<Vec<u8>>) {
         self.clipboard.push(bytes);
     }
