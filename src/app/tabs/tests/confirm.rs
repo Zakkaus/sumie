@@ -342,7 +342,7 @@ fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
 }
 
 #[test]
-fn rectangular_drag_highlights_and_copies_whole_cells() {
+fn rectangle_drag_highlights_and_copies_whole_cells() {
     use crate::platform::{PointerEvent, PointerPhase};
 
     let mut window = TestWindow::default();
@@ -358,8 +358,7 @@ fn rectangular_drag_highlights_and_copies_whole_cells() {
     let terminal = &mut session.active_mut().pane.terminal;
     terminal.write(&b"history\r\n".repeat(512));
     terminal.write(b"\x1b[2J\x1b[H");
-    let text = format!("\x1b[?7hab中  \x1b[1;{cols}Hxa文B界z\r\nab   q\r\nz");
-    terminal.write(text.as_bytes());
+    terminal.write(format!("\x1b[?7hab中  \x1b[1;{cols}Hxa文B界z\r\nab   q\r\nz").as_bytes());
     draw_surface(&mut session, &mut window, PRESENTED);
 
     for (phase, column, row) in [
@@ -383,15 +382,8 @@ fn rectangular_drag_highlights_and_copies_whole_cells() {
     }
 
     draw_surface(&mut session, &mut window, PRESENTED);
-    let backgrounds = session
-        .view
-        .frame(false, |_| None)
-        .panes
-        .next()
-        .unwrap()
-        .draw
-        .backgrounds;
-    for (row, selected) in [2..=4, 1..=5, 2..=4, 2..=4, 7..=7].into_iter().enumerate() {
+    let backgrounds = session.view.draw_list(false).backgrounds;
+    for (row, selected) in [2..5, 1..6, 2..5, 2..5, 0..0].into_iter().enumerate() {
         for column in 0..7 {
             let shade = if selected.contains(&column) { 255 } else { 0 };
             assert_eq!(
@@ -402,11 +394,9 @@ fn rectangular_drag_highlights_and_copies_whole_cells() {
         }
     }
     let text = "中\n文B界\n\n";
-    if cfg!(target_os = "linux") {
-        assert_eq!(std::mem::take(&mut window.copied), [text]);
-    } else {
-        assert_eq!(window.copied, [] as [&str; 0]);
-    }
+    let copies = usize::from(cfg!(target_os = "linux"));
+    assert_eq!(window.copied.as_slice(), &[text][..copies]);
+    window.copied.clear();
     session.input(copy_key(), &mut window, false, None).unwrap();
     assert_eq!(window.copied, [text]);
     assert!(session.active().pane.pty.input_fd().is_none());

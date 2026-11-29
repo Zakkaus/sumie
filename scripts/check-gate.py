@@ -61,7 +61,7 @@ DEBUG_PRINT = re.compile(r"\b(?:e?print(?:ln)?|dbg)!")
 # gate in minutes instead of running until the CI job limit.
 TEST_TIMEOUT = 600
 # Focused probes run only the affected crate's tests.
-TEST_GATES = ("test", "font-test", "locale-test", "settings-test", "settings-app-test")
+TEST_GATES = ("test", "font-test", "locale-test", "settings-test", "settings-app-test", "rectangle-test")
 
 RUST_TOKEN = re.compile(
     r'(?P<line>//[^\n]*)|(?P<block>/\*)|'
@@ -490,6 +490,8 @@ def main():
         "locale-test": ("test", "--locked", "-p", "sumie-locale", "--message-format=json"),
         "settings-test": ("test", "--locked", "-p", "sumie-settings", "--message-format=json"),
         "settings-app-test": ("test", "--locked", "-p", "sumie", "settings_", "--message-format=json"),
+        "rectangle-test": ("test", "--locked", "-p", "sumie-core", "-p", "sumie", "--no-fail-fast",
+                           "rectangle", "--message-format=json"),
     }
     parser = argparse.ArgumentParser()
     parser.add_argument("gate", choices=("structure", "terminfo", "shell", "macos-quit", "macos-wake",

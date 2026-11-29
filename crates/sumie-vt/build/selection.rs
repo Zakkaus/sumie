@@ -32,8 +32,7 @@ pub(super) fn install(source: &Path) {
 "#,
     );
 
-    // Each rectangle row has two pins on one page. Their relative coordinates
-    // already determine the order without traversing the scrollback from its head.
+    // Rectangle endpoints share a page; ordering them need not scan scrollback.
     replace_once(
         &source.join("src/terminal/Selection.zig"),
         &[(

@@ -89,13 +89,11 @@ impl Platform {
     /// macOS. The rectangle selection chord takes precedence on both.
     #[must_use]
     pub const fn link_modifier(self, modifiers: KeyModifiers) -> bool {
-        if modifiers.rectangle_selection() {
-            return false;
-        }
-        match self {
-            Self::Linux => modifiers.control,
-            Self::MacOS => modifiers.super_key,
-        }
+        !modifiers.rectangle_selection()
+            && match self {
+                Self::Linux => modifiers.control,
+                Self::MacOS => modifiers.super_key,
+            }
     }
 
     /// Whether a link press survives motion that stays on its link: on macOS a Cmd+click opens
