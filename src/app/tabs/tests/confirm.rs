@@ -95,6 +95,26 @@ fn exited_pane_does_not_block_window_close() {
 }
 
 #[test]
+fn exit_drain_deadline_keeps_queued_output_without_a_wake() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let state = session.active_mut();
+    state.pane = shell_pane("printf final", &config);
+    wait_ready(state.pane.pty.output_fd());
+    let now = Instant::now();
+    state.drain_deadline = Some(now);
+
+    assert!(session.service_pty(now, true, &mut window).unwrap());
+    let snapshot = session.active_mut().pane.snapshot().unwrap();
+    let text: String = snapshot.rows[0][..5]
+        .iter()
+        .flat_map(|cell| cell.text.chars())
+        .collect();
+    assert_eq!(text, "final");
+}
+
+#[test]
 fn tab_and_pane_close_wait_for_confirmation() {
     let config = sumie_config::Config::default();
     let mut window = TestWindow::default();
