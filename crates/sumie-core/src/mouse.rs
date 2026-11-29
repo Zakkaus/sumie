@@ -114,6 +114,9 @@ impl Wheel {
     }
 }
 
+/// Lines per 120 units of touchpad movement, independent of the configured wheel lines.
+const TOUCH_LINES: u8 = 3;
+
 pub struct MouseState {
     platform: Platform,
     primary_selection: bool,
@@ -232,7 +235,12 @@ impl MouseState {
                 } else {
                     WheelRoute::History
                 };
-                let steps = self.wheel.steps(delta, route, self.wheel_lines);
+                // The configured lines belong to a wheel notch; a swipe keeps one fixed pace.
+                let lines = match event.phase {
+                    MousePhase::Touch(_) => TOUCH_LINES,
+                    _ => self.wheel_lines,
+                };
+                let steps = self.wheel.steps(delta, route, lines);
                 if steps == 0 {
                     Dispatch::Ignore
                 } else {

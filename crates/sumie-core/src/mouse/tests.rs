@@ -450,3 +450,26 @@ fn a_notch_scrolls_the_configured_lines_unless_reported() {
         assert_eq!(state.dispatch(notch, modes), Dispatch::Wheel(route, steps));
     }
 }
+
+#[test]
+fn touch_ignores_the_configured_wheel_lines() {
+    let mut state = MouseState::new(Platform::Linux);
+    state.set_wheel_lines(10);
+    let swipe = MouseEvent {
+        phase: MousePhase::Touch(120.0),
+        cell: CellPosition { row: 0, column: 0 },
+        pixel: [0.0; 2],
+        over_grid: true,
+        modifiers: KeyModifiers::default(),
+        link: false,
+    };
+    let modes = MouseModes {
+        tracking: false,
+        alternate: false,
+        alternate_scroll: false,
+    };
+    assert_eq!(
+        state.dispatch(swipe, modes),
+        Dispatch::Wheel(WheelRoute::History, 3)
+    );
+}
