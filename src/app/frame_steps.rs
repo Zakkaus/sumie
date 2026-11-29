@@ -307,6 +307,12 @@ impl App {
         Some((&view.preedit, view.preedit_cursor))
     }
 
+    /// The interface language of the active settings, which a reload diagnostic uses.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn language(&self) -> sumie_config::Language {
+        self.config.language()
+    }
+
     /// The presented confirmation or settings banner.
     #[cfg(feature = "macos-ci")]
     pub(crate) fn banner(&self) -> Option<&str> {

@@ -6,8 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sumie_config::{Config, Language, Watch};
-use sumie_locale::Locale;
+use sumie_config::{Config, Error, Watch};
 
 use crate::Result;
 
@@ -16,8 +15,6 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 pub(crate) struct Reload {
     watch: Option<Watch>,
     pub(crate) deadline: Option<Instant>,
-    /// The language of the last settings loaded, which a diagnostic uses.
-    language: Language,
 }
 
 impl Reload {
@@ -27,21 +24,15 @@ impl Reload {
                 .map(Watch::new)
                 .transpose()?,
             deadline: None,
-            language: Language::default(),
         })
     }
 
-    /// The settings, or a diagnostic for the banner.
-    pub(crate) fn load(&mut self) -> io::Result<Result<Config, String>> {
-        let loaded = self
+    /// The settings, or why they do not load.
+    pub(crate) fn load(&mut self) -> io::Result<Result<Config, Error>> {
+        Ok(self
             .watch
             .as_mut()
-            .map_or_else(|| Ok(Ok(Config::default())), Watch::load)?;
-        if let Ok(config) = &loaded {
-            self.language = config.language();
-        }
-        let locale = Locale::from_language(self.language);
-        Ok(loaded.map_err(|error| super::diagnostic(&error, locale)))
+            .map_or_else(|| Ok(Ok(Config::default())), Watch::load)?)
     }
 
     pub(crate) fn watch_fd(&self) -> Option<BorrowedFd<'_>> {
@@ -49,7 +40,7 @@ impl Reload {
     }
 
     /// A debounced result after a change notification; `ready` reports one.
-    pub(crate) fn pending(&mut self, ready: bool) -> Result<Option<Result<Config, String>>> {
+    pub(crate) fn pending(&mut self, ready: bool) -> Result<Option<Result<Config, Error>>> {
         let Some(watch) = &self.watch else {
             return Ok(None);
         };
