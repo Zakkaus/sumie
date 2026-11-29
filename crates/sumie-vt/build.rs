@@ -9,12 +9,14 @@ mod clock_patch;
 mod keys_patch;
 #[path = "build/kitty.rs"]
 mod kitty_patch;
+#[path = "build/selection.rs"]
+mod selection_patch;
 
 const GHOSTTY_COMMIT: &str = "108cacb17ed8990840cd14abfce43d8ed8503ca1";
 const GHOSTTY_ARCHIVE_SHA256: &str =
     "2c276d3e62cb15fb38f0d7f621f199029d1d4df86538096c6bec2a107cad7159";
 // Bump when changing patches already applied to a cached extraction.
-const GHOSTTY_PATCH_LEVEL: u32 = 8;
+const GHOSTTY_PATCH_LEVEL: u32 = 9;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -44,7 +46,7 @@ fn main() {
     println!("cargo::rustc-env=SUMIE_GHOSTTY_SOURCE={}", source.display());
     resolve_cursor_default_at_snapshot(&source);
     install_search_bridge(&source);
-    install_selection_bridge(&source);
+    selection_patch::install(&source);
     install_screen_bridge(&source);
     kitty_patch::install(&source);
     preserve_chunked_animation_frames(&source);
@@ -119,37 +121,6 @@ fn install_search_bridge(source: &Path) {
         &source.join("src/build/uucode_config.zig"),
         "            \"case_folding_full\",\n",
         "            \"case_folding_simple\",\n",
-    );
-}
-
-fn install_selection_bridge(source: &Path) {
-    fs::write(
-        source.join("src/sumie_selection.zig"),
-        include_str!("src/selection.zig"),
-    )
-    .expect("write Zig selection bridge");
-    insert_once(
-        &source.join("src/lib_vt.zig"),
-        "comptime { @import(\"sumie_search.zig\").install(); }\n",
-        "comptime { @import(\"sumie_selection.zig\").install(); }\n",
-    );
-    let build = source.join("src/build/GhosttyZig.zig");
-    insert_once(
-        &build,
-        "    vt_options.c_abi = true;\n",
-        "    vt_options.oniguruma = true;\n",
-    );
-    insert_once(
-        &build,
-        "    vt.addImport(\"uucode\", deps.uucode_mod);\n",
-        r#"
-    if (vt_options.oniguruma) {
-        if (b.lazyDependency("oniguruma", .{ .target = cfg.target, .optimize = cfg.optimize })) |dep| {
-            vt.addImport("oniguruma", dep.module("oniguruma"));
-            if (simd_libs) |libs| try libs.append(b.allocator, dep.artifact("oniguruma").getEmittedBin());
-        }
-    }
-"#,
     );
 }
 

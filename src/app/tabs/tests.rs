@@ -48,6 +48,7 @@ struct TestWindow {
     paste_request: Option<u64>,
     notifications: Vec<Notification>,
     ime_rects: Vec<LogicalRect>,
+    pointer_icon: Option<CursorIcon>,
 }
 
 impl FrameWindow for TestWindow {
@@ -100,7 +101,9 @@ impl WindowOps for TestWindow {
     fn set_cursor_rectangle(&mut self, rect: LogicalRect) {
         self.ime_rects.push(rect);
     }
-    fn set_pointer_icon(&mut self, _: CursorIcon) {}
+    fn set_pointer_icon(&mut self, icon: CursorIcon) {
+        self.pointer_icon = Some(icon);
+    }
     fn set_input_generation(&mut self, _: u64, _: u64) {}
     fn read_clipboard(&mut self, recipient: u64) {
         self.paste_request = Some(recipient);

@@ -57,6 +57,12 @@ pub struct KeyModifiers {
     pub num_lock: bool,
 }
 
+impl KeyModifiers {
+    const fn rectangle_selection(self) -> bool {
+        self.control && self.alt
+    }
+}
+
 /// The conventions the shortcut table and pointer gestures follow. The binary chooses one for
 /// the platform it runs on; both stay testable on either host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +86,12 @@ impl Platform {
     }
 
     /// Whether the modifiers turn a left press into a link gesture: Ctrl on Linux, Command on
-    /// macOS.
+    /// macOS. The rectangle selection chord takes precedence on both.
     #[must_use]
     pub const fn link_modifier(self, modifiers: KeyModifiers) -> bool {
+        if modifiers.rectangle_selection() {
+            return false;
+        }
         match self {
             Self::Linux => modifiers.control,
             Self::MacOS => modifiers.super_key,

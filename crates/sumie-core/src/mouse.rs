@@ -281,7 +281,7 @@ impl MouseState {
         if !left {
             self.held_back = None;
         }
-        if left && event.modifiers.control && event.modifiers.alt && event.over_grid {
+        if left && event.modifiers.rectangle_selection() && event.over_grid {
             self.reset_clicks();
             self.selecting = Some((SelectionUnit::Rectangle, event.cell));
             return Dispatch::Select(SelectStep::Begin(SelectionUnit::Rectangle));

@@ -356,6 +356,8 @@ fn rectangular_drag_highlights_and_copies_whole_cells() {
     let rect = session.active().rect;
     let cols = session.view.pane_size(rect).cols;
     let terminal = &mut session.active_mut().pane.terminal;
+    terminal.write(&b"history\r\n".repeat(512));
+    terminal.write(b"\x1b[2J\x1b[H");
     let text = format!("\x1b[?7hab中  \x1b[1;{cols}Hxa文B界z\r\nab   q\r\nz");
     terminal.write(text.as_bytes());
     draw_surface(&mut session, &mut window, PRESENTED);
@@ -408,4 +410,53 @@ fn rectangular_drag_highlights_and_copies_whole_cells() {
     session.input(copy_key(), &mut window, false, None).unwrap();
     assert_eq!(window.copied, [text]);
     assert!(session.active().pane.pty.input_fd().is_none());
+}
+
+#[test]
+fn rectangle_modifiers_hide_link_actions() {
+    let uri = "https://ex.io/actual";
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &sumie_config::Config::default());
+    session
+        .active_mut()
+        .pane
+        .terminal
+        .write(format!("\x1b]8;;{uri}\x1b\\label\x1b]8;;\x1b\\").as_bytes());
+    draw_surface(&mut session, &mut window, PRESENTED);
+    let rect = session.active().rect;
+    let [pad_x, pad_y] = session.view.pane_padding();
+    let position = Position::DevicePx(f64::from(rect.x + pad_x + 1), f64::from(rect.y + pad_y + 1));
+    let mac = cfg!(target_os = "macos");
+    let link = KeyModifiers {
+        control: !mac,
+        super_key: mac,
+        ..KeyModifiers::default()
+    };
+    session
+        .input(
+            Event::PointerEntered {
+                position,
+                modifiers: link,
+            },
+            &mut window,
+            false,
+            None,
+        )
+        .unwrap();
+    let rectangle = KeyModifiers {
+        control: true,
+        alt: true,
+        ..link
+    };
+    for (modifiers, preview) in [(link, Some(uri)), (rectangle, None), (link, Some(uri))] {
+        session
+            .input(Event::ModifiersChanged(modifiers), &mut window, false, None)
+            .unwrap();
+        session.update_link_hover(&mut window, false, true).unwrap();
+        assert_eq!(session.active().hover.highlight().target, preview);
+        assert!(matches!(
+            (&window.pointer_icon, preview),
+            (Some(CursorIcon::Pointer), Some(_)) | (Some(CursorIcon::Text), None)
+        ));
+    }
 }
