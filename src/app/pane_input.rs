@@ -178,6 +178,9 @@ impl Session {
         }
 
         let Some((index, id, recipient)) = self.input_target(&event) else {
+            if let Event::ImeCommit { recipient, .. } = event {
+                tracing::debug!(recipient, "dropped an IME commit for a closed recipient");
+            }
             return Ok(None);
         };
         let tab = &mut self.tabs.as_mut_slice()[index];
