@@ -86,7 +86,7 @@ mod tests {
     fn a_font_diagnostic_points_at_the_family_that_sets_the_font() {
         let dir =
             std::env::temp_dir().join(format!("sumie-font-diagnostic-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("sumie.toml");
         std::fs::write(&main, "include = ['font.toml']\n").unwrap();
         std::fs::write(
