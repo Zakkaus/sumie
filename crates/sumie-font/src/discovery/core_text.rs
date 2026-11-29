@@ -37,7 +37,8 @@ mod tests;
 const SYSTEM_WIDE_WAIT: Duration = Duration::from_millis(50);
 
 pub(crate) struct Discovery {
-    family: String,
+    substituted: bool,
+    weight: Option<u16>,
     matcher: Matcher,
     system_wide: Option<SystemWide>,
     /// System-wide lookups, counted for tests of the undrawable-character guard.
@@ -52,11 +53,13 @@ pub(crate) struct Discovery {
     pub system_wide_delay: Duration,
 }
 
+struct Primary(CFRetained<CTFont>);
+
+// SAFETY: Core Text documents CTFont as immutable and thread-safe. The worker owns its retain.
+unsafe impl Send for Primary {}
+
 struct Matcher {
     primary: CFRetained<CTFont>,
-    /// Whether the family was not found and [`primary::MISSING_FAMILY_SUBSTITUTE`] replaced it.
-    substituted: bool,
-    weight: Option<u16>,
     files: HashMap<PathBuf, FontFile>,
     families: HashMap<String, Descriptors>,
     cascade: OnceCell<Descriptors>,
@@ -68,9 +71,11 @@ impl Discovery {
         if family.contains('\0') {
             return Err(FontError::InvalidFamily);
         }
+        let (primary, substituted) = primary::resolve(family);
         Ok(Self {
-            family: family.to_owned(),
-            matcher: Matcher::new(family, weight),
+            substituted,
+            weight,
+            matcher: Matcher::new(Primary(primary)),
             system_wide: None,
             #[cfg(test)]
             system_wide_lookups: 0,
@@ -82,11 +87,11 @@ impl Discovery {
     }
 
     pub const fn substituted(&self) -> bool {
-        self.matcher.substituted
+        self.substituted
     }
 
     pub fn find(&mut self, ch: Option<char>, style: FontStyle) -> Result<Match, FontError> {
-        let request = Request::new(self.matcher.weight, style);
+        let request = Request::new(self.weight, style);
         let Some(ch) = ch else {
             return self.matcher.primary(request);
         };
@@ -111,7 +116,7 @@ impl Discovery {
     /// Starts fallback at the system-wide step, skipping Core Text's preferred font and cascade.
     #[cfg(test)]
     pub fn find_system_wide(&mut self, ch: char, style: FontStyle) -> Result<Match, FontError> {
-        let request = Request::new(self.matcher.weight, style);
+        let request = Request::new(self.weight, style);
         self.system_wide(ch, request, Vec::new())
     }
 
@@ -156,14 +161,13 @@ impl Discovery {
     fn spawn_system_wide(&self) -> Option<SystemWide> {
         let (requests, queue) = mpsc::channel::<Key>();
         let (replies, answers) = mpsc::channel();
-        let family = self.family.clone();
-        let weight = self.matcher.weight;
+        let primary = Primary(self.matcher.primary.clone());
         #[cfg(test)]
         let delay = self.system_wide_delay;
         thread::Builder::new()
             .name("sumie-font-fallback".to_owned())
             .spawn(move || {
-                let mut matcher = Matcher::new(&family, weight);
+                let mut matcher = Matcher::new(primary);
                 for (ch, request) in queue {
                     #[cfg(test)]
                     thread::sleep(delay);
@@ -245,12 +249,9 @@ fn drawable(ch: char) -> bool {
 }
 
 impl Matcher {
-    fn new(family: &str, weight: Option<u16>) -> Self {
-        let (primary, substituted) = primary::resolve(family);
+    fn new(Primary(primary): Primary) -> Self {
         Self {
             primary,
-            substituted,
-            weight,
             files: HashMap::new(),
             families: HashMap::new(),
             cascade: OnceCell::new(),

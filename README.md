@@ -132,8 +132,10 @@ the filename, line, and column at the top of the window until the next valid sav
 If the font fails to load, the banner shows where `font.family` was set, if present.
 If a config symlink points to a missing file, saving at the target path also triggers a reload.
 
-Sumie uses Cobalt2 by default. Colors use `#rrggbb` notation; an optional
-`palette` must contain all 16 ANSI colors in index order.
+By default, sumie uses the platform's `monospace` font and Windows Terminal's Campbell palette.
+Install JetBrains Mono yourself to use the example, which also sets Cobalt2's text and
+background colors. To override the ANSI colors, set `colors.palette` to all 16 colors in
+index order, in `#rrggbb` notation.
 
 `scrollback-limit` sets the approximate scrollback limit in bytes. Lowering it
 can discard history immediately. Set it to `0` to clear and disable scrollback.

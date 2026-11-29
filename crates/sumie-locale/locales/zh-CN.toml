@@ -53,7 +53,7 @@
 "setting.scrollback-limit.label" = "滚动历史上限"
 "setting.scrollback-limit.help" = "设为 0 会清空并停用滚动历史。上限按字节估算；降低上限可能立即丢弃记录。"
 "setting.font.family.label" = "字体族"
-"setting.font.family.help" = "选择已安装的字体族作为终端字体。在 macOS 上，未安装的字体族会改用 Menlo。"
+"setting.font.family.help" = "选择已安装的字体族作为终端字体。在 macOS 上，未安装的字体族会改用系统等宽字体。"
 "setting.font.size.label" = "字号"
 "setting.font.size.help" = "调整字号以便阅读，单位为 96 DPI 下的磅（pt）。"
 "setting.font.weight.label" = "字重"

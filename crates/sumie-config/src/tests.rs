@@ -213,19 +213,16 @@ fn assert_defaults(config: Config) {
         1.0_f32.to_bits()
     );
     assert!(!config.window.background_blur());
-    assert_eq!(config.colors.foreground(), [0xff; 3]);
-    assert_eq!(config.colors.background(), [0x12, 0x27, 0x38]);
-    assert_eq!(config.colors.cursor(), Some([0xff; 3]));
-    assert_eq!(config.colors.selection_foreground(), Some([0xff; 3]));
-    assert_eq!(
-        config.colors.selection_background(),
-        Some([0x00, 0x50, 0xa4])
-    );
-    assert_eq!(config.colors.palette()[1], [0xff, 0x62, 0x8c]);
+    assert_eq!(config.colors.foreground(), [0xcc; 3]);
+    assert_eq!(config.colors.background(), [0x0c; 3]);
+    assert_eq!(config.colors.cursor(), Some([0xcc; 3]));
+    assert_eq!(config.colors.selection_foreground(), Some([0xcc; 3]));
+    assert_eq!(config.colors.selection_background(), Some([0x44; 3]));
+    assert_eq!(config.colors.palette()[1], [0xc5, 0x0f, 0x1f]);
     assert_eq!(config.font.logical_px().to_bits(), 20.0_f32.to_bits());
     assert_eq!(config.font.weight(), None);
     assert_eq!(config.font.hinting(), Hinting::Light);
-    assert_eq!(config.font.into_family(), "JetBrains Mono");
+    assert_eq!(config.font.into_family(), "monospace");
 }
 
 fn assert_colors(config: Config) {

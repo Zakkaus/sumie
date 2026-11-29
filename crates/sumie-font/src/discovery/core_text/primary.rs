@@ -1,30 +1,30 @@
 use std::ptr;
 
 use objc2_core_foundation::{CFRetained, CFString};
-use objc2_core_text::{CTFont, kCTFontFamilyNameKey};
+use objc2_core_text::{CTFont, CTFontUIFontType, kCTFontFamilyNameKey};
 
-/// The monospaced system face that stands in for a family Core Text cannot find. Core Text's
-/// own substitute is Helvetica, which is proportional, so its glyphs overlap in the grid.
-pub(super) const MISSING_FAMILY_SUBSTITUTE: &str = "Menlo";
-
-/// Core Text has no generic families, so these name the faces that stand in for them.
-const GENERIC_FAMILIES: [(&str, &str); 2] = [
-    ("monospace", MISSING_FAMILY_SUBSTITUTE),
-    ("sans-serif", "Helvetica"),
-];
-
-/// Returns the primary font for `family`, and whether the family was not found and
-/// [`MISSING_FAMILY_SUBSTITUTE`] replaced it.
+/// Returns the primary font and whether it replaced an unknown family.
 pub(super) fn resolve(family: &str) -> (CFRetained<CTFont>, bool) {
-    let family = GENERIC_FAMILIES
-        .iter()
-        .find(|(generic, _)| generic.eq_ignore_ascii_case(family))
-        .map_or(family, |(_, face)| face);
+    let system = |role| {
+        // SAFETY: size zero and no language request the platform defaults for this role.
+        unsafe { CTFont::new_ui_font_for_language(role, 0.0, None) }
+    };
+    let fixed_pitch = || {
+        // Menlo is a last resort only when Core Text supplies no system fixed-pitch font.
+        system(CTFontUIFontType::UserFixedPitch).unwrap_or_else(|| named_font("Menlo"))
+    };
+    if family.eq_ignore_ascii_case("monospace") {
+        return (fixed_pitch(), false);
+    }
+    if family.eq_ignore_ascii_case("sans-serif") {
+        let font = system(CTFontUIFontType::System).unwrap_or_else(fixed_pitch);
+        return (font, false);
+    }
     let named = named_font(family);
     if names(&named).any(|name| name.eq_ignore_ascii_case(family)) {
         (named, false)
     } else {
-        (named_font(MISSING_FAMILY_SUBSTITUTE), true)
+        (fixed_pitch(), true)
     }
 }
 
