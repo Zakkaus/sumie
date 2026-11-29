@@ -1,7 +1,7 @@
 use sumie_render::{Renderer, wgpu};
 use sumie_vt::Terminal;
 
-use crate::view::{FontSettings, View};
+use crate::view::{FontSettings, LinkHighlight, PaneFocus, View};
 
 pub(super) fn assert_decorations(
     renderer: &mut Renderer,
@@ -82,6 +82,65 @@ pub(super) fn assert_decorations(
                 "50% linear red over black"
             ),
             _ => unreachable!(),
+        }
+    }
+}
+
+/// A row drawn while scrolling is, pixel for pixel, the same row at rest moved up by the
+/// offset: the glyphs are not resampled.
+pub(super) fn assert_scrolled_rows_match_rest(
+    renderer: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) {
+    const OFFSET: u32 = 5;
+    let config = sumie_config::Config::default();
+    let font = FontSettings::from_config(config.font).unwrap();
+    let mut view = View::new(150, [256, 96], [320, 120], font, &config.colors, [0; 2]).unwrap();
+    let size = view.size();
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    for row in 0..2 * size.rows {
+        vt.write(format!("{row}gy|Wq墨\r\n").as_bytes());
+    }
+    // History below the viewport, so the offset reveals a row.
+    vt.scroll_rows(-3).unwrap();
+    let snapshot = vt.render_snapshot().unwrap();
+    let target = renderer.create_offscreen(view.device);
+    let mut frames = Vec::new();
+    let mut origin = [0; 2];
+    for scroll in [0, OFFSET] {
+        view.begin_frame([], snapshot.background);
+        let focus = PaneFocus {
+            active: true,
+            window_focused: true,
+            id: 0,
+            dirty: true,
+            viewer: None,
+            scroll,
+        };
+        let rect = view.content_rect();
+        view.build_pane(rect, &snapshot, None, LinkHighlight::default(), None, focus);
+        view.end_frame();
+        renderer.upload_atlas(&view.atlas());
+        let draw = view.draw_list(true);
+        assert_eq!(draw.scroll.offset, scroll);
+        origin = draw.origin.map(i32::cast_unsigned);
+        renderer.draw(&draw, &target);
+        frames.push(super::readback(device, queue, target.texture()));
+    }
+    let [w, h] = view.cell;
+    let pitch = view.device[0] * 4;
+    let span = |frame: &[u8], y: u32| {
+        let start = (y * pitch + origin[0] * 4) as usize;
+        frame[start..start + (u32::from(size.cols) * w * 4) as usize].to_vec()
+    };
+    // Rows that stay whole inside the grid at both offsets.
+    for row in 1..u32::from(size.rows) - 1 {
+        for y in origin[1] + row * h..origin[1] + (row + 1) * h {
+            assert!(
+                span(&frames[0], y) == span(&frames[1], y - OFFSET),
+                "row {row} drawn {OFFSET} px up differs from the row at rest"
+            );
         }
     }
 }
