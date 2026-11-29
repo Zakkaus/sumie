@@ -56,7 +56,9 @@ impl LinuxWindow {
                     return Ok(gpu);
                 }
                 Err(error) if error.is::<wgpu::RequestAdapterError>() => {
+                    let failed = backends;
                     backends = fallback_backends(backends).ok_or(error)?;
+                    tracing::warn!(?failed, "no GPU adapter; trying GLES");
                 }
                 Err(error) => return Err(error),
             }

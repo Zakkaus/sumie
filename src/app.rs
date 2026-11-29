@@ -278,7 +278,7 @@ impl Session {
         let active = tab.focused();
         active.prepare_search_view(&mut self.view)?;
         // A reset atlas invalidates glyphs placed earlier in the frame, so compose it once more.
-        for _ in 0..2 {
+        for pass in 0..2 {
             self.view.begin_frame(
                 tab.layout.dividers.iter().map(|d| d.rect),
                 active.snapshot.as_ref().unwrap().background,
@@ -304,6 +304,9 @@ impl Session {
             }
             if !self.view.end_frame() {
                 break;
+            }
+            if pass == 1 {
+                tracing::warn!("one frame needs more glyphs than the atlas holds");
             }
         }
         self.draw_tab_strip();
