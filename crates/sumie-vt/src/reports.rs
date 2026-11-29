@@ -123,7 +123,7 @@ impl crate::Terminal {
     /// Queue the unsolicited mode 2031 notification if the background changed class.
     pub(super) fn report_scheme_change(&mut self, was_light: bool) -> Result<(), crate::Error> {
         let light = background_is_light(self.raw);
-        if light != was_light && self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
+        if light != was_light && self.mode(ffi::MODE_REPORT_COLOR_SCHEME)? {
             let report: &[u8] = if light {
                 b"\x1b[?997;2n"
             } else {
