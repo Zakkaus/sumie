@@ -6,6 +6,8 @@ sumie is a preview GPU terminal emulator for Linux Wayland and macOS, written in
 
 On Linux Wayland, drag with the left mouse button to select text. When the program does not track the mouse, double-click to select a word or full URL, or triple-click to select a logical line including soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
 
+Ctrl+Alt+left-drag (Ctrl+Option on macOS) selects a rectangle, even when the terminal program tracks the mouse. Copy keeps one line per selected screen row, trims trailing spaces, and includes a whole wide character if either of its cells is selected.
+
 Middle-click in a terminal pane to paste the primary selection. If the program tracks the mouse, it receives the middle click instead. Without the Wayland primary-selection protocol, middle-click paste is disabled.
 
 On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag to another cell selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI to `xdg-open` and rejects bare paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.
@@ -48,7 +50,7 @@ On Wayland, programs can send desktop notifications from panes that are not visi
 The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. History scrolls in whole lines when search or a configuration banner is showing in the focused pane, or when `smooth = false` is set in `[scroll]` (default `true`). A wheel notch scrolls `wheel-lines` lines, set in `[scroll]` (default 3). If the program tracks the mouse, it receives wheel reports instead. Otherwise, in alternate-screen programs such as `less`, the wheel sends that many arrow keys per notch when mode 1007 is enabled (the default). Scrolling clears the selection once the view moves by a whole row.
 
 When a program tracks the mouse, click to send it a press and release. Drag to select terminal text without sending mouse reports. Hold Alt (Option on macOS) to send the drag to the program without the Alt modifier.
-On Linux, Ctrl+Alt with the left button stays in the terminal, even for a click. On macOS, Ctrl+Option still sends the gesture to the program with Ctrl.
+On Linux, Ctrl+Alt+left-click stays in the terminal. A Ctrl+Alt+drag starting in pane padding makes a linear selection under mouse tracking.
 
 Programs can display PNG, RGB and RGBA images with the Kitty graphics protocol. Direct transfers work on both platforms, including over SSH. Local file transfers (`t=f` and `t=t`) are Linux-only and accept regular files up to 320 MiB on tmpfs, ramfs or devtmpfs under `/tmp` or `/dev/shm`. Paths must be absolute, with no symlinks or hard links. Sumie does not delete the source file for either transfer type; the sender must remove it after the reply. Use a direct transfer for images elsewhere, including on a disk-backed `/tmp`.
 

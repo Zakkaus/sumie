@@ -56,6 +56,7 @@ unsafe extern "C" fn append_span(data: *mut c_void, row: u16, left: u16, right: 
     output.ranges.push(CellRange {
         start: point(left),
         end: point(right),
+        rectangle: false,
     });
 }
 
@@ -148,7 +149,7 @@ impl Terminal {
     /// Resolve a word or logical line with Ghostty's default boundaries.
     /// A word press prefers a full Ghostty URL or path match under `hit`.
     /// Word resolution starts at `hit` and searches towards `toward` through unwritten cells.
-    /// `Cell` returns no native range.
+    /// `Cell` and `Rectangle` return no native group.
     ///
     /// # Errors
     /// Returns an error for an invalid hit or a native selection failure.
@@ -158,7 +159,7 @@ impl Terminal {
         toward: CellPosition,
         unit: SelectionUnit,
     ) -> Result<Option<CellRange>, Error> {
-        if unit == SelectionUnit::Cell {
+        if matches!(unit, SelectionUnit::Cell | SelectionUnit::Rectangle) {
             return Ok(None);
         }
         let start = self.grid_ref(ffi::POINT_TAG_VIEWPORT, hit.column, hit.row.into())?;
@@ -209,7 +210,11 @@ impl Terminal {
         if cell_wide(grid_cell(&selection.end)?)? == ffi::CELL_WIDE_WIDE {
             end.column += 1;
         }
-        Ok(CellRange { start, end })
+        Ok(CellRange {
+            start,
+            end,
+            rectangle: false,
+        })
     }
 
     /// Row identity stamp and pending content damage for the hovered link's dependencies.
@@ -337,7 +342,7 @@ impl Terminal {
         self.grid_ref(tag, point.column, row)
     }
 
-    /// Format an inclusive selection as plain UTF-8, joining soft-wrapped rows.
+    /// Format an inclusive selection as plain UTF-8. Only linear ranges join soft wraps.
     ///
     /// # Errors
     /// Returns an error for invalid endpoints or a native formatter failure.
@@ -352,12 +357,11 @@ impl Terminal {
     /// # Errors
     /// Returns an error for invalid endpoints or a native formatter failure.
     pub fn write_selection_text(&self, range: CellRange, text: &mut String) -> Result<(), Error> {
-        let selection = self.selection_refs(range)?;
         let mut bytes = std::mem::take(text).into_bytes();
         bytes.clear();
         self.format_selection(
-            &selection,
-            ffi::Writer {
+            range,
+            &ffi::Writer {
                 write: append,
                 userdata: from_mut(&mut bytes).cast(),
             },
@@ -371,54 +375,68 @@ impl Terminal {
     /// # Errors
     /// Returns a native formatter error.
     pub fn selection_text_matches(&self, range: CellRange, text: &str) -> Result<bool, Error> {
-        let selection = match self.selection_refs(range) {
-            Ok(selection) => selection,
-            Err(Error(ffi::INVALID_VALUE)) => return Ok(false),
-            Err(error) => return Err(error),
-        };
         let mut remaining = Some(text.as_bytes());
-        self.format_selection(
-            &selection,
-            ffi::Writer {
+        match self.format_selection(
+            range,
+            &ffi::Writer {
                 write: compare,
                 userdata: from_mut(&mut remaining).cast(),
             },
-        )?;
-        Ok(remaining == Some(&[]))
+        ) {
+            Ok(()) => Ok(remaining == Some(&[])),
+            Err(Error(ffi::INVALID_VALUE)) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
-    fn selection_refs(&self, range: CellRange) -> Result<ffi::Selection, Error> {
-        Ok(ffi::Selection {
-            start: self.selection_ref(range.start)?,
-            end: self.selection_ref(range.end)?,
-            rectangle: false,
-        })
-    }
-
-    fn format_selection(
-        &self,
-        selection: &ffi::Selection,
-        writer: ffi::Writer,
-    ) -> Result<(), Error> {
+    fn format_selection(&self, range: CellRange, writer: &ffi::Writer) -> Result<(), Error> {
         let mut raw = null_mut();
         // SAFETY: The formatter borrows this terminal until the guard drops.
         check(unsafe { ffi::ghostty_formatter_terminal_new(null(), &raw mut raw, self.raw) })?;
         let formatter = Formatter(raw);
-        // SAFETY: Option values have their documented types. Neither the grid refs nor
-        // the writer escape this immutable borrow. Plain output and trimming are defaults.
-        unsafe {
-            check(ffi::ghostty_formatter_set(
-                formatter.0,
-                ffi::FORMATTER_OPT_SELECTION,
-                from_ref(selection).cast(),
-            ))?;
-            check(ffi::ghostty_formatter_set(
+        // SAFETY: UNWRAP takes a pointer to a bool and the formatter is live.
+        check(unsafe {
+            ffi::ghostty_formatter_set(
                 formatter.0,
                 ffi::FORMATTER_OPT_UNWRAP,
-                from_ref(&true).cast(),
-            ))?;
-            check(ffi::ghostty_formatter_format(formatter.0, writer))
+                from_ref(&!range.rectangle).cast(),
+            )
+        })?;
+        let format = |start, end| {
+            let selection = ffi::Selection {
+                start: self.selection_ref(start)?,
+                end: self.selection_ref(end)?,
+                rectangle: range.rectangle,
+            };
+            // SAFETY: Both grid refs belong to the live terminal and the writer and its
+            // userdata are valid for the synchronous call.
+            unsafe {
+                check(ffi::ghostty_formatter_set(
+                    formatter.0,
+                    ffi::FORMATTER_OPT_SELECTION,
+                    from_ref(&selection).cast(),
+                ))?;
+                check(ffi::ghostty_formatter_format(
+                    formatter.0,
+                    ffi::Writer { ..*writer },
+                ))
+            }
+        };
+        if !range.rectangle {
+            return format(range.start, range.end);
         }
+        // Preserve empty slices, including the last: Ghostty drops trailing blank rows.
+        for row in range.start.row..=range.end.row {
+            if row != range.start.row {
+                // SAFETY: The internal writers synchronously accept this initialized byte.
+                unsafe { (writer.write)(writer.userdata, b"\n".as_ptr(), 1) };
+            }
+            format(
+                SelectionPoint { row, ..range.start },
+                SelectionPoint { row, ..range.end },
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -434,6 +452,7 @@ mod tests {
         let range = CellRange {
             start: SelectionPoint { row: -1, column: 1 },
             end: SelectionPoint { row: 1, column: 4 },
+            rectangle: false,
         };
         let text = terminal.selection_text(range).unwrap();
         assert_eq!(text, "界abcd\nxy");
@@ -500,6 +519,7 @@ mod tests {
         let drag = CellRange {
             start: SelectionPoint { row: 0, column: 0 },
             end: SelectionPoint { row: 0, column: 3 },
+            rectangle: false,
         };
         assert_eq!(terminal.selection_text(drag).unwrap(), "a \u{2764}\u{fe0f}");
     }

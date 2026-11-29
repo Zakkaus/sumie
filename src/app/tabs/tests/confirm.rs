@@ -1,4 +1,4 @@
-//! Close and paste confirmations, and a copy with no selection.
+//! Close and paste confirmations, and clipboard shortcuts.
 
 use super::*;
 
@@ -304,13 +304,9 @@ fn rejected_paste_shows_a_localized_banner_without_the_clipboard_payload() {
     assert!(view.draw_list(false).image_exclusions[0].is_none());
 }
 
-#[test]
-fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
-    let config = sumie_config::Config::default();
-    let mut window = TestWindow::default();
-    let mut session = session(&mut window, &config);
+fn copy_key() -> Event {
     let macos = cfg!(target_os = "macos");
-    let copy = || Event::Key {
+    Event::Key {
         physical: PhysicalKey::Code(KeyCode::KeyC),
         logical: LogicalKey::Character('c'),
         utf8: None,
@@ -321,19 +317,95 @@ fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
             ..KeyModifiers::default()
         },
         action: KeyAction::Press,
-    };
+    }
+}
+
+#[test]
+fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
     let pane = &mut session.active_mut().pane;
     let mut routing = crate::input::Routing::default();
     let scope = crate::input::Scope::Single;
-    let effect = crate::input::route((0, 0), pane, &mut routing, false, copy(), scope);
+    let effect = crate::input::route((0, 0), pane, &mut routing, false, copy_key(), scope);
     assert_eq!(effect.unwrap(), crate::input::Effect::Copy);
     assert!(
         pane.pty.input_fd().is_none(),
         "the copy chord reached the PTY"
     );
-    session.input(copy(), &mut window, false, None).unwrap();
+    session.input(copy_key(), &mut window, false, None).unwrap();
     assert!(
         window.copied.is_empty(),
         "a copy without a selection wrote the clipboard"
     );
+}
+
+#[test]
+fn rectangular_drag_highlights_and_copies_whole_cells() {
+    use crate::platform::{PointerEvent, PointerPhase};
+
+    let mut window = TestWindow::default();
+    let config = sumie_config::Config::from_json(
+        br##"[{"colors":{"background":"#000000","selection-background":"#ffffff"}},null]"##,
+    )
+    .unwrap();
+    let mut session = session(&mut window, &config);
+    let [width, height] = session.view.cell;
+    let [pad_x, pad_y] = session.view.pane_padding();
+    let rect = session.active().rect;
+    let cols = session.view.pane_size(rect).cols;
+    let terminal = &mut session.active_mut().pane.terminal;
+    let text = format!("\x1b[?7hab中  \x1b[1;{cols}Hxa文B界z\r\nab   q\r\nz");
+    terminal.write(text.as_bytes());
+    draw_surface(&mut session, &mut window, PRESENTED);
+
+    for (phase, column, row) in [
+        (PointerPhase::Press(Button::Left, 1), 2, 3),
+        (PointerPhase::Motion, 4, 0),
+        (PointerPhase::Release(Button::Left), 4, 0),
+    ] {
+        let event = Event::Pointer(PointerEvent {
+            phase,
+            position: Position::DevicePx(
+                f64::from(rect.x + pad_x + column * width + 1),
+                f64::from(rect.y + pad_y + row * height + 1),
+            ),
+            modifiers: KeyModifiers {
+                control: true,
+                alt: true,
+                ..KeyModifiers::default()
+            },
+        });
+        session.input(event, &mut window, false, None).unwrap();
+    }
+
+    draw_surface(&mut session, &mut window, PRESENTED);
+    let backgrounds = session
+        .view
+        .frame(false, |_| None)
+        .panes
+        .next()
+        .unwrap()
+        .draw
+        .backgrounds;
+    for (row, selected) in [2..=4, 1..=5, 2..=4, 2..=4, 7..=7].into_iter().enumerate() {
+        for column in 0..7 {
+            let shade = if selected.contains(&column) { 255 } else { 0 };
+            assert_eq!(
+                backgrounds[row * usize::from(cols) + column],
+                [shade, shade, shade, 255],
+                "row {row}, column {column}"
+            );
+        }
+    }
+    let text = "中\n文B界\n\n";
+    if cfg!(target_os = "linux") {
+        assert_eq!(std::mem::take(&mut window.copied), [text]);
+    } else {
+        assert_eq!(window.copied, [] as [&str; 0]);
+    }
+    session.input(copy_key(), &mut window, false, None).unwrap();
+    assert_eq!(window.copied, [text]);
+    assert!(session.active().pane.pty.input_fd().is_none());
 }

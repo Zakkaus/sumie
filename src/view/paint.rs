@@ -230,7 +230,8 @@ impl PanePainter<'_> {
             .filter(|_| self.pane.scroll.extra_rows != 0)
             .map(|cells| (self.pane.grid[1], cells));
         for (row, cells) in rows.skip(first_row).chain(below) {
-            let selected = selection.and_then(|range| range.columns(row));
+            let selected =
+                selection.and_then(|range| range.columns(row, |x| cells[x as usize].width));
             let columns = overlay
                 .filter(|&(y, _, _)| y == row)
                 .map(|(_, x, width)| x..x + width);

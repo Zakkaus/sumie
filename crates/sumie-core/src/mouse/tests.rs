@@ -246,7 +246,7 @@ fn mac_drag_selects_without_copying_and_tracking_tells_a_click_from_a_drag() {
 }
 
 #[test]
-fn control_alt_left_stays_local_only_on_linux() {
+fn control_alt_left_preserves_tracked_padding_routing() {
     use MousePhase::{Motion, Press, Release};
     let chord = KeyModifiers {
         control: true,
@@ -267,7 +267,11 @@ fn control_alt_left_stays_local_only_on_linux() {
         let mut linux = MouseState::new(Platform::Linux);
         assert_eq!(
             linux.dispatch(press, modes),
-            Dispatch::Select(SelectStep::Begin(SelectionUnit::Cell))
+            Dispatch::Select(SelectStep::Begin(if over_grid {
+                SelectionUnit::Rectangle
+            } else {
+                SelectionUnit::Cell
+            }))
         );
         if !over_grid {
             assert_eq!(
@@ -283,7 +287,14 @@ fn control_alt_left_stays_local_only_on_linux() {
             Dispatch::Select(SelectStep::Finish { copy: true, .. })
         ));
         let mut mac = MouseState::new(Platform::MacOS);
-        assert_eq!(mac.dispatch(press, modes), Dispatch::Press(left));
+        assert_eq!(
+            mac.dispatch(press, modes),
+            if over_grid {
+                Dispatch::Select(SelectStep::Begin(SelectionUnit::Rectangle))
+            } else {
+                Dispatch::Press(left)
+            }
+        );
     }
 }
 
@@ -364,6 +375,52 @@ fn another_button_drops_a_held_back_press() {
         (mac_at(Release(right), 95.0, true), Dispatch::Release(right)),
         (mac_at(Release(left), 95.0, true), Dispatch::Ignore),
     ]);
+}
+
+#[test]
+fn ctrl_alt_drag_reserves_the_rectangle_on_both_platforms() {
+    use MousePhase::{Motion, Press, Release};
+    use SelectStep::{Begin, Drag, Finish};
+    use SelectionUnit::Rectangle;
+
+    let chord = KeyModifiers {
+        alt: true,
+        control: true,
+        ..KeyModifiers::default()
+    };
+    let plain = KeyModifiers::default();
+    let left = Button::Left;
+    for platform in [Platform::Linux, Platform::MacOS] {
+        for tracking in [false, true] {
+            let mut state = MouseState::new(platform);
+            let modes = MouseModes {
+                tracking,
+                alternate: false,
+                alternate_scroll: false,
+            };
+            let press = MouseEvent {
+                link: true,
+                ..mac_event(Press(left, 0), 1, chord)
+            };
+            assert_eq!(
+                state.dispatch(press, modes),
+                Dispatch::Select(Begin(Rectangle))
+            );
+            let motion = mac_event(Motion, 3, plain);
+            assert_eq!(
+                state.dispatch(motion, modes),
+                Dispatch::Select(Drag(Rectangle))
+            );
+            let release = mac_event(Release(left), 3, plain);
+            assert_eq!(
+                state.dispatch(release, modes),
+                Dispatch::Select(Finish {
+                    unit: Rectangle,
+                    copy: platform == Platform::Linux,
+                })
+            );
+        }
+    }
 }
 
 #[test]

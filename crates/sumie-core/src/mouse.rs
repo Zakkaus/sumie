@@ -47,6 +47,7 @@ pub struct MouseModes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionUnit {
     Cell,
+    Rectangle,
     Word,
     Line,
 }
@@ -279,6 +280,11 @@ impl MouseState {
         // Another button drops a held-back left press: its click would follow this press.
         if !left {
             self.held_back = None;
+        }
+        if left && event.modifiers.control && event.modifiers.alt && event.over_grid {
+            self.reset_clicks();
+            self.selecting = Some((SelectionUnit::Rectangle, event.cell));
+            return Dispatch::Select(SelectStep::Begin(SelectionUnit::Rectangle));
         }
         if left && self.platform.link_modifier(event.modifiers) && event.link {
             self.reset_clicks();

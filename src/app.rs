@@ -251,13 +251,12 @@ impl PaneState {
         };
         match step {
             SelectStep::Begin(unit) => {
-                let group = if unit == SelectionUnit::Cell {
-                    None
-                } else {
-                    resolve(hit, hit, unit)?
+                let group = match unit {
+                    SelectionUnit::Word | SelectionUnit::Line => resolve(hit, hit, unit)?,
+                    SelectionUnit::Cell | SelectionUnit::Rectangle => None,
                 };
                 self.selection
-                    .press(hit, group, unit != SelectionUnit::Cell);
+                    .press(hit, group, unit == SelectionUnit::Rectangle);
             }
             SelectStep::DragFrom(origin) => {
                 self.selection.press(origin, None, false);

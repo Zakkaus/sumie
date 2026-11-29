@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from negative.input import input_controls, kitty_controls, shortcut_controls  # noqa: E402
 from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
+from negative.selection import rectangle_selection_controls  # noqa: E402
 
 CORE = "crates/sumie-core/src/lib.rs"
 VT = "crates/sumie-vt/src/lib.rs"
@@ -319,6 +320,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("logical line selection clips the final wide cell", "test", "crates/sumie-vt/src/selection.rs",
           replace_once("end.column += 1;", "end.column += 0;"),
           "test selection::tests::selects_words_and_wrapped_lines ... FAILED")
+    rectangle_selection_controls()
     probe("unchanged settings request a contrast redraw", "test", "crates/sumie-config/src/changes.rs",
           replace_once("!= next.minimum_contrast().to_bits()",
                        "== next.minimum_contrast().to_bits()"),
@@ -555,6 +557,7 @@ def main():
     groups = {
         "all": controls,
         "linux-clipboard": linux_clipboard_controls,
+        "rectangle-selection": rectangle_selection_controls,
         "settings": settings_controls,
         "input": input_controls,
         "shortcuts": shortcut_controls,

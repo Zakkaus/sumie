@@ -24,11 +24,12 @@ impl From<CellPosition> for SelectionPoint {
     }
 }
 
-/// Inclusive endpoints, ordered and expanded to whole cell groups.
+/// Inclusive endpoints in reading order, or opposite corners of a rectangular block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellRange {
     pub start: SelectionPoint,
     pub end: SelectionPoint,
+    pub rectangle: bool,
 }
 
 impl CellRange {
@@ -43,14 +44,23 @@ impl CellRange {
         } else if width == 2 {
             end.column += 1;
         }
-        Self { start, end }
+        Self {
+            start,
+            end,
+            rectangle: false,
+        }
     }
 
-    /// Columns to highlight on this row, bounded by the caller's grid.
+    /// Columns to highlight on this row. `width` gives the width of each block boundary cell.
     #[must_use]
-    pub fn columns(self, row: u32) -> Option<RangeInclusive<u32>> {
+    pub fn columns(self, row: u32, width: impl Fn(u32) -> u8) -> Option<RangeInclusive<u32>> {
         let row = i64::from(row);
         (self.start.row..=self.end.row).contains(&row).then(|| {
+            if self.rectangle {
+                let left = u32::from(self.start.column);
+                let right = u32::from(self.end.column);
+                return left - u32::from(width(left) == 0)..=right + u32::from(width(right) == 2);
+            }
             let left = if row == self.start.row {
                 u32::from(self.start.column)
             } else {
@@ -70,6 +80,7 @@ struct Drag {
     origin: CellPosition,
     head: CellPosition,
     group: Option<CellRange>,
+    rectangle: bool,
 }
 
 #[derive(Default)]
@@ -79,13 +90,14 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub fn press(&mut self, hit: CellPosition, group: Option<CellRange>, select: bool) {
+    pub fn press(&mut self, hit: CellPosition, group: Option<CellRange>, rectangle: bool) {
         self.drag = Some(Drag {
             origin: hit,
             head: hit,
             group,
+            rectangle,
         });
-        self.range = if select { group } else { None };
+        self.range = group;
     }
 
     /// Resolve the group at the moved endpoint towards the original press.
@@ -100,7 +112,19 @@ impl Selection {
         let Some(drag) = self.drag.as_mut().filter(|drag| drag.head != hit) else {
             return Ok(());
         };
-        self.range = if let Some(group) = resolve(hit, drag.origin)? {
+        self.range = if drag.rectangle {
+            Some(CellRange {
+                start: SelectionPoint {
+                    row: i64::from(drag.origin.row.min(hit.row)),
+                    column: drag.origin.column.min(hit.column),
+                },
+                end: SelectionPoint {
+                    row: i64::from(drag.origin.row.max(hit.row)),
+                    column: drag.origin.column.max(hit.column),
+                },
+                rectangle: true,
+            })
+        } else if let Some(group) = resolve(hit, drag.origin)? {
             let anchor = match drag.group {
                 Some(group) => Some(group),
                 None => resolve(drag.origin, hit)?,
@@ -108,6 +132,7 @@ impl Selection {
             anchor.map(|anchor| CellRange {
                 start: anchor.start.min(group.start),
                 end: anchor.end.max(group.end),
+                rectangle: false,
             })
         } else {
             None
@@ -142,7 +167,7 @@ mod tests {
         ] {
             let mut selection = Selection::default();
             let group = |x| CellRange::group(position(x), widths[usize::from(x)]);
-            selection.press(position(press), Some(group(press)), false);
+            selection.press(position(press), None, false);
             selection
                 .drag(position(end), |hit, _| {
                     Ok::<_, std::convert::Infallible>(Some(group(hit.column)))
