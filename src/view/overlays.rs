@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use sumie_core::splits::Rect;
 use sumie_render::{Cursor, CursorShape, GlyphQuad, PixelRect};
+use sumie_ui::{SEARCH_COLUMNS, SEARCH_MATCH};
 use sumie_vt::{Rgb, Snapshot, codepoint_width};
 
 use super::paint::PanePainter;
@@ -32,9 +33,8 @@ impl SearchBox {
         banner: bool,
         spans: &[(u16, u16, u16, bool)],
     ) -> Self {
-        const WIDTH: u32 = 42;
         // Leave some terminal visible beside the panel in smaller windows.
-        let width = cols.min(WIDTH).min((cols - cols / 4).max(24));
+        let width = cols.min(SEARCH_COLUMNS).min((cols - cols / 4).max(24));
         let inset_x = u32::from(cols >= width + 2);
         let inset_y = u32::from(rows >= 8);
         let height = if rows >= 4 { 2 } else { 1 };
@@ -341,7 +341,7 @@ impl PanePainter<'_> {
                     [offset + usize::from(first)..=offset + usize::from(last)]
                     .fill(false);
             }
-            let accent = [255, 183, 71].map(|channel| channel * weight);
+            let accent = SEARCH_MATCH.map(|channel| u16::from(channel) * weight);
             for (background, cell) in backgrounds.iter_mut().zip(cells) {
                 if !cell.wide_wrap_spacer {
                     *background = rgba(std::array::from_fn(|i| {
