@@ -55,6 +55,31 @@ fn configure_burst_applies_only_the_last_size_at_the_next_frame() {
     assert!(!view.apply_pending_resize().unwrap());
 }
 
+#[test]
+fn a_scale_change_keeps_the_zoom_and_a_wide_glyph_at_the_right_edge_inside_the_grid() {
+    let mut view = scaled_view(120, [800, 500], [800, 500]);
+    let mut fresh = scaled_view(150, [800, 500], [1000, 625]);
+    for view in [&mut view, &mut fresh] {
+        assert!(view.zoom(sumie_core::FontZoom::Increase).unwrap());
+    }
+    view.request_resize(150, [800, 500], [1000, 625]);
+    assert!(view.apply_pending_resize().unwrap());
+    let size = view.size();
+    assert_eq!((view.cell, size.cols), (fresh.cell, fresh.size().cols));
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    vt.write(format!("\x1b[1;{}H中", size.cols - 1).as_bytes());
+    view.build(&vt.render_snapshot().unwrap(), None, &[], None, true);
+    let draw = view.draw_list(true);
+    let last = u32::from(size.cols) - 2;
+    let wide = draw.glyphs.iter().find(|glyph| glyph.cell == [last, 0]);
+    let dest = wide.expect("the wide glyph is drawn").dest;
+    let right = draw.origin[0] + (u32::from(size.cols) * view.cell[0]).cast_signed();
+    assert!(
+        dest.origin[0] + dest.size[0].cast_signed() <= right,
+        "{dest:?} {right}"
+    );
+}
+
 fn snapshot(view: &View, rect: Rect) -> Snapshot {
     let size = view.pane_size(rect);
     Terminal::new(size.cols, size.rows)
