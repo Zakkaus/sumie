@@ -294,8 +294,7 @@ impl Terminal {
         Ok(mode.value)
     }
 
-    /// Set default colors and ANSI palette entries; `None` clears the cursor default. Queues the
-    /// mode 2031 notification (CSI ? 997 ; 1|2 n) if the program enabled it.
+    /// Set colors and ANSI palette entries (`None` clears the cursor default); may queue mode 2031.
     ///
     /// # Errors
     /// Returns an error if Ghostty cannot read or update the palette.
