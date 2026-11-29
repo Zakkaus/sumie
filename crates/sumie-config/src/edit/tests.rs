@@ -179,6 +179,24 @@ fn rebase_on_foreign_write() {
 }
 
 #[test]
+fn a_save_waits_out_a_brief_lock() {
+    let scratch = Scratch::new("edit-wait");
+    let main = scratch.0.join("sumie.toml");
+    fs::write(&main, "[font]\nsize = 13.5\n").unwrap();
+    let snapshot = Snapshot::read(&main).unwrap();
+    // Like a child forked while another save held the lock, before it execs.
+    let holder = fs::File::open(&scratch.0).unwrap();
+    holder.lock().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        drop(holder);
+    });
+    save(&main, &snapshot, "font.size", Some(&Value::Float(15.0))).unwrap();
+    release.join().unwrap();
+    assert_eq!(text(&main), "[font]\nsize = 15.0\n");
+}
+
+#[test]
 fn sumie_saves_cannot_overlap() {
     let scratch = Scratch::new("edit-lock");
     let main = scratch.0.join("sumie.toml");

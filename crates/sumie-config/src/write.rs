@@ -8,6 +8,7 @@ use std::{
     io::{self, Write as _},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use rustix::{
@@ -117,6 +118,20 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// Another sumie writer holds the lock only for one save, and a child forked while it was
+/// held keeps a copy until it execs; wait that out before reporting the file busy.
+fn wait(file: &File) -> Result<(), fs::TryLockError> {
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        match file.try_lock() {
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
+
 pub(crate) fn lock(snapshot: &Snapshot) -> Result<Option<File>, WriteError> {
     let failed = |error| {
         refusal(error).map_or_else(
@@ -143,10 +158,10 @@ pub(crate) fn lock(snapshot: &Snapshot) -> Result<Option<File>, WriteError> {
             .map_err(|error| failed(error.into()))?,
     );
     #[cfg(not(test))]
-    let result = file.try_lock();
+    let result = wait(&file);
     #[cfg(test)]
     let result = LOCK_ERROR.take().map_or_else(
-        || file.try_lock(),
+        || wait(&file),
         |error| Err(fs::TryLockError::Error(error.into())),
     );
     match result {
