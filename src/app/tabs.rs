@@ -202,7 +202,8 @@ impl PaneState {
             window.stop_exit(self.id);
             self.drain_deadline = Some(now + EXIT_DRAIN);
         }
-        if ready.output || reaped {
+        let expired = self.drain_deadline.is_some_and(|at| now >= at);
+        if ready.output || reaped || expired {
             let batch =
                 activity::Batch::begin(&mut self.pane.terminal, watch_at, self.activity_after)?;
             let (drained, eof) = self.pane.drain_output()?;
@@ -230,7 +231,7 @@ impl PaneState {
                 serviced.exited = self.drain_deadline.is_some();
             }
         }
-        serviced.exited |= self.drain_deadline.is_some_and(|at| now >= at);
+        serviced.exited |= expired;
         if ready.input && !self.input_closed() {
             serviced.exited = !self.pane.pty.flush_input()?;
         }
