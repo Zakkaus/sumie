@@ -531,4 +531,30 @@ mod tests {
             assert_eq!((suffix.width(), suffix.glyphs.len()), (width, glyphs));
         }
     }
+
+    #[test]
+    fn cjk_and_combining_titles_truncate_at_whole_clusters() {
+        let mut font =
+            FontSystem::new(LABEL_FAMILY, LABEL_PX, 1.0, FontOptions::default()).unwrap();
+        let ellipsis = shape_truncation_suffix(&mut font, ["…", "..."]);
+        for (cluster, count) in [("中", 12), ("q\u{301}\u{323}", 16)] {
+            let (mut one, mut run) = (TextRun::default(), TextRun::default());
+            font.shape_text_into(std::iter::once(cluster), &mut one)
+                .unwrap();
+            let title = cluster.repeat(count);
+            font.shape_text_into(title.graphemes(true), &mut run)
+                .unwrap();
+            let width = run.width() / 2;
+            let (prefix, suffix, shown) = run.fit(width, &ellipsis);
+            assert!(
+                suffix.is_some() && shown <= width,
+                "{cluster}: {shown} > {width}"
+            );
+            let per = one.glyphs.len();
+            assert!(
+                !prefix.is_empty() && prefix.len() % per == 0,
+                "{cluster}: split cluster"
+            );
+        }
+    }
 }
