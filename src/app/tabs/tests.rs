@@ -417,4 +417,61 @@ fn exit_readiness_keeps_final_terminal_clipboard_write() {
     assert!(session.close_exited(&mut window).unwrap());
 }
 
+#[test]
+fn settings_recording_takes_shortcuts_only_while_its_child_reports_keys() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let state = session.active_mut();
+    state.launch = Launch::Settings;
+    // The settings TUI's entry and recorder modes.
+    state.pane.terminal.write(b"\x1b[?1049h\x1b[>0u\x1b[=3u");
+    let macos = cfg!(target_os = "macos");
+    // The new-tab shortcut: Ctrl+Shift+T on Linux, Cmd+T on macOS.
+    let new_tab = |action| Event::Key {
+        physical: PhysicalKey::Code(KeyCode::KeyT),
+        logical: LogicalKey::Character(if macos { 't' } else { 'T' }),
+        utf8: None,
+        modifiers: KeyModifiers {
+            super_key: macos,
+            control: !macos,
+            shift: !macos,
+            ..KeyModifiers::default()
+        },
+        action,
+    };
+    let press = |session: &mut Session, window: &mut TestWindow| {
+        let action = session.input(new_tab(KeyAction::Press), window, false, None);
+        session
+            .input(new_tab(KeyAction::Release), window, false, None)
+            .unwrap();
+        matches!(action.unwrap(), Some(Action::Key(TabAction::Open)))
+    };
+
+    assert!(!press(&mut session, &mut window), "recording");
+    assert!(session.active().pane.pty.input_fd().is_some());
+
+    let pane = &mut session.active_mut().pane;
+    pane.terminal.write(b"\x1b[=0u");
+    assert!(press(&mut session, &mut window), "after recording");
+
+    // The child exits while recording, and its pane waits for retirement.
+    let pane = &mut session.active_mut().pane;
+    pane.terminal.write(b"\x1b[=3u");
+    pane.command(PaneCommand::Text(b"\n\x04")).unwrap();
+    assert!(pane.pty.flush_input().unwrap());
+    wait_ready(pane.pty.exit_fd().unwrap());
+    window.ready = Ready {
+        output: true,
+        exit: true,
+        input: false,
+    };
+    assert!(
+        session
+            .service_pty(Instant::now(), true, &mut window)
+            .unwrap()
+    );
+    assert!(press(&mut session, &mut window), "after the child exited");
+}
+
 mod confirm;
