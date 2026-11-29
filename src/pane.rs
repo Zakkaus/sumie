@@ -117,6 +117,13 @@ impl LocalPane {
         Ok((drained, eof))
     }
 
+    /// Apply reloaded default colors and send a mode 2031 notification at once.
+    pub(crate) fn recolor(&mut self, colors: &sumie_config::Colors) -> Result<()> {
+        set_colors(&mut self.terminal, colors)?;
+        self.drain_replies();
+        Ok(())
+    }
+
     fn drain_replies(&mut self) {
         self.terminal.drain_replies(|bytes| {
             if let Err(error) = self.pty.enqueue_input(bytes) {

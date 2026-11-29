@@ -86,3 +86,22 @@ fn identity_and_device_attribute_queries_get_replies() {
         );
     }
 }
+
+#[test]
+fn new_colors_notify_only_under_mode_2031() {
+    let mut terminal = Terminal::new(80, 24).unwrap();
+    let recolor = |terminal: &mut Terminal, background| {
+        terminal
+            .set_colors([0; 3], background, None, &[[0; 3]; 16])
+            .unwrap();
+        let mut replies = Vec::new();
+        terminal.drain_replies(|bytes| replies.extend_from_slice(bytes));
+        replies.escape_ascii().to_string()
+    };
+    assert_eq!(recolor(&mut terminal, [0xf0; 3]), "");
+    terminal.write(b"\x1b[?2031h");
+    assert_eq!(recolor(&mut terminal, [0xf0; 3]), "\\x1b[?997;2n");
+    assert_eq!(recolor(&mut terminal, [0x12; 3]), "\\x1b[?997;1n");
+    terminal.write(b"\x1b[?2031l");
+    assert_eq!(recolor(&mut terminal, [0xf0; 3]), "");
+}

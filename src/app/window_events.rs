@@ -8,7 +8,7 @@ use super::{App, PaneState, Session, tabs};
 use crate::{
     Result,
     gpu::{self, Gpu},
-    pane::{set_colors, set_cursor_defaults},
+    pane::set_cursor_defaults,
     platform::{Event, LogicalKey, WindowOps},
     reload,
 };
@@ -71,7 +71,7 @@ impl App {
                         .set_thumbnail_rows(next.images.thumbnail_rows());
                 }
                 if changes.terminal_colors {
-                    set_colors(&mut tab.pane.terminal, &next.colors)?;
+                    tab.pane.recolor(&next.colors)?;
                     tab.snapshot_dirty = true;
                 }
                 if changes.cursor {
