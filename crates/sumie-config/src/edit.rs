@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use toml::{Table, Value};
+use toml::{Table, Value, de::DeTable, de::DeValue};
 use toml_edit::{DocumentMut, Item, TableLike};
 
 use crate::{
@@ -63,6 +63,36 @@ pub fn winner(main: &Path, key: &str) -> PathBuf {
         lookup(&table, key).map(|_| snapshot.path)
     })
     .unwrap_or_else(|| main.to_owned())
+}
+
+/// [`winner`] and the line in it that sets `key`; no line when no file sets `key`.
+#[must_use]
+pub fn locate(main: &Path, key: &str) -> (PathBuf, Option<usize>) {
+    walk_sources(main, &mut Vec::new(), &mut |snapshot, table| {
+        lookup(&table, key)?;
+        let line = key_line(&snapshot.bytes, key);
+        Some((snapshot.path, line))
+    })
+    .unwrap_or_else(|| (main.to_owned(), None))
+}
+
+/// The line of `key`'s name in a file that sets it.
+fn key_line(bytes: &[u8], key: &str) -> Option<usize> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let document = DeTable::parse(text).ok()?;
+    let mut table = document.get_ref();
+    let mut names = key.split('.').peekable();
+    while let Some(name) = names.next() {
+        let (found, value) = table.iter().find(|(found, _)| found.get_ref() == name)?;
+        if names.peek().is_none() {
+            return Some(load::line_column(text, found.span().start).0);
+        }
+        let DeValue::Table(inner) = value.get_ref() else {
+            return None;
+        };
+        table = inner;
+    }
+    None
 }
 
 // The editor needs the same winner for display, conflict detection, and write-back, even
