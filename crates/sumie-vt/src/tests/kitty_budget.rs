@@ -222,6 +222,12 @@ fn kitty_shared_memory_checks_range_pixels_and_unlink() {
     let name = format!("/sumie-shm-{}", std::process::id());
     let name = name.as_str();
     let nested = format!("/{name}");
+    // Linux strips the slash; macOS names a different object without it.
+    let bare = if cfg!(target_os = "macos") {
+        &name[1..]
+    } else {
+        name
+    };
     #[cfg(target_os = "linux")]
     let sem = format!("/sem.{}", &name[1..]);
     #[cfg(target_os = "linux")]
@@ -239,7 +245,9 @@ fn kitty_shared_memory_checks_range_pixels_and_unlink() {
         (name, name, oversize, pixel, 'T', "", invalid),
         (name, name, size, size - 2, 'T', ",S=3", invalid),
         (name, name, size, pixel, 'T', ",S=4", invalid),
-        (name, &name[1..], size, pixel, 'T', ",m=1", "i=7;OK"),
+        #[cfg(target_os = "macos")]
+        (name, &name[1..], size, pixel, 'T', "", invalid),
+        (bare, &name[1..], size, pixel, 'T', ",m=1", "i=7;OK"),
         (name, name, size, pixel, 'f', ",r=1,S=4", "i=7,r=1;OK"),
     ] {
         let rgb = if action == 'f' {
