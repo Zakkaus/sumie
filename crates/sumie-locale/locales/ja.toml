@@ -53,7 +53,7 @@
 "setting.scrollback-limit.label" = "出力履歴の上限"
 "setting.scrollback-limit.help" = "スクロールバックの容量上限の概算値（バイト）です。上限を下げると履歴が直ちに破棄される場合があります。0 で履歴を消去し、無効にします。"
 "setting.font.family.label" = "フォントファミリー"
-"setting.font.family.help" = "ターミナルの文字に使うインストール済みフォントファミリーを選びます。macOS では、インストールされていないファミリーは Menlo になります。"
+"setting.font.family.help" = "ターミナルの文字に使うインストール済みフォントファミリーを選びます。macOS では、未インストールのファミリーの代わりにシステムの等幅フォントを使います。"
 "setting.font.size.label" = "文字サイズ"
 "setting.font.size.help" = "文字サイズを 96 DPI でのポイント単位で指定します。"
 "setting.font.weight.label" = "フォントの太さ"

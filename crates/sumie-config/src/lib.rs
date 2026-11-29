@@ -233,7 +233,7 @@ fn contrast(ratio: f64) -> Result<f64, Problem> {
 #[serde(default, deny_unknown_fields)]
 pub struct Font {
     /// Choose a different installed font family for the terminal grid. On macOS, a family that
-    /// is not installed falls back to Menlo.
+    /// is not installed falls back to the system monospaced font.
     #[schemars(with = "String", default = "default_family", title = "Family")]
     family: Option<String>,
     /// Adjust text size for readability, in points at 96 DPI.
@@ -303,7 +303,7 @@ impl Font {
 }
 
 const fn default_family() -> &'static str {
-    "JetBrains Mono"
+    "monospace"
 }
 
 const fn default_size() -> f32 {

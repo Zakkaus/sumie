@@ -46,12 +46,19 @@ fn font_zoom_reflows_grid_and_reset_restores_config_size() {
     let font = FontSettings::from_config(config.font).unwrap();
     let mut view = View::new(150, [640, 320], [800, 400], font, &config.colors, [0; 2]).unwrap();
     let cell = view.cell;
+    // End at a row boundary so a single increase in cell height changes the row count.
+    let height = 20 * cell[1];
+    view.request_resize(150, [640, 16 * cell[1]], [800, height]);
+    view.apply_pending_resize().unwrap();
     let initial = view.size();
 
     assert!(view.zoom(FontZoom::Increase).unwrap());
     let zoomed = view.size();
     assert!(view.cell[1] > cell[1] && zoomed.rows < initial.rows);
-    assert_eq!([zoomed.width_px, zoomed.height_px], [800, 400]);
+    assert_eq!(
+        [zoomed.width_px, zoomed.height_px].map(u32::from),
+        [800, height]
+    );
 
     assert!(view.zoom(FontZoom::Reset).unwrap());
     assert_eq!(view.cell, cell);

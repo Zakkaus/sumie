@@ -126,7 +126,7 @@ blink = true
 若有設定 `font.family`，字型載入失敗時，視窗頂端會顯示該設定的檔名與行號。
 若設定檔的符號連結指向尚不存在的檔案，在目標路徑儲存檔案也會觸發重新載入。
 
-預設配色為 Cobalt2。色碼採用 `#rrggbb` 格式；若設定 `palette`，須依索引順序列出全部 16 個 ANSI 色碼。
+sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 配色。若要使用範例中的 JetBrains Mono，請先自行安裝。範例也指定了 Cobalt2 的文字色與背景色。如需更改 ANSI 配色，請在 `colors.palette` 中依索引順序列出全部 16 個色碼，格式為 `#rrggbb`。
 
 `scrollback-limit` 以位元組設定捲動記錄的近似上限。調低上限可能立即刪除較舊的記錄。設為 `0` 會清除並停用捲動記錄。
 

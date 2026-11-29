@@ -187,7 +187,7 @@ fn typed_values_are_validated_and_foreign_saves_are_not_overwritten() {
     press(&mut model, [Key::Up, Key::Enter, Key::Home]);
     type_text(&mut model, "新字型 ");
     press(&mut model, [Key::Enter]);
-    assert_eq!(load(&main).unwrap().font.family(), "新字型 JetBrains Mono");
+    assert_eq!(load(&main).unwrap().font.family(), "新字型 monospace");
 }
 
 fn assert_font_size(main: &Path, points: f32) {
@@ -431,7 +431,7 @@ fn render_wide_in_en_and_narrow_in_zh_tw() {
 const EN_WIDE: &str = concat!(
     "1 Appearance        2 [Font]            3 Colors            4 Behavior          5 Shortcuts\n",
     ">* Family                   甲乙丙丁戊己庚辛壬癸   Choose a different installed font family for the…\n",
-    "   Size                     15                     Default: JetBrains Mono\n",
+    "   Size                     15                     Default: monospace\n",
     "   Weight                   Automatic              Allowed: Text\n",
     "   Hinting                  Light\n\n\n",
     "↑↓ Select  ←→ Change  Enter Edit  / Search  r Reset  Esc Quit",
@@ -442,7 +442,7 @@ const ZH_NARROW: &str = concat!(
     "   字級                 15\n",
     "   字重                 自動\n",
     "選擇已安裝的字型家族，用於終端機文字。…\n",
-    "預設值: JetBrains Mono\n",
+    "預設值: monospace\n",
     "可用值: 文字\n",
     "↑↓ 選取  ←→ 修改  Enter 編輯  / 搜尋  r…",
 );

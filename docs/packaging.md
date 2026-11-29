@@ -110,8 +110,8 @@ by hand:
 | `tic` | `ncurses-bin` | Compiling `xterm-sumie` on first launch |
 | A GPU driver (Mesa or a vendor driver) | `mesa-vulkan-drivers`, `libgl1-mesa-dri` | At least one of Vulkan or GL ES 3 |
 
-A Wayland compositor is required; there is no X11 backend. Suggest a monospace font such as
-JetBrains Mono, the default family, and a CJK font for fallback. Check the list with
+A Wayland compositor is required; there is no X11 backend. Suggest a monospace font and a
+CJK font for fallback. Fontconfig resolves the default `monospace` family. Check the list with
 `strings -a target/release/sumie | grep -o 'lib[a-z0-9_+-]*\.so[.0-9]*' | sort -u` after a
 dependency bump.
 
@@ -165,17 +165,6 @@ cargo test --release --locked --offline
 
 The tests that draw need a GPU; CI runs them on Mesa software drivers (`lavapipe` for Vulkan)
 with `SUMIE_REQUIRE_GPU=1`. Without a driver those tests skip.
-
-## The macOS bundle's font
-
-`scripts/macos/bundle.sh` copies JetBrains Mono 2.304 (SIL Open Font License 1.1) into
-`sumie.app/Contents/Resources/Fonts/` (Regular, Bold, Italic, BoldItalic and `OFL.txt`) and
-registers the directory with `ATSApplicationFontsPath`, because stock macOS lacks the default
-`font.family`. The script downloads
-`https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip`
-and checks its SHA-256 (`6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf`);
-set `SUMIE_FONT_ZIP` to a local copy of that file for an offline build. The checksum is still
-enforced. The constants are `FONT_VERSION`, `FONT_URL` and `FONT_SHA256` at the top of the script.
 
 ## Release archive notices
 

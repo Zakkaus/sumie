@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let output = std::env::args_os()
         .nth(1)
         .ok_or("usage: sample OUTPUT.png")?;
-    let mut fonts = FontSystem::new("JetBrains Mono", 20.0, 1.5, FontOptions::default())?;
+    let mut fonts = FontSystem::new("monospace", 20.0, 1.5, FontOptions::default())?;
     let widths: Vec<_> = TEXT
         .chars()
         .map(|ch| if matches!(ch, '中' | '文') { 2 } else { 1 })
