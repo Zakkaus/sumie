@@ -34,6 +34,9 @@ def input_controls():
     probe("a search key held into Command repeats with it", "test", "src/input.rs",
           replace_once("\n                    && !self.shortcuts.command_repeat(modifiers, action) =>", " =>"),
           "test input::tests::a_search_key_held_into_command_repeats_only_without_it_on_macos ... FAILED")
+    probe("a key over the input limit is dropped without the bell", "test", "src/input.rs",
+          replace_once("PaneCommand::Key { .. } | PaneCommand::Paste(_)", "PaneCommand::Paste(_)"),
+          "test app::tabs::tests::rejected_paste_key_and_ime_commit_ring_the_input_bell ... FAILED")
     # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
     if sys.platform.startswith("linux"):
         probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
