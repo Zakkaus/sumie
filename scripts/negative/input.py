@@ -59,15 +59,39 @@ def kitty_controls():
 
 def file_drop_controls():
     probe("a drop breaks out of POSIX quoting", "test", "src/input.rs",
-          replace_once(r'''out.extend_from_slice(b"'\\''");''', "out.push(byte);"),
+          replace_once(r"out.extend_from_slice(&[b'\'', b'\\', byte, b'\'']);", "out.push(byte);"),
           "test input::tests::file_drop_quotes_posix_paths_without_replacing_bytes ... FAILED")
-    probe("a drop accepts a remote file URI", "test", "src/app/directory.rs",
-          replace_once("|| authority.eq_ignore_ascii_case(host)",
-                       "|| (authority != b\"user@localhost\" && !host.is_empty())"),
-          "test app::directory::tests::file_drop_uri_list_accepts_only_local_file_paths ... FAILED")
-    probe("a drop ignores bracketed paste", "test", "src/pane.rs",
-          replace_once("self.terminal.encode_paste_bytes(bytes)?", "bytes"),
-          "test app::tabs::tests::confirm::file_drop_pastes_once_into_its_original_pane ... FAILED")
+    probe("a drop leaves a backslash inside fish single quotes", "test", "src/input.rs",
+          replace_once(r"if matches!(byte, b'\'' | b'\\') {", r"if byte == b'\'' {"),
+          "test input::tests::file_drop_paths_round_trip_as_shell_arguments ... FAILED")
+    probe("a drop can exceed the quoted size limit", "test", "src/input.rs",
+          replace_once("if base + 3 * escaped > room {", "if base > room {"),
+          "test input::tests::file_drop_discards_the_prefix_if_quoting_exceeds_the_limit ... FAILED")
+    probe("a file drop reaches the PTY during search", "test", "src/app/pane_input.rs",
+          replace_once("pane.search.is_some() || bytes.contains", "bytes.contains"),
+          "test app::tabs::tests::confirm::file_drop_search_neither_pastes_nor_confirms ... FAILED")
+    probe("a drop with Tab can trigger shell completion", "test", "src/app/pane_input.rs",
+          replace_once(r"bytes.contains(&b'\t')", r"bytes.contains(&b'\0')"),
+          "test app::tabs::tests::confirm::file_drop_with_tab_requires_bracketed_paste ... FAILED")
+    if sys.platform.startswith("linux"):
+        probe("a drop uses focus from before its event", "test", "src/app/window_events.rs",
+              replace_once("window.read_file_drop(recipient);",
+                           "window.read_file_drop(self.tabs.as_slice()[0].focused().text_recipient.unwrap_or(recipient));"),
+              "test app::tabs::tests::confirm::file_drop_uses_focus_at_delivery_before_the_read_completes ... FAILED")
+        probe("a drop accepts a remote file URI", "test", "src/app/directory.rs",
+              replace_once("|| authority.eq_ignore_ascii_case(host)",
+                           '|| (authority != b"user@localhost" && !host.is_empty())'),
+              "test app::directory::tests::file_drop_uri_list_accepts_only_local_file_paths ... FAILED")
+        probe("a drop ignores local file URIs without an authority", "test", "src/app/directory.rs",
+              replace_once('else if location.starts_with(b"/") {', 'else if location.is_empty() {'),
+              "test app::directory::tests::file_drop_uri_list_accepts_only_local_file_paths ... FAILED")
+        probe("a drop ignores bracketed paste", "test", "src/pane.rs",
+              replace_once("self.terminal.encode_paste_bytes(bytes)?", "bytes"),
+              "test app::tabs::tests::confirm::file_drop_pastes_once_into_its_original_pane ... FAILED")
+    elif sys.platform == "darwin":
+        probe("consecutive dropped files arrive as separate pastes", "test", "src/macos/window.rs",
+              replace_once("if !matches!(batch.back(), Some(Self::DroppedFiles(_))) {", "{"),
+              "test macos::window::native::tests::file_drop_batch_combines_paths_and_discards_an_oversized_drop ... FAILED")
 
 
 def input_controls():
@@ -98,9 +122,9 @@ def input_controls():
           "test app::tabs::tests::confirm::rejected_paste_shows_a_localized_banner_without_the_clipboard_payload"
           " ... FAILED")
     shortcut_controls()
+    file_drop_controls()
     # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
     if sys.platform.startswith("linux"):
-        file_drop_controls()
         probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
               replace_once("window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));",
                            'window.read_clipboard(pane.text_recipient.expect("focused text recipient"));'),

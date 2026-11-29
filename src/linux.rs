@@ -25,6 +25,7 @@ pub(crate) struct LinuxWindow {
     platform: Platform,
     batch: VecDeque<sumie_wayland::Event>,
     copy_serial: Option<u32>,
+    drop_offer: Option<sumie_wayland::FileDrop>,
     notifier: notify::Notifier,
     reduce_motion: notify::ReduceMotion,
 }
@@ -37,6 +38,7 @@ impl LinuxWindow {
             platform,
             batch: VecDeque::new(),
             copy_serial: None,
+            drop_offer: None,
             notifier: notify::Notifier::new(),
             reduce_motion: notify::ReduceMotion::new(),
         })
@@ -87,10 +89,17 @@ impl LinuxWindow {
         mut deliver: impl FnMut(Event, &mut Self) -> Result<bool>,
     ) -> Result<bool> {
         while let Some(raw) = self.batch.pop_front() {
-            if let Some((event, serial)) = events::convert(raw) {
+            let converted = if let sumie_wayland::Event::FileDrop(offer) = raw {
+                self.drop_offer = Some(offer);
+                Some((Event::FileDrop, None))
+            } else {
+                events::convert(raw)
+            };
+            if let Some((event, serial)) = converted {
                 self.copy_serial = serial;
                 let result = deliver(event, self);
                 self.copy_serial = None;
+                self.drop_offer = None;
                 if !matches!(result, Ok(false)) {
                     self.batch.clear();
                     return result;
@@ -162,6 +171,16 @@ impl WindowOps for LinuxWindow {
             .read_clipboard(sumie_pty::INPUT_LIMIT, recipient)
         {
             tracing::warn!(%error, "could not request clipboard text");
+        }
+    }
+
+    fn read_file_drop(&mut self, recipient: u64) {
+        let offer = self.drop_offer.take().expect("the current drop offer");
+        if let Err(error) = self
+            .platform
+            .read_file_drop(offer, sumie_pty::INPUT_LIMIT, recipient)
+        {
+            tracing::warn!(%error, "could not request dropped files");
         }
     }
 

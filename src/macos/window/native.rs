@@ -72,6 +72,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn file_drop_batch_combines_paths_and_discards_an_oversized_drop() {
+        use super::super::Queued;
+        use std::{collections::VecDeque, path::Path};
+
+        let mut batch = VecDeque::new();
+        for path in ["/first", "/second"] {
+            Queued::push_file(&mut batch, Path::new(path));
+        }
+        assert!(
+            matches!(batch.pop_front(), Some(Queued::DroppedFiles(Some(bytes)))
+                if bytes == b"'/first' '/second'")
+        );
+        Queued::push_file(&mut batch, Path::new("/prefix"));
+        Queued::push_file(&mut batch, Path::new(&"a".repeat(sumie_pty::INPUT_LIMIT)));
+        Queued::push_file(&mut batch, Path::new("/ignored"));
+        assert!(matches!(
+            batch.pop_front(),
+            Some(Queued::DroppedFiles(None))
+        ));
+        Queued::push_file(&mut batch, Path::new("/next"));
+        assert!(
+            matches!(batch.pop_front(), Some(Queued::DroppedFiles(Some(bytes)))
+                if bytes == b"'/next'")
+        );
+        assert!(batch.is_empty());
+    }
+
+    #[test]
     fn wheel_deltas_convert_once_and_keep_their_fractions() {
         for (scroll, scale, expected) in [
             (Scroll::Lines(1.0), 2.0, MousePhase::Wheel(-120.0)),

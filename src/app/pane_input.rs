@@ -160,6 +160,13 @@ impl Pointer {
     }
 }
 
+fn rejects_file_paste(pane: &PaneState, event: &Event) -> Result<bool> {
+    let Event::FilePaste { bytes, .. } = event else {
+        return Ok(false);
+    };
+    Ok(pane.search.is_some() || bytes.contains(&b'\t') && !pane.pane.terminal.bracketed_paste()?)
+}
+
 fn multiline_paste(event: &Event, searching: bool) -> Option<u64> {
     match event {
         Event::ClipboardText { text, generation } if !searching && text.contains(['\n', '\r']) => {
@@ -222,6 +229,9 @@ impl Session {
             } | Event::ImeCommit { .. }
         ) {
             window.reset_blink(id);
+        }
+        if rejects_file_paste(pane, &event)? {
+            return Ok(None);
         }
         let searching = pane.search.is_some();
         if let Some(language) = confirm_paste

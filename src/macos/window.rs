@@ -4,7 +4,7 @@
 //! pass the composition as they are delivered, after every input generation the session set
 //! for the events before them.
 
-use std::{collections::VecDeque, os::fd::BorrowedFd, path::PathBuf, time::Instant};
+use std::{collections::VecDeque, os::fd::BorrowedFd, path::Path, time::Instant};
 
 use native::{device_px, key_event, paste_event, wheel_phase};
 use sumie_core::notify::Notification;
@@ -48,12 +48,26 @@ pub(super) struct Stats {
 /// A batch entry; the native ones become events when delivered.
 enum Queued {
     Event(Event),
-    DroppedFiles(Vec<PathBuf>),
+    DroppedFiles(Option<Vec<u8>>),
     Key(sumie_macos::Key),
     /// An input-method event and the input source selected when it arrived.
     Ime(Ime, Option<String>),
     /// Ends the composition ahead of the focus event.
     FocusLost,
+}
+
+impl Queued {
+    fn push_file(batch: &mut VecDeque<Self>, path: &Path) {
+        if !matches!(batch.back(), Some(Self::DroppedFiles(_))) {
+            batch.push_back(Self::DroppedFiles(Some(Vec::new())));
+        }
+        if let Some(Self::DroppedFiles(drop)) = batch.back_mut()
+            && let Some(bytes) = drop
+            && !crate::input::append_quoted_path(bytes, path)
+        {
+            *drop = None;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -173,14 +187,7 @@ impl MacWindow {
                 }
             }
             Native::CloseRequested => self.push(Event::CloseRequested),
-            Native::DroppedFile(path) => {
-                // winit emits one event per path, consecutively within one AppKit drop.
-                if let Some(Queued::DroppedFiles(paths)) = self.batch.back_mut() {
-                    paths.push(path);
-                } else {
-                    self.batch.push_back(Queued::DroppedFiles(vec![path]));
-                }
-            }
+            Native::DroppedFile(path) => Queued::push_file(&mut self.batch, &path),
             Native::Key(key) => self.batch.push_back(Queued::Key(key)),
             Native::ModifiersChanged(modifiers) => self.push(Event::ModifiersChanged(modifiers)),
             Native::Ime(ime) => self.ime(ime),
@@ -276,10 +283,11 @@ impl MacWindow {
                 }
                 events.push(event);
             }
-            Queued::DroppedFiles(paths) => events.push(Event::FilePaste {
-                bytes: crate::input::quote_paths(paths),
+            Queued::DroppedFiles(Some(bytes)) => events.push(Event::FilePaste {
+                bytes,
                 generation: self.text_recipient,
             }),
+            Queued::DroppedFiles(None) => (),
             Queued::Key(key) => {
                 self.composition.key(&key);
                 inputs.push(Input::Key(key));

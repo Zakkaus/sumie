@@ -105,6 +105,8 @@ pub(crate) enum Event {
         generation: u64,
     },
     #[cfg(target_os = "linux")]
+    FileDrop,
+    #[cfg(target_os = "linux")]
     FileUriList {
         data: Vec<u8>,
         generation: u64,

@@ -1,3 +1,5 @@
+use std::path::Path;
+#[cfg(any(target_os = "linux", test))]
 use std::path::PathBuf;
 
 use sumie_core::mouse::{Button, MouseEvent, MousePhase, SelectStep};
@@ -210,34 +212,53 @@ impl Routing {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn quote_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<u8> {
     let mut out = Vec::new();
     for path in paths {
-        let bytes = path.as_os_str().as_encoded_bytes();
-        // Refuse names that the paste path cannot insert without changing them.
-        if bytes.utf8_chunks().any(|chunk| {
+        if !append_quoted_path(&mut out, &path) {
+            return Vec::new();
+        }
+    }
+    out
+}
+
+/// Append one path, or reject the entire drop if it cannot be pasted intact.
+pub(crate) fn append_quoted_path(out: &mut Vec<u8>, path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let base = bytes.len() + 2 + usize::from(!out.is_empty());
+    let room = sumie_pty::INPUT_LIMIT - out.len();
+    if base > room
+        || bytes.utf8_chunks().any(|chunk| {
             chunk
                 .valid()
                 .chars()
                 .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\r' | '\n'))
-        }) {
-            return Vec::new();
-        }
-        if !out.is_empty() {
-            out.push(b' ');
-        }
-        out.reserve(bytes.len() + 2);
-        out.push(b'\'');
-        for &byte in bytes {
-            if byte == b'\'' {
-                out.extend_from_slice(b"'\\''");
-            } else {
-                out.push(byte);
-            }
-        }
-        out.push(b'\'');
+        })
+    {
+        return false;
     }
-    out
+    let escaped = bytes
+        .iter()
+        .filter(|&&byte| matches!(byte, b'\'' | b'\\'))
+        .count();
+    if base + 3 * escaped > room {
+        return false;
+    }
+    out.reserve(base + 3 * escaped);
+    if !out.is_empty() {
+        out.push(b' ');
+    }
+    out.push(b'\'');
+    for &byte in bytes {
+        if matches!(byte, b'\'' | b'\\') {
+            out.extend_from_slice(&[b'\'', b'\\', byte, b'\'']);
+        } else {
+            out.push(byte);
+        }
+    }
+    out.push(b'\'');
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

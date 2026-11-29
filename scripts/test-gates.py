@@ -130,6 +130,17 @@ class GateTests(unittest.TestCase):
                      patch.object(subprocess, "call", return_value=status), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(main(), status)
 
+    def test_darwin_file_drop_does_not_probe_linux_only_tests(self):
+        from negative import input as probes
+
+        with patch.object(sys, "platform", "darwin"), patch.object(probes, "probe") as probe:
+            probes.file_drop_controls()
+        names = {call.args[0] for call in probe.call_args_list}
+        self.assertIn("a drop breaks out of POSIX quoting", names)
+        self.assertIn("consecutive dropped files arrive as separate pastes", names)
+        self.assertNotIn("a drop ignores bracketed paste", names)
+        self.assertNotIn("a drop accepts a remote file URI", names)
+
     def test_darwin_fast_does_not_run_window_scenarios(self):
         with tempfile.TemporaryDirectory() as scratch:
             bin_dir = Path(scratch)

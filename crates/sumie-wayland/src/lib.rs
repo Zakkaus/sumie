@@ -12,7 +12,7 @@ mod presentation;
 mod scale;
 
 pub use ime::CursorRect;
-pub use platform::{ConnectError, Platform, ShmPresentError, SourceHandle, WindowOwner};
+pub use platform::{ConnectError, FileDrop, Platform, ShmPresentError, SourceHandle, WindowOwner};
 pub use pointer::double_click_interval;
 pub use presentation::PresentationFeedback;
 pub use smithay_client_toolkit::seat::keyboard::Modifiers;
@@ -42,6 +42,8 @@ pub enum Event {
         text: String,
         generation: u64,
     },
+    /// Accept this transfer at the drop's position in the input event batch.
+    FileDrop(FileDrop),
     /// Raw `text/uri-list` data from a drop, stamped with its input recipient.
     FileUriList {
         data: Vec<u8>,

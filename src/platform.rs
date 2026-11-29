@@ -49,6 +49,8 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     /// Preedit follows focus; committed text keeps its recipient while that input field lives.
     fn set_input_generation(&mut self, generation: u64, recipient: u64);
     fn read_clipboard(&mut self, recipient: u64);
+    #[cfg(target_os = "linux")]
+    fn read_file_drop(&mut self, recipient: u64);
     fn has_primary_selection(&self) -> bool {
         false
     }

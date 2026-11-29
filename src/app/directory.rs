@@ -48,10 +48,17 @@ pub(super) fn uri_list_paths<'a>(
 ) -> impl Iterator<Item = PathBuf> + 'a {
     data.split(|&byte| byte == b'\n').filter_map(move |line| {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let (scheme, location) = line.split_at_checked(b"file://".len())?;
-        if !scheme.eq_ignore_ascii_case(b"file://") {
+        let (scheme, location) = line.split_at_checked(b"file:".len())?;
+        if !scheme.eq_ignore_ascii_case(b"file:") {
             return None;
         }
+        let location = if let Some(authority_and_path) = location.strip_prefix(b"//") {
+            authority_and_path
+        } else if location.starts_with(b"/") {
+            location
+        } else {
+            return None;
+        };
         decode_local_path(location, host)
     })
 }
@@ -122,9 +129,15 @@ mod tests {
         let data = b"# comment\r\n\r\nfile:///a%20b+z\r\nfile://LOCALHOST/c%27d%0A%ff\n\
                      FILE://workstation/a%23b%3f\r\nhttps://localhost/no\r\nfile://remote/no\n\
                      file:///nul%00\nfile:///bad%2\nfile:///bad%xy\nfile:///query?x\nfile:///fragment#x\n\
-                     file://localhost\nfile://user@localhost/no\nfile:///last";
+                     file://localhost\nfile://user@localhost/no\nfile:relative/no\nfile:/local%20path\nfile:///last";
         let paths: Vec<_> = uri_list_paths(data, b"Workstation").collect();
-        let expected = [b"/a b+z".as_slice(), b"/c'd\n\xff", b"/a#b?", b"/last"];
+        let expected = [
+            b"/a b+z".as_slice(),
+            b"/c'd\n\xff",
+            b"/a#b?",
+            b"/local path",
+            b"/last",
+        ];
         assert!(paths.iter().map(|p| p.as_os_str().as_bytes()).eq(expected));
     }
 }

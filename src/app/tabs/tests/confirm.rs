@@ -249,11 +249,103 @@ fn multiline_paste_waits_unless_bracketed() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn file_drop_uses_focus_at_delivery_before_the_read_completes() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    session
+        .apply(Action::Key(TabAction::Open), &mut window, &config)
+        .unwrap();
+    let target = session.active().id;
+    session
+        .dispatch_input(Event::FileDrop, &mut window, false, &config)
+        .unwrap();
+    session
+        .apply(Action::Key(TabAction::Cycle(-1)), &mut window, &config)
+        .unwrap();
+    assert_ne!(session.active().id, target);
+    session
+        .dispatch_input(
+            Event::FileUriList {
+                data: b"file:///target".to_vec(),
+                generation: window.paste_request.take().unwrap(),
+            },
+            &mut window,
+            false,
+            &config,
+        )
+        .unwrap();
+    assert!(session.active().pane.pty.input_fd().is_none());
+    assert!(
+        session.tabs.as_slice()[1]
+            .focused()
+            .pane
+            .pty
+            .input_fd()
+            .is_some()
+    );
+}
+
+#[test]
+fn file_drop_search_neither_pastes_nor_confirms() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let id = session.active().id;
+    let pane = session.tabs.as_mut_slice()[0].get_mut(id);
+    pane.search_action(crate::input::SearchAction::Open, &mut session.view)
+        .unwrap();
+    let generation = pane.text_recipient.unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        session
+            .dispatch_input(Event::FileDrop, &mut window, false, &config)
+            .unwrap();
+        assert_eq!(window.paste_request, None);
+    }
+    for bytes in [b"'/a'".as_slice(), b"'/a\nb'"] {
+        let event = Event::FilePaste {
+            bytes: bytes.to_vec(),
+            generation,
+        };
+        session
+            .dispatch_input(event, &mut window, false, &config)
+            .unwrap();
+        assert!(session.confirmation.is_none());
+        assert!(session.active().pane.pty.input_fd().is_none());
+    }
+}
+
+#[test]
+fn file_drop_with_tab_requires_bracketed_paste() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let generation = session.active().text_recipient.unwrap();
+    let event = || Event::FilePaste {
+        bytes: b"'/a\tb\nc'".to_vec(),
+        generation,
+    };
+    session
+        .dispatch_input(event(), &mut window, false, &config)
+        .unwrap();
+    assert!(session.confirmation.is_none());
+    assert!(session.active().pane.pty.input_fd().is_none());
+    session.active_mut().pane.terminal.write(b"\x1b[?2004h");
+    session
+        .dispatch_input(event(), &mut window, false, &config)
+        .unwrap();
+    assert!(session.confirmation.is_none());
+    assert!(session.active().pane.pty.input_fd().is_some());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn file_drop_pastes_once_into_its_original_pane() {
     for (bracketed, expected) in [
         (
             true,
-            "1b5b3230307e272f6120622720272f63275c2727640a65ff271b5b3230317e21",
+            "1b5b3230307e272f6109622720272f63275c2727640a65ff271b5b3230317e21",
         ),
         (false, "272f6120622720272f63275c2727640d65ff2721"),
     ] {
@@ -277,7 +369,11 @@ fn file_drop_pastes_once_into_its_original_pane() {
             .unwrap();
 
         let drop = Event::FileUriList {
-            data: b"file:///a%20b\r\nfile://localhost/c%27d%0Ae%ff\r\n".to_vec(),
+            data: if bracketed {
+                b"file:///a%09b\r\nfile://localhost/c%27d%0Ae%ff\r\n".to_vec()
+            } else {
+                b"file:///a%20b\r\nfile://localhost/c%27d%0Ae%ff\r\n".to_vec()
+            },
             generation,
         };
         session

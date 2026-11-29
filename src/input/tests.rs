@@ -20,6 +20,38 @@ fn file_drop_quotes_posix_paths_without_replacing_bytes() {
     );
 }
 
+#[test]
+fn file_drop_paths_round_trip_as_shell_arguments() {
+    use std::process::Command;
+
+    let paths = ["/a\\\\b", "/a\\", "/a' \\"];
+    let quoted = String::from_utf8(super::quote_paths(paths.map(Into::into))).unwrap();
+    assert_eq!(quoted, r"'/a'\\''\\'b' '/a'\\'' '/a'\'' '\\''");
+    let script = format!("printf '%s\\n' {quoted}");
+    let expected = format!("{}\n", paths.join("\n"));
+    for (shell, args) in [
+        ("/bin/sh", &["-c"][..]),
+        ("fish", &["--no-config", "-c"][..]),
+    ] {
+        let output = match Command::new(shell).args(args).arg(&script).output() {
+            Err(error) if shell == "fish" && error.kind() == std::io::ErrorKind::NotFound => {
+                continue;
+            }
+            result => result.unwrap(),
+        };
+        assert!(output.status.success(), "{shell}: {:?}", output.stderr);
+        assert_eq!(output.stdout, expected.as_bytes(), "{shell}");
+    }
+}
+
+#[test]
+fn file_drop_discards_the_prefix_if_quoting_exceeds_the_limit() {
+    let many_quotes = "'".repeat(sumie_pty::INPUT_LIMIT / 4);
+    let quoted = super::quote_paths(["/ok".into(), many_quotes.into()]);
+    assert_eq!(quoted.first(), None);
+    assert_eq!(super::quote_paths(["/next".into()]), b"'/next'");
+}
+
 /// Records what reaches the PTY; `reports` answers presses like Kitty's event mode.
 #[derive(Default)]
 struct Recorder {

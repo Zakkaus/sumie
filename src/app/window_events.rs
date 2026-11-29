@@ -313,6 +313,16 @@ impl Session {
         let banner = banner || self.has_paste_notice();
         #[cfg(target_os = "linux")]
         let event = match event {
+            Event::FileDrop => {
+                let pane = self.active();
+                if pane.search.is_none()
+                    && !pane.input_closed()
+                    && let Some(recipient) = pane.text_recipient
+                {
+                    window.read_file_drop(recipient);
+                }
+                return Ok(false);
+            }
             Event::FileUriList { data, generation } => Event::FilePaste {
                 bytes: crate::input::quote_paths(super::directory::uri_list_paths(
                     &data,

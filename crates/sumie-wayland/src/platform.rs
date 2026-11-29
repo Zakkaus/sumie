@@ -48,6 +48,8 @@ use crate::{
 mod background_effects;
 mod dispatch;
 
+pub use dispatch::FileDrop;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     #[error("connect to Wayland: {0}")]

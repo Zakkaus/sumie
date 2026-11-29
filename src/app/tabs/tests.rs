@@ -105,6 +105,10 @@ impl WindowOps for TestWindow {
     fn read_clipboard(&mut self, recipient: u64) {
         self.paste_request = Some(recipient);
     }
+    #[cfg(target_os = "linux")]
+    fn read_file_drop(&mut self, recipient: u64) {
+        self.paste_request = Some(recipient);
+    }
     fn read_primary(&mut self, _: u64) {}
     fn write_clipboard(&mut self, text: String, _: bool) {
         self.copied.push(text);
