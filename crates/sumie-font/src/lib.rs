@@ -16,6 +16,7 @@ mod sprite;
 mod tests;
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     path::PathBuf,
 };
@@ -246,6 +247,7 @@ impl FontSystem {
                 ppem,
                 baseline: metrics.baseline,
                 synthetic,
+                colr: RefCell::default(),
             }],
             primary: [Some(FaceId(0)), None, None, None],
             fallback: Default::default(),
@@ -321,6 +323,7 @@ impl FontSystem {
             ppem,
             baseline: metrics.baseline,
             synthetic,
+            colr: RefCell::default(),
         });
         Ok((keys, metrics.width))
     }
@@ -340,6 +343,7 @@ impl FontSystem {
             ppem: self.faces[0].ppem,
             baseline: self.metrics.baseline,
             synthetic,
+            colr: RefCell::default(),
         });
         self.primary[style.index()] = Some(id);
         Ok(id)
@@ -416,6 +420,7 @@ impl FontSystem {
                 weight,
                 ppem,
                 synthetic,
+                colr: RefCell::default(),
             });
             Ok(id)
         }
@@ -442,7 +447,7 @@ impl FontSystem {
     ///
     /// # Errors
     /// Returns an error if the face, outline or atlas allocation is unavailable,
-    /// or the platform cannot draw the color bitmap.
+    /// or a color glyph cannot be drawn.
     pub fn rasterize(&mut self, key: GlyphKey) -> Result<AtlasGlyph, FontError> {
         let atlas = if key.is_color() {
             &mut self.color_atlas

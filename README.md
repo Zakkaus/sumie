@@ -163,6 +163,8 @@ If a terminal paste does not fit in the input queue, sumie shows a localized ban
 
 Bold and italic use the font family's matching faces when available. They do not change the grid size. SGR 2 dims the foreground to 50% opacity. Underlines can be single, double, curly, dotted or dashed; SGR 58 sets their color independently of text. Strikethrough and overline can appear together with an underline.
 
+Color emoji can use bitmap fonts, COLRv0, or solid-fill COLRv1 glyphs. COLR glyphs that require gradients, artistic blend modes, or the text foreground color use their monochrome outline when one exists.
+
 Set `cursor.style` to `block`, `bar`, or `underline`. Terminal applications can
 override the shape and blink setting with DECSCUSR until they reset it. An
 unfocused window shows a steady outline for a visible cursor.

@@ -1,10 +1,10 @@
-use std::path::PathBuf;
+use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 
 use skrifa::font::{
     Source,
     attribute::{Attributes, Style, Weight},
 };
-use skrifa::{Font, FontRef, Tag};
+use skrifa::{Font, FontRef, GlyphId, Tag};
 
 use crate::{FontError, FontStyle};
 
@@ -146,10 +146,14 @@ pub(crate) struct Face {
     pub ppem: f32,
     pub baseline: i32,
     pub synthetic: FontStyle,
+    pub colr: RefCell<HashMap<GlyphId, bool>>,
 }
 
 impl Face {
-    pub fn has_color(&self, glyph: skrifa::GlyphId) -> bool {
+    pub fn has_color(&self, glyph: GlyphId) -> bool {
+        if self.has_colr(glyph) {
+            return true;
+        }
         #[cfg(target_os = "linux")]
         {
             crate::raster::png_strike(&self.font, glyph, 0).is_some()
@@ -161,6 +165,18 @@ impl Face {
                     .sfnt()
                     .is_some_and(|face| core_text::has_sbix(&face, glyph))
         }
+    }
+
+    pub fn has_colr(&self, glyph: GlyphId) -> bool {
+        let glyphs = self.font.color_glyphs();
+        if glyphs.is_empty() {
+            return false;
+        }
+        *self.colr.borrow_mut().entry(glyph).or_insert_with(|| {
+            glyphs
+                .get(glyph)
+                .is_some_and(|paint| crate::raster::colr::supported(&self.font, &paint))
+        })
     }
 
     pub fn matches(&self, matched: &Match, regular_weight: Option<Weight>) -> bool {

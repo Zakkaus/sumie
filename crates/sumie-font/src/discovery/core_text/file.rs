@@ -122,6 +122,7 @@ pub(super) fn covers(matched: &Match, ch: char) -> bool {
         .is_ok_and(|head| !head.flags().contains(Flags::LAST_RESORT_FONT))
         && face.charmap().map(ch).is_some_and(|glyph| {
             face.outline_glyphs().get(glyph).is_some()
+                || face.color_glyphs().get(glyph).is_some()
                 || (matched.color_name.is_some() && has_sbix(&face, glyph))
         })
 }

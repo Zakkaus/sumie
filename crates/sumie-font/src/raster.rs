@@ -12,6 +12,8 @@ use crate::{
     Atlas, AtlasGlyph, CellMetrics, Decoration, Face, FaceId, FontError, GlyphKey, Hinting, sprite,
 };
 
+pub(crate) mod colr;
+
 pub(crate) struct Rasterizer {
     target: Option<Target>,
     trial: Vec<u8>,
@@ -19,6 +21,7 @@ pub(crate) struct Rasterizer {
     outline_memory: Vec<u8>,
     path: Path,
     scratch: Scratch,
+    colr: colr::Buffers,
 }
 
 impl Rasterizer {
@@ -39,6 +42,7 @@ impl Rasterizer {
             outline_memory: Vec::new(),
             path: Path::default(),
             scratch: Scratch::new(),
+            colr: colr::Buffers::default(),
         }
     }
 
@@ -54,6 +58,9 @@ impl Rasterizer {
         }
         let face = faces.get(key.face.0).ok_or(FontError::UnknownFace)?;
         if key.is_color() {
+            if face.has_colr(key.glyph) {
+                return colr::draw(self, &face.font, key, metrics.height, atlas);
+            }
             #[cfg(target_os = "macos")]
             return face
                 .matched
@@ -183,16 +190,8 @@ impl Rasterizer {
 
     fn draw_unhinted(&mut self, font: &Font, key: GlyphKey) -> Result<bool, FontError> {
         let scaler = ScalerFont::force_unhinted(font.clone(), Some(key.ppem()));
-        let Some(outline) = scaler.outline(key.glyph) else {
-            return Ok(false);
-        };
-        let required = outline.required_memory_size();
-        self.outline_memory
-            .resize(self.outline_memory.len().max(required), 0);
-        outline
-            .draw(DrawMemory::Buffer(&mut self.outline_memory), &mut self.path)
-            .map_err(FontError::Outline)?;
-        Ok(true)
+        self.path
+            .draw_outline(&scaler, key.glyph, &mut self.outline_memory)
     }
 
     fn draw_hinted(
@@ -334,6 +333,25 @@ fn bold_stroke(key: GlyphKey) -> Stroke<'static> {
 
 #[derive(Default)]
 struct Path(Vec<Command>);
+
+impl Path {
+    fn draw_outline(
+        &mut self,
+        scaler: &ScalerFont,
+        glyph: skrifa::GlyphId,
+        memory: &mut Vec<u8>,
+    ) -> Result<bool, FontError> {
+        let Some(outline) = scaler.outline(glyph) else {
+            return Ok(false);
+        };
+        let required = outline.required_memory_size();
+        memory.resize(memory.len().max(required), 0);
+        outline
+            .draw(DrawMemory::Buffer(memory), self)
+            .map_err(FontError::Outline)?;
+        Ok(true)
+    }
+}
 
 impl PathSink for Path {
     fn move_to(&mut self, x: f32, y: f32) {
