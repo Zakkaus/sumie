@@ -2,8 +2,9 @@ use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::thread;
+use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::{Errno, retry_on_intr};
@@ -53,6 +54,13 @@ impl Reader {
             .as_ref()
             .ok_or(TryRecvError::Disconnected)?
             .try_recv()
+    }
+
+    pub(super) fn recv_until(&self, at: Instant) -> Result<Vec<u8>, RecvTimeoutError> {
+        self.output
+            .as_ref()
+            .ok_or(RecvTimeoutError::Disconnected)?
+            .recv_timeout(at.saturating_duration_since(Instant::now()))
     }
 
     pub(super) fn stop(&mut self) -> io::Result<()> {

@@ -499,7 +499,7 @@ pub(crate) fn wait_for_line(pane: &mut LocalPane, expected: &str) {
             ready, 0,
             "PTY did not produce the expected line {expected:?}"
         );
-        let (_, eof) = pane.drain_output().unwrap();
+        let (_, eof) = pane.drain_output(None).unwrap();
         let snapshot = pane.snapshot().unwrap();
         if snapshot.rows.iter().any(|row| {
             row.iter()

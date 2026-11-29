@@ -400,10 +400,10 @@ fn exit_readiness_keeps_final_terminal_clipboard_write() {
     .unwrap();
     pane.command(PaneCommand::Text(b"\x04")).unwrap();
     assert!(pane.pty.flush_input().unwrap());
+    // The exit report can come before the reader has delivered the last output.
     wait_ready(pane.pty.exit_fd().unwrap());
-    wait_ready(pane.pty.output_fd());
     window.ready = Ready {
-        output: true,
+        output: false,
         exit: true,
         input: false,
     };
@@ -415,6 +415,31 @@ fn exit_readiness_keeps_final_terminal_clipboard_write() {
     );
     assert_eq!(window.clipboard, [Some(b"final".to_vec())]);
     assert!(session.close_exited(&mut window).unwrap());
+}
+
+#[test]
+fn exit_drain_waits_for_the_end_of_output() {
+    let args = ["-c".into(), "sleep 0.05; printf final".into()];
+    let mut pane = LocalPane::spawn(
+        SpawnOptions::new(
+            Command::Argv {
+                program: OsStr::new("/bin/sh"),
+                args: &args,
+            },
+            &std::collections::BTreeMap::new(),
+            Size {
+                cols: 40,
+                rows: 10,
+                width_px: 480,
+                height_px: 240,
+            },
+        ),
+        [12, 24],
+        &sumie_config::Config::default(),
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    assert_eq!(pane.drain_output(Some(until)).unwrap(), (5, true));
 }
 
 mod confirm;
