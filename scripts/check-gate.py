@@ -32,6 +32,8 @@ EDGES.update({
     "sumie-settings": {"sumie-config", "sumie-core", "sumie-locale"},
     "sumie": BASE | ADAPTERS | {"sumie-locale", "sumie-settings", "sumie-ui"},
 })
+# sumie-core stays platform-free: a new external dependency is reviewed here first.
+CORE_EXTERNAL = frozenset({"unicode-script"})
 UNSAFE_CRATES = {"sumie-vt", "sumie-font", "sumie-render"}
 WAYLAND_DIR = Path("crates/sumie-wayland")
 WAYLAND_LIB = WAYLAND_DIR / "src/lib.rs"
@@ -242,6 +244,8 @@ def check_edges(packages):
                 count += 1
                 if other not in EDGES[name]:
                     errors.append(f"dependencies: forbidden edge {name} -> {other}")
+            elif name == "sumie-core" and other not in CORE_EXTERNAL:
+                errors.append(f"dependencies: sumie-core external dependency {other} is not allowlisted")
     print(f"dependencies: scanned {len(packages)} workspace packages, {count} sumie edges")
     return errors
 
