@@ -69,6 +69,7 @@ impl PaneHost {
             cell: view.cell,
             viewport_px: [size.width_px, size.height_px],
             exited: false,
+            drain_deadline: None,
             text_recipient: None,
             search: None,
             viewer: None,

@@ -213,7 +213,7 @@ impl Session {
         let event = match (event, confirm_paste) {
             (Event::ClipboardText { text, generation }, Some(language))
                 if !searching
-                    && !pane.exited
+                    && !pane.input_closed()
                     && text.contains(['\n', '\r'])
                     && !pane.pane.terminal.bracketed_paste()? =>
             {
@@ -461,7 +461,7 @@ impl PaneState {
     fn scope(&self, event: &Event, has_splits: bool) -> Result<input::Scope> {
         Ok(
             if self.launch == super::Launch::Settings
-                && !self.exited
+                && !self.input_closed()
                 && matches!(event, Event::Key { .. })
                 && self.pane.terminal.reports_key_events()?
             {

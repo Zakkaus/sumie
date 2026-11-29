@@ -20,7 +20,7 @@ use super::window_events::{Confirmation, running};
 use super::{Launch, PaneState, PaneTab, Result, Session, View};
 use crate::platform::WindowOps;
 
-/// How long the event loop waits for an exited child's last output to reach EOF.
+/// How long to keep draining output after the child is reaped.
 const EXIT_DRAIN: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
@@ -176,6 +176,10 @@ impl PaneState {
         Ok(())
     }
 
+    pub(super) fn input_closed(&self) -> bool {
+        self.exited || self.drain_deadline.is_some()
+    }
+
     fn service(
         &mut self,
         window: &mut impl WindowOps,
@@ -192,13 +196,16 @@ impl PaneState {
         let mut serviced = Serviced::default();
         if ready.exit {
             self.pane.pty.service_child()?;
-            serviced.exited = self.pane.pty.exit_fd().is_none();
         }
-        if ready.output || serviced.exited {
+        let reaped = ready.exit && self.pane.pty.exit_fd().is_none();
+        if reaped {
+            window.stop_exit(self.id);
+            self.drain_deadline = Some(now + EXIT_DRAIN);
+        }
+        if ready.output || reaped {
             let batch =
                 activity::Batch::begin(&mut self.pane.terminal, watch_at, self.activity_after)?;
-            let until = serviced.exited.then(|| Instant::now() + EXIT_DRAIN);
-            let (drained, eof) = self.pane.drain_output(until)?;
+            let (drained, eof) = self.pane.drain_output()?;
             let dirty = drained > 0;
             if dirty {
                 self.snapshot_dirty |= self.snapshot_pace.output(now, self.snapshot_dirty, drained);
@@ -220,10 +227,12 @@ impl PaneState {
             }
             if eof {
                 window.stop_output(self.id);
+                serviced.exited = self.drain_deadline.is_some();
             }
         }
-        if !serviced.exited {
-            serviced.exited = ready.input && !self.pane.pty.flush_input()?;
+        serviced.exited |= self.drain_deadline.is_some_and(|at| now >= at);
+        if ready.input && !self.input_closed() {
+            serviced.exited = !self.pane.pty.flush_input()?;
         }
         Ok(serviced)
     }

@@ -329,10 +329,12 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
                            "        if !current { return; }\n        let recipient = if current {"),
               "test ime::tests::late_done_delivers_commit_to_its_serial_owner_without_preedit ... FAILED")
         probe("reaping a child skips ready output", "test", "src/app/tabs.rs",
-              replace_once("            serviced.exited = self.pane.pty.exit_fd().is_none();",
-                           "            serviced.exited = self.pane.pty.exit_fd().is_none();\n"
-                           "            if serviced.exited { return Ok(serviced); }"),
+              replace_once("            self.drain_deadline = Some(now + EXIT_DRAIN);",
+                           "            serviced.exited = true;\n            return Ok(serviced);"),
               "test app::tabs::tests::exit_readiness_keeps_final_terminal_clipboard_write ... FAILED")
+        probe("a drain never retires without EOF", "test", "src/app/tabs.rs",
+              replace_once("        serviced.exited |= self.drain_deadline.is_some_and(|at| now >= at);\n", ""),
+              "test app::tabs::tests::confirm::exited_pane_does_not_block_window_close ... FAILED")
         probe("Wayland drops keyboard focus changes", "test", "crates/sumie-wayland/src/keyboard.rs",
               replace_once("(focused != was_focused).then_some(Event::KeyboardFocus(focused))",
                            "let _ = (focused, was_focused);\n        None"),

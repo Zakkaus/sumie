@@ -65,6 +65,35 @@ fn window_close_uses_osc133_before_foreground_group() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn exited_pane_does_not_block_window_close() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let pane = &mut session.active_mut().pane;
+    *pane = crate::tests::ready_pane(
+        "trap '' HUP; sleep 2 & printf 'READY\\n'; read -r line",
+        &std::collections::BTreeMap::new(),
+    );
+    pane.command(PaneCommand::Text(b"\x04")).unwrap();
+    assert!(pane.pty.flush_input().unwrap());
+    wait_ready(pane.pty.exit_fd().unwrap());
+    window.ready.exit = true;
+
+    let now = Instant::now();
+    let retired = session.service_pty(now, true, &mut window).unwrap();
+    assert!(now.elapsed() < EXIT_DRAIN, "exit stalled the event loop");
+    assert!(!retired, "retired before the descendant closed the slave");
+    assert!(session.request_window_close(&config).unwrap());
+    assert!(
+        session
+            .service_pty(now + EXIT_DRAIN, true, &mut window)
+            .unwrap()
+    );
+    assert!(session.close_exited(&mut window).unwrap());
+}
+
 #[test]
 fn tab_and_pane_close_wait_for_confirmation() {
     let config = sumie_config::Config::default();

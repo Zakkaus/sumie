@@ -36,7 +36,7 @@ struct PaneSources {
     signals: Rc<Signals>,
     input: Option<RegistrationToken>,
     output: Option<RegistrationToken>,
-    exit: RegistrationToken,
+    exit: Option<RegistrationToken>,
     blink: Option<RegistrationToken>,
 }
 
@@ -107,7 +107,7 @@ impl Drop for Watches {
         }
         for (_, mut pane) in self.panes.drain() {
             pane.stop_io(&self.handle);
-            self.handle.remove(pane.exit);
+            remove(&self.handle, &mut pane.exit);
         }
     }
 }
@@ -120,7 +120,7 @@ impl ExitWatches for LinuxWindow {
     fn unregister(&mut self, id: u64) {
         let mut pane = self.watches.panes.remove(&id).expect("registered pane");
         pane.stop_io(&self.watches.handle);
-        self.watches.handle.remove(pane.exit);
+        remove(&self.watches.handle, &mut pane.exit);
     }
 }
 
@@ -147,7 +147,7 @@ impl PaneWatches for LinuxWindow {
             signals,
             input: None,
             output: Some(output),
-            exit,
+            exit: Some(exit),
             blink: None,
         });
         Ok(())
@@ -181,6 +181,11 @@ impl PaneWatches for LinuxWindow {
     fn stop_output(&mut self, id: u64) {
         let pane = self.watches.panes.get_mut(&id).expect("registered pane");
         remove(&self.watches.handle, &mut pane.output);
+    }
+
+    fn stop_exit(&mut self, id: u64) {
+        let pane = self.watches.panes.get_mut(&id).expect("registered pane");
+        remove(&self.watches.handle, &mut pane.exit);
     }
 
     fn watch_blink(&mut self, id: u64, enabled: bool) -> Result<()> {

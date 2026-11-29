@@ -297,6 +297,11 @@ impl PaneWatches for Watches {
         }
     }
 
+    fn stop_exit(&mut self, id: u64) {
+        self.pane(id).ready.exit = false;
+        self.readiness.remove(Key::new(id, Interest::Exit));
+    }
+
     fn watch_blink(&mut self, id: u64, enabled: bool) -> Result<()> {
         let key = Key::new(id, Interest::Blink);
         match (enabled, self.pane(id).blink) {

@@ -97,6 +97,7 @@ struct PaneState {
     cell: [u32; 2],
     viewport_px: [u16; 2],
     exited: bool,
+    drain_deadline: Option<Instant>,
     text_recipient: Option<u64>,
     search: Option<search::Bar>,
     viewer: Option<viewer::Viewer>,
