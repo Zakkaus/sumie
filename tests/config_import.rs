@@ -286,3 +286,35 @@ fn discovers_defaults_in_platform_order_but_explicit_path_is_single_file() {
         assert!(!summary.contains("colors.foreground"), "{summary}");
     }
 }
+
+#[test]
+fn reads_a_named_theme_under_the_config() {
+    let fixture = Fixture::new("theme");
+    fixture.write(
+        "ghostty/themes/Calm Night",
+        "background = #010203\nforeground = #040506\npalette = 2=#070809\n",
+    );
+    let source = fixture.write(
+        "ghostty/config",
+        "theme = Calm Night\nforeground = #aabbcc\n",
+    );
+    let summary = stdout(&fixture.import(Some(&source)));
+    // The config's foreground overrides the theme's, as in Ghostty.
+    assert!(
+        summary.contains("Calm Night:2: foreground (skipped)"),
+        "{summary}"
+    );
+    assert_eq!(summary.matches("(skipped)").count(), 1, "{summary}");
+    let config = sumie_config::load(&fixture.sumie_config()).unwrap();
+    assert_eq!(config.colors.background(), [0x01, 0x02, 0x03]);
+    assert_eq!(config.colors.foreground(), [0xaa, 0xbb, 0xcc]);
+    assert_eq!(config.colors.palette()[2], [0x07, 0x08, 0x09]);
+
+    fs::remove_file(fixture.sumie_config()).unwrap();
+    fixture.write(
+        "ghostty/config",
+        "theme = light:Calm Night,dark:Calm Night\n",
+    );
+    let summary = stdout(&fixture.import(Some(&source)));
+    assert!(summary.contains(":1: theme (skipped)"), "{summary}");
+}

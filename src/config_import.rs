@@ -40,10 +40,11 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
 fn import(source: Option<PathBuf>, destination: &Path, mut out: impl io::Write) -> Result<()> {
     let config = sumie_config::load(destination)?;
     let locale = Locale::from_language(config.language());
-    let sources = read_sources(source)?;
+    let mut sources = read_sources(source)?;
     if sources.is_empty() {
         return Err(locale.text("import.no-source").into());
     }
+    let theme = read_theme(&mut sources);
     let configured = EditValues::read(destination);
     let mut seen = BTreeSet::new();
     let mut overrides: Vec<_> = config.keybinds.overrides().collect();
@@ -55,6 +56,12 @@ fn import(source: Option<PathBuf>, destination: &Path, mut out: impl io::Write) 
         .collect();
     let mut palette_changed = false;
     for setting in ghostty::parse(&sources) {
+        if theme
+            .as_ref()
+            .is_some_and(|(path, line)| path == setting.path && *line == setting.line)
+        {
+            continue;
+        }
         let skipped = |out: &mut dyn io::Write| {
             let path = setting.path.to_string_lossy();
             let (path, line) = (path.escape_debug(), setting.line);
@@ -130,12 +137,54 @@ fn read_sources(source: Option<PathBuf>) -> Result<Vec<(PathBuf, String)>> {
     Ok(sources)
 }
 
+/// Load the theme file the last `theme` line names first, as Ghostty does, so every config file
+/// overrides it; returns that line. The file must be readable where Ghostty looks: an absolute
+/// path as is, a name in the user's and then the installed `themes` directory. A
+/// `light:…,dark:…` pair is not resolved; sumie has one set of colors.
+fn read_theme(sources: &mut Vec<(PathBuf, String)>) -> Option<(PathBuf, usize)> {
+    let lines = sources.iter().flat_map(|(path, text)| {
+        let numbered = text.lines().enumerate();
+        numbered.map(move |(index, text)| (path, index + 1, text))
+    });
+    let (path, line, name) = lines
+        .filter_map(|(path, line, text)| {
+            let (key, value) = text.split_once('=')?;
+            (key.trim() == "theme").then(|| (path, line, value.trim().trim_matches('"')))
+        })
+        .last()?;
+    let installed = if cfg!(target_os = "macos") {
+        "/Applications/Ghostty.app/Contents/Resources/ghostty"
+    } else {
+        "/usr/share/ghostty"
+    };
+    let candidates = if Path::new(name).is_absolute() {
+        vec![PathBuf::from(name)]
+    } else if name.is_empty() || name.contains(['/', ',']) {
+        Vec::new()
+    } else {
+        let dirs = [config_dir()?.join("ghostty"), PathBuf::from(installed)];
+        dirs.map(|dir| dir.join("themes").join(name)).into()
+    };
+    let theme = candidates.into_iter().find_map(|path| {
+        let text = read_file(&path, Some(MAX_SOURCE_BYTES)).ok()?;
+        Some((path, text))
+    })?;
+    let line = (path.clone(), line);
+    sources.insert(0, theme);
+    Some(line)
+}
+
+fn config_dir() -> Option<PathBuf> {
+    let home = env::var_os("HOME").map(PathBuf::from);
+    env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".config")))
+}
+
 // macOS reads both names in each directory in Ghostty load order; Linux probes the newer name first.
 fn default_sources() -> Vec<PathBuf> {
     let home = env::var_os("HOME").map(PathBuf::from);
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|home| home.join(".config")));
+    let config = config_dir();
     let mac = home
         .filter(|_| cfg!(target_os = "macos"))
         .map(|home| home.join("Library/Application Support/com.mitchellh.ghostty"));
