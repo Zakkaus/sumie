@@ -10,7 +10,12 @@ impl Session {
     pub(super) fn sync_input(&self, watches: &mut impl PaneWatches) -> Result<()> {
         for tab in self.tabs.as_slice() {
             for pane in &tab.panes {
-                watches.watch_input(pane.id, pane.pane.pty.input_fd())?;
+                let fd = if pane.input_closed() {
+                    None
+                } else {
+                    pane.pane.pty.input_fd()
+                };
+                watches.watch_input(pane.id, fd)?;
             }
         }
         Ok(())

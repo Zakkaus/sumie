@@ -16,7 +16,7 @@ use std::io::{self, IoSlice};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::process::ExitStatus;
-use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
@@ -207,14 +207,6 @@ impl Pty {
     /// Returns `Empty` if no chunk is available, or `Disconnected` at end of output.
     pub fn try_recv_output(&self) -> Result<Vec<u8>, TryRecvError> {
         self.reader.try_recv()
-    }
-
-    /// Wait until `at` for a chunk, after the child exited. `Disconnected` marks the end of output.
-    ///
-    /// # Errors
-    /// Returns `Timeout` if no chunk arrived by `at`, or `Disconnected` at end of output.
-    pub fn recv_output_until(&self, at: Instant) -> Result<Vec<u8>, RecvTimeoutError> {
-        self.reader.recv_until(at)
     }
 
     /// Enqueue a complete message without writing to or waiting for the PTY.

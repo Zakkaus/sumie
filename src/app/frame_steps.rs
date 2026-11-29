@@ -32,11 +32,11 @@ pub(crate) struct App {
 
 /// The steps of one dispatched batch, in the order `run_batch` runs them.
 trait Batch {
-    /// Service closing children and ready PTYs. Returns whether a live pane's child exited.
+    /// Service closing children and ready PTYs. Returns whether any live pane is ready to retire.
     fn ready_ptys(&mut self) -> Result<bool>;
     /// Apply the batch's window events in order. Returns whether the window closes.
     fn effects(&mut self) -> Result<bool>;
-    /// Retire panes whose child exited. Returns whether no tab remains.
+    /// Retire panes whose drain ended. Returns whether no tab remains.
     fn retire(&mut self) -> Result<bool>;
 }
 
@@ -145,7 +145,13 @@ impl App {
                     .into_iter()
                     .flat_map(|s| s.tabs.as_slice())
                     .flat_map(|tab| &tab.panes)
-                    .filter_map(|pane| pane.pane.terminal.render_hold_deadline()),
+                    .flat_map(|pane| {
+                        [
+                            pane.drain_deadline,
+                            pane.pane.terminal.render_hold_deadline(),
+                        ]
+                    })
+                    .flatten(),
             )
             .chain(session.and_then(Session::closing_deadline))
             .chain(session.and_then(Session::progress_deadline))

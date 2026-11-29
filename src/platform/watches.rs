@@ -38,6 +38,8 @@ pub(crate) trait PaneWatches: ExitWatches {
     fn take_ready(&mut self, id: u64) -> Ready;
     fn watch_input(&mut self, id: u64, fd: Option<BorrowedFd<'_>>) -> Result<()>;
     fn stop_output(&mut self, id: u64);
+    /// Drop the exit watch after reap, leaving output readiness armed through the drain.
+    fn stop_exit(&mut self, id: u64);
     fn watch_blink(&mut self, id: u64, enabled: bool) -> Result<()>;
     fn reset_blink(&mut self, id: u64);
     fn cursor_hidden(&self, id: u64) -> bool;

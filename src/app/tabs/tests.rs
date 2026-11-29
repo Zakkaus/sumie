@@ -75,6 +75,7 @@ impl PaneWatches for TestWindow {
         Ok(())
     }
     fn stop_output(&mut self, _: u64) {}
+    fn stop_exit(&mut self, _: u64) {}
     fn watch_blink(&mut self, _: u64, _: bool) -> Result<()> {
         Ok(())
     }
@@ -253,7 +254,7 @@ fn a_query_reply_over_the_input_limit_is_dropped_whole() {
         pane.pty.enqueue_input(&vec![b'x'; queued]).unwrap();
         // Primary device attributes, whose reply needs more than the one free byte.
         pane.terminal.write(b"\x1b[c");
-        pane.drain_output(None).unwrap();
+        pane.drain_output().unwrap();
         let room = INPUT_LIMIT - queued;
         assert_eq!(
             pane.pty.enqueue_input(&vec![b'!'; room]).is_ok(),
@@ -462,17 +463,9 @@ fn zoomed_out_pane_can_notify_from_the_active_tab() {
     }
 }
 
-#[test]
-fn exit_readiness_keeps_final_terminal_clipboard_write() {
-    let config = sumie_config::Config::default();
-    let mut window = TestWindow::default();
-    let mut session = session(&mut window, &config);
-    let args = [
-        "-c".into(),
-        "read -r line; printf '\\033]52;c;ZmluYWw=\\007'".into(),
-    ];
-    let pane = &mut session.active_mut().pane;
-    *pane = LocalPane::spawn(
+fn shell_pane(script: &str, config: &sumie_config::Config) -> LocalPane {
+    let args = ["-c".into(), script.into()];
+    LocalPane::spawn(
         SpawnOptions::new(
             Command::Argv {
                 program: OsStr::new("/bin/sh"),
@@ -487,9 +480,18 @@ fn exit_readiness_keeps_final_terminal_clipboard_write() {
             },
         ),
         [12, 24],
-        &config,
+        config,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn exit_readiness_keeps_final_terminal_clipboard_write() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let pane = &mut session.active_mut().pane;
+    *pane = shell_pane("read -r line; printf '\\033]52;c;ZmluYWw=\\007'", &config);
     pane.command(PaneCommand::Text(b"\x04")).unwrap();
     assert!(pane.pty.flush_input().unwrap());
     // The exit report can come before the reader has delivered the last output.
@@ -500,11 +502,11 @@ fn exit_readiness_keeps_final_terminal_clipboard_write() {
         input: false,
     };
 
-    assert!(
-        session
-            .service_pty(Instant::now(), true, &mut window)
-            .unwrap()
-    );
+    let now = Instant::now();
+    while !session.service_pty(now, true, &mut window).unwrap() {
+        wait_ready(session.active().pane.pty.output_fd());
+        window.ready.output = true;
+    }
     assert_eq!(window.clipboard, [Some(b"final".to_vec())]);
     assert!(session.close_exited(&mut window).unwrap());
 }
@@ -558,37 +560,25 @@ fn settings_recording_takes_shortcuts_only_while_its_child_reports_keys() {
         exit: true,
         input: false,
     };
-    assert!(
-        session
-            .service_pty(Instant::now(), true, &mut window)
-            .unwrap()
-    );
+    session
+        .service_pty(Instant::now(), true, &mut window)
+        .unwrap();
     assert!(press(&mut session, &mut window), "after the child exited");
 }
 
 #[test]
 fn exit_drain_waits_for_the_end_of_output() {
-    let args = ["-c".into(), "sleep 0.05; printf final".into()];
-    let mut pane = LocalPane::spawn(
-        SpawnOptions::new(
-            Command::Argv {
-                program: OsStr::new("/bin/sh"),
-                args: &args,
-            },
-            &std::collections::BTreeMap::new(),
-            Size {
-                cols: 40,
-                rows: 10,
-                width_px: 480,
-                height_px: 240,
-            },
-        ),
-        [12, 24],
-        &sumie_config::Config::default(),
-    )
-    .unwrap();
-    let until = Instant::now() + Duration::from_secs(5);
-    assert_eq!(pane.drain_output(Some(until)).unwrap(), (5, true));
+    let mut pane = shell_pane("sleep 0.05; printf final", &sumie_config::Config::default());
+    let mut bytes = 0;
+    loop {
+        wait_ready(pane.pty.output_fd());
+        let (drained, eof) = pane.drain_output().unwrap();
+        bytes += drained;
+        if eof {
+            break;
+        }
+    }
+    assert_eq!(bytes, 5);
 }
 
 mod confirm;

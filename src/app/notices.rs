@@ -82,7 +82,7 @@ impl PaneState {
 
     /// A pane whose child exited has no work to report, and a stale report goes away.
     pub(super) fn settle_progress(&mut self, serviced: &mut Serviced, now: Instant) {
-        if serviced.exited {
+        if serviced.exited || self.input_closed() {
             serviced.progress |= self.progress.take().is_some();
         } else {
             serviced.progress |= expire(&mut self.progress, now);

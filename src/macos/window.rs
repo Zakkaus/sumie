@@ -541,6 +541,10 @@ impl PaneWatches for MacWindow {
         self.watches.stop_output(id);
     }
 
+    fn stop_exit(&mut self, id: u64) {
+        self.watches.stop_exit(id);
+    }
+
     fn watch_blink(&mut self, id: u64, enabled: bool) -> Result<()> {
         self.watches.watch_blink(id, enabled)
     }
