@@ -278,6 +278,46 @@ fn the_search_prompt_is_in_the_interface_language() {
     assert_eq!(session.view.search_selection, end..end);
 }
 
+#[test]
+fn an_ime_commit_for_a_closed_recipient_is_logged_once() {
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &sumie_config::Config::default());
+    let commit = Event::ImeCommit {
+        text: "水".into(),
+        recipient: session.active().text_recipient.unwrap() + 1,
+    };
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        session.input(commit, &mut window, false, None).unwrap();
+    });
+    assert!(session.active().pane.pty.input_fd().is_none());
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(
+        log.matches("IME commit for a closed recipient").count(),
+        1,
+        "{log}"
+    );
+}
+
 fn draw_surface(session: &mut Session, window: &mut TestWindow, frame: SurfaceFrame) {
     session.refresh_visible(None, window).unwrap();
     let target = super::super::DrawTarget::Frame(frame);
