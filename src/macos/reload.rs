@@ -13,12 +13,14 @@ use std::{
         fd::{AsFd as _, OwnedFd},
         unix::net::UnixStream,
     },
+    path::Path,
     process::{self, Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-use sumie_config::{Config, Error, Watch, WatchEvent, user_config_path};
+use sumie_config::{Config, Error, Language, Watch, WatchEvent, user_config_path};
+use sumie_locale::Locale;
 use sumie_macos::{exit::ExitWatch, readiness::Key};
 
 use super::sources::{Timers, Watches};
@@ -42,8 +44,10 @@ const DRAIN: usize = 2 * frame::MAX_BODY;
 #[derive(Debug)]
 pub(super) enum Update {
     Settings(Config),
-    /// An invalid settings file, or a watcher fault; the active settings stay.
+    /// The banner for an invalid settings file; the active settings stay.
     Diagnostic(String),
+    /// Why the watcher stopped, for the log; the active settings stay.
+    Fault(String),
 }
 
 /// The app's side of the watcher child. Call [`Reload::service`] on every `Event::Ready`.
@@ -115,9 +119,7 @@ impl Reload {
                 }
             }
             if let Some(fault) = fault {
-                updates.push(Update::Diagnostic(format!(
-                    "configuration watcher stopped: {fault}"
-                )));
+                updates.push(Update::Fault(fault));
                 self.close(watches)?;
             }
             if self.reaped {
@@ -227,8 +229,9 @@ pub(crate) fn watch_child() -> Result<()> {
             let _ = (&cancel).read(&mut [0]);
             process::exit(0);
         })?;
+    let mut language = Language::default();
     let result = (|| -> io::Result<()> {
-        send(&socket, watch.load()?)?;
+        send(&socket, watch.load()?, &mut language)?;
         let mut reload_at = None;
         loop {
             match watch.wait(reload_at)? {
@@ -236,7 +239,7 @@ pub(crate) fn watch_child() -> Result<()> {
                 WatchEvent::Control => return Ok(()),
                 WatchEvent::Deadline => {
                     reload_at = None;
-                    send(&socket, watch.load()?)?;
+                    send(&socket, watch.load()?, &mut language)?;
                 }
             }
         }
@@ -247,15 +250,27 @@ pub(crate) fn watch_child() -> Result<()> {
     }
 }
 
-fn send(mut socket: &UnixStream, result: Result<Config, Error>) -> io::Result<()> {
+/// Send one result; `language` is that of the last settings loaded, which a diagnostic uses.
+fn send(
+    mut socket: &UnixStream,
+    result: Result<Config, Error>,
+    language: &mut Language,
+) -> io::Result<()> {
+    let locale = Locale::from_language(*language);
     let (kind, body) = match result {
-        Ok(config) => (Kind::Settings, config.to_json()),
-        Err(error) => (Kind::Invalid, reload::diagnostic(&error)),
+        Ok(config) => {
+            *language = config.language();
+            (Kind::Settings, config.to_json())
+        }
+        Err(error) => (Kind::Invalid, reload::diagnostic(&error, locale)),
     };
     let (kind, body) = if body.len() > frame::MAX_BODY {
-        let limit = frame::MAX_BODY;
-        let message = format!("sumie.toml:1:1: settings exceed {limit} bytes");
-        (Kind::Invalid, message)
+        tracing::warn!("settings exceed {} bytes", frame::MAX_BODY);
+        let text = locale.text("banner.too-large");
+        (
+            Kind::Invalid,
+            reload::located(Path::new("sumie.toml"), None, text),
+        )
     } else {
         (kind, body)
     };

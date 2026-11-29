@@ -283,7 +283,7 @@ fn malformed_results_and_early_eof_are_faults_that_end_the_watcher() {
         let started = Instant::now();
         let update = fixture.next();
         assert!(
-            matches!(&update, Update::Diagnostic(message) if message.contains(fault)),
+            matches!(&update, Update::Fault(message) if message.contains(fault)),
             "{script}: {update:?}"
         );
         // A fault closes the socket without waiting: a child that ignores the EOF still runs

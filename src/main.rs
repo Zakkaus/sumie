@@ -73,6 +73,7 @@ fn run() -> Result<()> {
         if args.next().is_some() {
             return Err("the configuration watcher takes no arguments".into());
         }
+        log_to_stderr();
         return macos::run_config_watch();
     }
     #[cfg(target_os = "macos")]
@@ -188,9 +189,20 @@ fn close_link_opener_fds() -> Result<()> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run_app(args: impl Iterator<Item = std::ffi::OsString>) -> Result<()> {
+    let capture = capture::Options::parse(args)?;
+    log_to_stderr();
+
+    #[cfg(target_os = "linux")]
+    return linux::run(capture);
+    #[cfg(target_os = "macos")]
+    return macos::run(capture);
+}
+
+/// Log at `RUST_LOG`'s level, or info, to stderr; the settings watcher child shares it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn log_to_stderr() {
     use tracing_subscriber::filter::LevelFilter;
 
-    let capture = capture::Options::parse(args)?;
     let level = std::env::var("RUST_LOG")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -199,9 +211,4 @@ fn run_app(args: impl Iterator<Item = std::ffi::OsString>) -> Result<()> {
         .with_writer(std::io::stderr)
         .with_max_level(level)
         .init();
-
-    #[cfg(target_os = "linux")]
-    return linux::run(capture);
-    #[cfg(target_os = "macos")]
-    return macos::run(capture);
 }

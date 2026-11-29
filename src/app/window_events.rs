@@ -10,6 +10,7 @@ use crate::{
     gpu::{self, Gpu},
     pane::{set_colors, set_cursor_defaults},
     platform::{Event, LogicalKey, WindowOps},
+    reload,
 };
 
 impl App {
@@ -38,8 +39,9 @@ impl App {
                 match session.view.set_font(next.font.clone()) {
                     Ok(resized) => resize_grid |= resized,
                     Err(error) => {
-                        session.active_mut().frame_dirty |=
-                            show_error(&mut self.banner, format!("sumie.toml:1:1: {error}"));
+                        let locale = Locale::from_language(self.config.language());
+                        let message = reload::font_diagnostic(&error, locale);
+                        session.active_mut().frame_dirty |= show_error(&mut self.banner, message);
                         return Ok(());
                     }
                 }

@@ -25,7 +25,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sumie_config::{Config, user_config_path};
+use sumie_config::{Config, Language};
+use sumie_locale::Locale;
 use sumie_macos::{
     Event, Platform, WindowContext,
     readiness::{Interest, Key, Readiness},
@@ -374,6 +375,8 @@ impl Open {
             reload,
             animation,
         } = self;
+        let locale =
+            Locale::from_language(app.as_ref().map_or_else(Language::default, App::language));
         let mut results =
             reload
                 .service(&mut window.watches)?
@@ -381,6 +384,10 @@ impl Open {
                 .map(|update| match update {
                     Update::Settings(config) => Ok(config),
                     Update::Diagnostic(message) => Err(message),
+                    Update::Fault(fault) => {
+                        tracing::warn!("configuration watcher stopped: {fault}");
+                        Err(locale.text("banner.watcher-stopped").to_owned())
+                    }
                 });
         let app = if let Some(app) = app {
             app
@@ -435,10 +442,9 @@ fn start(
 
 /// The banner while the first result is late; the result replaces it when it arrives.
 fn still_loading() -> String {
-    user_config_path().map_or_else(
-        || "settings still loading".to_owned(),
-        |path| format!("settings still loading: {}", path.display()),
-    )
+    Locale::from_language(Language::default())
+        .text("banner.loading")
+        .to_owned()
 }
 
 /// Wake the loop at the session's next deadline, replacing the previous one.

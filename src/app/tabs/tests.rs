@@ -259,11 +259,34 @@ fn queued_ime_commit_reaches_the_original_pane() {
     crate::tests::wait_for_line(pane, "original");
 }
 
+#[test]
+fn the_search_prompt_is_in_the_interface_language() {
+    let mut session = session(&mut TestWindow::default(), &sumie_config::Config::default());
+    let id = session.active().id;
+    let pane = session.tabs.as_mut_slice()[0].get_mut(id);
+    pane.search_action(crate::input::SearchAction::Open, &mut session.view)
+        .unwrap();
+    pane.prepare_search_view(&mut session.view, sumie_config::Language::ZhTw)
+        .unwrap();
+    assert_eq!(session.view.search_bar.as_deref(), Some("搜尋：\t0/0"));
+    let end = "搜尋：".len();
+    assert_eq!(session.view.search_selection, end..end);
+}
+
 fn draw_surface(session: &mut Session, window: &mut TestWindow, frame: SurfaceFrame) {
     session.refresh_visible(None, window).unwrap();
     let target = super::super::DrawTarget::Frame(frame);
     let options = crate::capture::Options::default();
-    session.draw(target, window, &options, None, true).unwrap();
+    session
+        .draw(
+            target,
+            window,
+            &options,
+            None,
+            true,
+            sumie_config::Language::default(),
+        )
+        .unwrap();
 }
 
 const PRESENTED: SurfaceFrame = SurfaceFrame::Presented { suboptimal: false };

@@ -148,3 +148,11 @@
 "hint.copy-paste" = "コピペ"
 "hint.find" = "検索"
 "hint.settings" = "設定"
+
+"search.prompt" = "検索："
+"banner.loading" = "設定を読み込み中…"
+"banner.unreadable" = "設定ファイルを読み込めませんでした。"
+"banner.invalid" = "無効な設定です。"
+"banner.font" = "フォントを読み込めませんでした。"
+"banner.too-large" = "設定が大きすぎるため読み込めません。"
+"banner.watcher-stopped" = "設定ファイルの監視が停止しました。変更を反映するには sumie を再起動してください。"
