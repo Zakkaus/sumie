@@ -17,7 +17,7 @@ fn osc8_target_is_drawn_in_the_banner_row() {
             ..LinkHighlight::default()
         };
         view.build_pane(rect, &snapshot, None, link, banner, focus(1, true));
-        view.end_frame();
+        view.end_frame(false);
         let draw = view.draw_list(false);
         (draw.backgrounds[0], draw.glyphs.to_vec())
     };
@@ -54,7 +54,7 @@ fn banner_row_covers_terminal_with_opaque_terminal_colors() {
         Some("Close? y · Enter/Esc/n"),
         focus(0, true),
     );
-    view.end_frame();
+    view.end_frame(false);
     let draw = view.frame(false, |_| None).panes.next().unwrap().draw;
     let row = &draw.backgrounds[..usize::from(view.pane_size(rect).cols)];
     assert!(row.iter().all(|&bg| bg == [255, 0, 0, 255]));

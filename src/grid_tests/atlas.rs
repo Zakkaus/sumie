@@ -1,4 +1,5 @@
-use sumie_render::{OffscreenTarget, Renderer};
+use sumie_core::graphics::ImageSource;
+use sumie_render::{OffscreenTarget, PixelRect, Renderer};
 use sumie_vt::Terminal;
 
 use crate::view::{FontSettings, View};
@@ -48,6 +49,66 @@ fn full_atlas_resets_within_the_texture_limit() {
         after_reset == super::readback(&device, &queue, target.texture()),
         "the frame after the reset differs from the same frame in a fresh atlas"
     );
+}
+
+#[test]
+fn overfull_frame_keeps_fitting_glyphs_and_the_cached_kitty_image() {
+    const BUFFER: [u32; 2] = [640, 480];
+    let Some((device, queue)) = super::gpu_device(sumie_render::backends()) else {
+        return;
+    };
+    let config = sumie_config::Config::default();
+    let font = FontSettings::from_config(config.font).unwrap();
+    let mut view = View::new(240, [320, 240], BUFFER, font, &config.colors, [0; 2]).unwrap();
+    view.set_atlas_limit(DEVICE[0]);
+    let [w, h] = view.cell;
+    let capacity = ((DEVICE[0] / w) * (DEVICE[1] / h)) as usize;
+    let size = view.size();
+    assert!((1..160).contains(&capacity));
+    assert!(capacity < usize::from(size.cols) * usize::from(size.rows - 1));
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    vt.resize_pixels(size.cols, size.rows, view.cell).unwrap();
+    vt.set_colors([255; 3], [0; 3], None, &[[0; 3]; 16])
+        .unwrap();
+    vt.write(b"\x1b_Ga=T,f=32,s=1,v=1,i=1,C=1;/wAA/w==\x1b\\");
+    let mut renderer = Renderer::new(&device, &queue);
+    let target = renderer.create_offscreen(BUFFER);
+    for overflow in [false, true] {
+        if overflow {
+            vt.write(b"\x1b[2;1H");
+            let text: String = ('\u{2500}'..='\u{259f}').take(capacity + 1).collect();
+            vt.write(text.as_bytes());
+        }
+        let snapshot = vt.render_snapshot().unwrap();
+        view.build(&snapshot, None, &[], None, true);
+        renderer.upload_atlas(&view.atlas());
+        view.atlas_uploaded();
+        // The second draw can only get this image from the renderer's cache.
+        let source = (!overflow).then_some(&vt as &dyn ImageSource);
+        renderer.draw_frame(&view.frame(true, |_| source), &target);
+        let pixels = super::readback(&device, &queue, target.texture());
+        assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+        let bounds = PixelRect {
+            origin: [0; 2],
+            size: [1; 2],
+        };
+        view.images_presented(std::iter::once((0, 0, bounds)));
+        assert!(
+            view.visible_placements(0, &snapshot.images)
+                .eq(&*snapshot.images)
+        );
+        if overflow {
+            assert_eq!(view.draw_list(true).glyphs.len(), capacity);
+            let ink = (h..2 * h).any(|y| {
+                let start = (y * BUFFER[0] * 4) as usize;
+                pixels[start..start + (w * 4) as usize]
+                    .as_chunks::<4>()
+                    .0
+                    .contains(&[255; 4])
+            });
+            assert!(ink, "the first glyph lost its atlas pixels");
+        }
+    }
 }
 
 fn render(

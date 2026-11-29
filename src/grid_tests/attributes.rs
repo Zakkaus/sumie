@@ -120,7 +120,7 @@ pub(super) fn assert_scrolled_rows_match_rest(
         };
         let rect = view.content_rect();
         view.build_pane(rect, &snapshot, None, LinkHighlight::default(), None, focus);
-        view.end_frame();
+        view.end_frame(false);
         renderer.upload_atlas(&view.atlas());
         let draw = view.draw_list(true);
         assert_eq!(draw.scroll.offset, scroll);

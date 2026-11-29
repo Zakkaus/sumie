@@ -80,8 +80,7 @@ pub(crate) struct View {
     pane_count: usize,
     /// Counts `begin_frame` calls; a pane repainted in this frame records the current value.
     frame_serial: u64,
-    /// The font's atlas resets when the frame began.
-    frame_resets: u64,
+    repaint_all: bool,
     active_pane: Option<usize>,
     fills: Vec<Fill>,
     frame_background: Rgba,
@@ -163,7 +162,7 @@ impl View {
             panes: Vec::new(),
             pane_count: 0,
             frame_serial: 0,
-            frame_resets: 0,
+            repaint_all: false,
             active_pane: None,
             fills: Vec::new(),
             frame_background: [0, 0, 0, 255],
@@ -214,7 +213,7 @@ impl View {
             self.scale = scale;
             self.device_padding = scaled_padding(self.padding, scale);
             self.cell = [self.font.metrics().width, self.font.metrics().height];
-            self.invalidate_paint();
+            self.repaint_all = true;
         }
         self.logical = logical;
         self.device = device;
@@ -227,7 +226,7 @@ impl View {
         self.device_padding = scaled_padding(padding, self.scale);
         self.presented_search = None;
         self.presented_images.clear();
-        self.invalidate_paint();
+        self.repaint_all = true;
     }
 
     /// Replace the font and its atlas at the current scale, leaving the view intact on error.
@@ -257,7 +256,7 @@ impl View {
         font.set_atlas_limit(self.font.atlas_limit());
         self.reset_hits();
         self.presented_images.clear();
-        self.invalidate_paint();
+        self.repaint_all = true;
         self.cell = [font.metrics().width, font.metrics().height];
         self.font = font;
     }
@@ -265,7 +264,7 @@ impl View {
     pub(crate) fn set_selection_colors(&mut self, colors: &sumie_config::Colors) {
         self.selection_foreground = colors.selection_foreground();
         self.selection_background = colors.selection_background();
-        self.invalidate_paint();
+        self.repaint_all = true;
     }
 
     pub(crate) fn set_background_alpha(&mut self, alpha: u8) -> bool {
@@ -273,14 +272,8 @@ impl View {
             return false;
         }
         self.background_alpha = alpha;
-        self.invalidate_paint();
+        self.repaint_all = true;
         true
-    }
-
-    fn invalidate_paint(&mut self) {
-        for pane in &mut self.panes {
-            pane.id = None;
-        }
     }
 
     /// Start a composition on the event-loop thread. Panes follow in layout order.
@@ -291,7 +284,7 @@ impl View {
     ) {
         self.pane_count = 0;
         self.frame_serial += 1;
-        self.frame_resets = self.font.atlas_resets();
+        self.font.begin_atlas_pass();
         self.active_pane = None;
         self.fills.clear();
         self.frame_background = rgba(background);
@@ -336,7 +329,8 @@ impl View {
         let repaint = pane.scroll.extra_rows != scroll.extra_rows;
         pane.scroll = scroll;
         let focused = focus.active && focus.window_focused;
-        if !focus.dirty
+        if !self.repaint_all
+            && !focus.dirty
             && !repaint
             && pane.id == Some(focus.id)
             && pane.rect == rect
@@ -389,9 +383,8 @@ impl View {
         );
     }
 
-    /// Collect atlas damage after the last pane; then upload before drawing the frame. True when
-    /// the atlas started over: every pane is marked for repaint, so compose the frame again.
-    pub(crate) fn end_frame(&mut self) -> bool {
+    /// Finish a composition pass. True means the full atlas was reset: compose once more.
+    pub(crate) fn end_frame(&mut self, retry: bool) -> bool {
         for pane in &mut self.panes[self.pane_count..] {
             pane.id = None;
             pane.images = None;
@@ -405,12 +398,12 @@ impl View {
                 color,
             });
         }
-        collect_dirty(&self.font, &mut self.atlas_dirty);
-        let reset = self.font.atlas_resets() != self.frame_resets;
-        if reset {
-            self.invalidate_paint();
+        self.repaint_all = self.font.finish_atlas_pass(retry);
+        if self.repaint_all && retry {
+            return true;
         }
-        reset
+        collect_dirty(&self.font, &mut self.atlas_dirty);
+        false
     }
 
     pub(crate) fn frame<'a>(
@@ -447,8 +440,7 @@ impl View {
         banner: Option<&str>,
         focused: bool,
     ) {
-        // Compose again after an atlas reset, as `Session::rebuild` does.
-        for _ in 0..2 {
+        for retry in [true, false] {
             self.begin_frame([], snapshot.background);
             self.build_pane(
                 self.content_rect(),
@@ -469,7 +461,7 @@ impl View {
                     scroll: 0,
                 },
             );
-            if !self.end_frame() {
+            if !self.end_frame(retry) {
                 break;
             }
         }

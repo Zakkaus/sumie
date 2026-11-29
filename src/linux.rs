@@ -51,16 +51,25 @@ impl LinuxWindow {
                 )),
                 backends,
             ));
-            let surface = instance.create_surface(self.platform.window_owner())?;
-            match Gpu::new(instance, surface, capture, minimum_contrast) {
+            let attempt = instance
+                .create_surface(self.platform.window_owner())
+                .map_err(crate::Error::from)
+                .and_then(|surface| Gpu::new(instance, surface, capture, minimum_contrast));
+            match attempt {
                 Ok(gpu) => {
                     tracing::info!(?backends, "GPU backend");
                     return Ok(gpu);
                 }
-                Err(error) if error.is::<wgpu::RequestAdapterError>() => {
+                Err(error)
+                    if error.is::<wgpu::CreateSurfaceError>()
+                        || error.is::<wgpu::RequestAdapterError>() =>
+                {
                     let failed = backends;
-                    backends = fallback_backends(backends).ok_or(error)?;
-                    tracing::warn!(?failed, "no GPU adapter; trying GLES");
+                    let Some(next) = fallback_backends(backends) else {
+                        return Err(error);
+                    };
+                    backends = next;
+                    tracing::warn!(?failed, %error, "GPU backend unavailable; trying GLES");
                 }
                 Err(error) => return Err(error),
             }

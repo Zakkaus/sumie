@@ -73,7 +73,8 @@ Make sure `~/.local/bin` is on the desktop session's `PATH`.
 
 The Linux build needs `libwayland-client.so.0`, `libxkbcommon.so.0` and `libfontconfig.so.1`.
 It uses Vulkan by default (`libvulkan.so.1` and a Vulkan driver) and falls back to OpenGL ES 3
-(`libEGL.so.1`, `libwayland-egl.so.1` and a driver) when no Vulkan adapter is found.
+(`libEGL.so.1`, `libwayland-egl.so.1` and a driver) if Vulkan cannot create a surface or find a
+compatible adapter.
 Set `SUMIE_GPU_BACKEND=gl` to use OpenGL ES 3 directly.
 Install `tic` from ncurses for `xterm-sumie` support.
 

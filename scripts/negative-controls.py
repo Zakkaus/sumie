@@ -210,6 +210,14 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           replace_once('FontError::MissingGlyph { .. } => "no usable glyph".to_owned(),',
                        'FontError::MissingGlyph { .. } => error.to_string(),'),
           "test view::tests::missing_glyph_reason_omits_the_code_point ... FAILED")
+    for name, before, after in (
+        ("atlas reset on retry", "self.font.finish_atlas_pass(retry)", "self.font.finish_atlas_pass(true)"),
+        ("atlas pressure clears pane IDs", "        if self.repaint_all && retry {",
+         "        if self.repaint_all { self.panes.iter_mut().for_each(|pane| pane.id = None); }\n"
+         "        if self.repaint_all && retry {"),
+    ):
+        probe(name, "test", "src/view.rs", replace_once(before, after),
+              "test grid_tests::atlas::overfull_frame_keeps_fitting_glyphs_and_the_cached_kitty_image ... FAILED")
     probe("Super matches a shortcut", "test", "crates/sumie-core/src/shortcuts.rs",
           replace_once("        Platform::Linux if modifiers.super_key => None,\n", ""),
           "test shortcuts::tests::super_never_matches_a_shortcut ... FAILED")
@@ -436,6 +444,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
               "test tests::search_pointer_only_scrolls_history ... FAILED")
     if sys.platform == "linux" and shutil.which("kwin_wayland"):
         linux_clipboard_controls()
+        probe("surface creation failure skips GLES", "linux-panes", "src/linux.rs",
+              replace_once("error.is::<wgpu::CreateSurfaceError>()\n                        || ", ""),
+              "FAIL: no GLES frame with Vulkan disabled")
         close_pane = ("    pub(super) fn close_pane(\n        &mut self,\n        index: usize,\n"
                       "        id: u64,\n        window: &mut impl WindowOps,\n    ) -> Result<()> {\n")
         for name, leak, marker in (

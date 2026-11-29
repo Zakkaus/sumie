@@ -476,6 +476,17 @@ impl FontSystem {
         self.color_atlas.set_limit(limit);
     }
 
+    /// Preserve issued glyph rectangles until the composition pass finishes.
+    pub fn begin_atlas_pass(&mut self) {
+        self.atlas.begin_pass();
+        self.color_atlas.begin_pass();
+    }
+
+    /// Report atlas pressure. When composing again, clear only the atlases that filled.
+    pub fn finish_atlas_pass(&mut self, retry: bool) -> bool {
+        self.atlas.finish_pass(retry) | self.color_atlas.finish_pass(retry)
+    }
+
     /// Changes whenever an atlas starts over, so glyphs placed before it must be rasterized again.
     #[must_use]
     pub const fn atlas_resets(&self) -> u64 {
