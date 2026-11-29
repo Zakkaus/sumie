@@ -406,6 +406,21 @@ fn ctrl_click_a_link_bypasses_mouse_tracking() {
 }
 
 #[test]
+fn recoloring_notifies_a_program_under_mode_2031() {
+    let mut pane = ready_pane(
+        "stty -echo; printf '\\033[?2031hREADY\\n'; IFS= read -r report; \
+         [ \"$report\" = \"$(printf '\\033[?997;2n')\" ] && echo LIGHT; exec cat",
+        &request_environment(),
+    );
+    let light = sumie_config::Config::from_json(br##"{"colors":{"background":"#f0f0f0"}}"##);
+    pane.recolor(&light.unwrap().colors).unwrap();
+    pane.command(PaneCommand::Text(b"\n")).unwrap();
+    assert!(pane.pty.flush_input().unwrap());
+    wait_for_line(&mut pane, "LIGHT");
+    close(pane);
+}
+
+#[test]
 fn switching_tabs_finishes_a_reported_drag() {
     let mut pane = ready_pane(
         "stty -echo; printf '\\033[?1002;1006hREADY\\n'; IFS= read -r reports; \

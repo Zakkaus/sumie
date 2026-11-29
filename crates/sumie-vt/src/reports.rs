@@ -112,6 +112,17 @@ unsafe extern "C" fn report_color_scheme(
     true
 }
 
+/// The unsolicited mode 2031 notification, from the same background the 996 query reads.
+pub(super) fn color_scheme_report(terminal: ffi::Terminal) -> &'static [u8] {
+    // SAFETY: The caller owns the live terminal, and the key's output type is an RGB triple.
+    let background = unsafe { get::<Rgb>(terminal, TERMINAL_DATA_COLOR_BACKGROUND) };
+    if background.is_some_and(is_light) {
+        b"\x1b[?997;2n"
+    } else {
+        b"\x1b[?997;1n"
+    }
+}
+
 /// The rule the drawn chrome uses: light where black text has at least the contrast of white.
 fn is_light(rgb: Rgb) -> bool {
     let [r, g, b] = rgb.map(|channel| {

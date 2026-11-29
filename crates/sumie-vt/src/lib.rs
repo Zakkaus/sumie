@@ -294,7 +294,8 @@ impl Terminal {
         Ok(mode.value)
     }
 
-    /// Set default colors and ANSI palette entries; `None` clears the cursor default.
+    /// Set default colors and ANSI palette entries; `None` clears the cursor default. Queues the
+    /// mode 2031 notification (CSI ? 997 ; 1|2 n) if the program enabled it.
     ///
     /// # Errors
     /// Returns an error if Ghostty cannot read or update the palette.
@@ -329,8 +330,13 @@ impl Terminal {
                 self.raw,
                 ffi::TERMINAL_OPT_COLOR_PALETTE,
                 colors.as_ptr().cast(),
-            ))
+            ))?;
         }
+        if self.mode(ffi::MODE_COLOR_SCHEME_REPORT)? {
+            let report = reports::color_scheme_report(self.raw);
+            self.effects().replies.extend_from_slice(report);
+        }
+        Ok(())
     }
 
     /// Resize the grid. Ghostty reflows the primary screen when wraparound is enabled.
