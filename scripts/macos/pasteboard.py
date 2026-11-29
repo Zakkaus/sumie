@@ -22,7 +22,8 @@ violation, 2 if it cannot check. Contents never appear in its output.
              replaces the sentinel with the dragged cells.
   osc52      A focused OSC 52 write sets the board and an empty one clears it; without focus
              the board keeps its sentinel; a query gets no contents back.
-After every case the general board's change count must be unchanged (it is never read).
+After every case the general board's change count must be unchanged (it is never read). The
+runner logs at trace level, and no pasted, typed or OSC 52 string may appear in that log.
 """
 import base64
 import json
@@ -302,6 +303,15 @@ def case_osc52(check):
           f"{len(got) // 2} bytes and no contents")
 
 
+def leaks(log):
+    """The design book keeps input, output and clipboard contents out of every log level."""
+    typed = base64.b64encode("osc52 write 墨".encode()).decode()
+    sentinels = (CONTENT, CONTENT.replace("\t", "\\t"), "osc52 write 墨", typed)
+    found = [index for index, text in enumerate(sentinels) if text.encode() in log]
+    print(f"pasteboard: trace log: {len(log)} bytes, {len(found)} of {len(sentinels)} sentinels found")
+    return [f"pasteboard: trace log holds sentinel {index}" for index in found]
+
+
 CASES = (case_paste, case_empty, case_oversized, case_stale, case_stalled, case_copy, case_osc52)
 
 
@@ -320,7 +330,10 @@ def main():
             hook, _ = build_tools(Path(scratch), False)
             board.set("sentinel")
             os.environ["SUMIE_MACOS_CI_PASTEBOARD"] = board.name
-            runner = Runner(binary, hook, str(Path(scratch) / "home"))
+            os.environ["RUST_LOG"] = "trace"
+            log = Path(scratch) / "trace.log"
+            with log.open("wb") as stderr:
+                runner = Runner(binary, hook, str(Path(scratch) / "home"), stderr=stderr)
         except (OSError, subprocess.CalledProcessError, CannotCheck) as error:
             print(f"pasteboard: could not start: {error}", file=sys.stderr)
             return 2
@@ -340,6 +353,7 @@ def main():
         finally:
             code = runner.close()
             board.clear()
+        errors += leaks(log.read_bytes())
     if code != 0:
         errors.append(f"pasteboard: the runner exited {code}")
     if evidence:
