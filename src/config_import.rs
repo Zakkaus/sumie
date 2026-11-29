@@ -162,8 +162,19 @@ fn read_theme(sources: &mut Vec<(PathBuf, String)>) -> Option<(PathBuf, usize)> 
     } else if name.is_empty() || name.contains(['/', ',']) {
         Vec::new()
     } else {
-        let dirs = [config_dir()?.join("ghostty"), PathBuf::from(installed)];
-        dirs.map(|dir| dir.join("themes").join(name)).into()
+        let mut dirs = vec![config_dir()?.join("ghostty"), PathBuf::from(installed)];
+        // Ghostty on macOS also keeps its config, and so its themes, in Application Support.
+        if cfg!(target_os = "macos")
+            && let Some(home) = env::var_os("HOME")
+        {
+            dirs.insert(
+                1,
+                PathBuf::from(home).join("Library/Application Support/com.mitchellh.ghostty"),
+            );
+        }
+        dirs.iter()
+            .map(|dir| dir.join("themes").join(name))
+            .collect()
     };
     let theme = candidates.into_iter().find_map(|path| {
         let text = read_file(&path, Some(MAX_SOURCE_BYTES)).ok()?;
