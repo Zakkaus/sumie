@@ -26,10 +26,18 @@ pub(crate) fn diagnostic(error: &Error, locale: Locale) -> String {
     }
 }
 
-/// The banner for a font that does not load; its error goes to the log only.
-pub(crate) fn font_diagnostic(error: &dyn fmt::Display, locale: Locale) -> String {
+/// The banner for a font that does not load, at the line of `font.family` in the file under
+/// `main` that sets it; its error goes to the log only.
+pub(crate) fn font_diagnostic(
+    error: &dyn fmt::Display,
+    main: Option<&Path>,
+    locale: Locale,
+) -> String {
     tracing::warn!("cannot load the font: {error}");
-    located(Path::new("sumie.toml"), None, locale.text("banner.font"))
+    let (path, line) = main.map_or((Path::new("sumie.toml").into(), None), |main| {
+        sumie_config::locate(main, "font.family")
+    });
+    located(&path, line, locale.text("banner.font"))
 }
 
 /// `file:line: text`, or `file: text` without a line.
@@ -72,5 +80,22 @@ mod tests {
             diagnostic(&invalid, Locale::En),
             "colors.toml:3: Invalid setting."
         );
+    }
+
+    #[test]
+    fn a_font_diagnostic_points_at_the_family_that_sets_the_font() {
+        let dir =
+            std::env::temp_dir().join(format!("sumie-font-diagnostic-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let main = dir.join("sumie.toml");
+        std::fs::write(&main, "include = ['font.toml']\n").unwrap();
+        std::fs::write(
+            dir.join("font.toml"),
+            "# Font\n\n[font]\nfamily = 'Missing'\n",
+        )
+        .unwrap();
+        let banner = font_diagnostic(&"no font named Missing", Some(&main), Locale::En);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(banner, "font.toml:4: Could not load the font.");
     }
 }

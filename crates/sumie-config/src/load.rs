@@ -233,6 +233,17 @@ fn load_document(
 }
 
 fn invalid(path: &Path, text: &str, offset: usize, message: Problem) -> Error {
+    let (line, column) = line_column(text, offset);
+    Error::Invalid {
+        path: path.to_owned(),
+        line,
+        column,
+        message,
+    }
+}
+
+/// The 1-based line and column, in characters, of a byte offset into `text`.
+pub(crate) fn line_column(text: &str, offset: usize) -> (usize, usize) {
     let (mut line, mut column) = (1, 1);
     for byte in text.bytes().take(offset) {
         if byte == b'\n' {
@@ -242,10 +253,5 @@ fn invalid(path: &Path, text: &str, offset: usize, message: Problem) -> Error {
             column += 1;
         }
     }
-    Error::Invalid {
-        path: path.to_owned(),
-        line,
-        column,
-        message,
-    }
+    (line, column)
 }

@@ -40,7 +40,8 @@ impl App {
                     Ok(resized) => resize_grid |= resized,
                     Err(error) => {
                         let locale = Locale::from_language(self.config.language());
-                        let message = reload::font_diagnostic(&error, locale);
+                        let main = sumie_config::user_config_path();
+                        let message = reload::font_diagnostic(&error, main.as_deref(), locale);
                         session.active_mut().frame_dirty |= show_error(&mut self.banner, message);
                         return Ok(());
                     }
