@@ -185,7 +185,7 @@ fn paste_shortcut_restores_a_missing_recipient() {
 }
 
 #[test]
-fn rejected_paste_and_key_ring_the_input_bell() {
+fn rejected_paste_key_and_ime_commit_ring_the_input_bell() {
     use sumie_pty::INPUT_LIMIT;
 
     let mut window = TestWindow::default();
@@ -215,14 +215,6 @@ fn rejected_paste_and_key_ring_the_input_bell() {
     assert!(draws_flash(&mut paste_session.view), "rejected paste");
     assert!(paste_session.active().pane.pty.input_fd().is_none());
 
-    let mut session = session(&mut window, &config);
-    session
-        .active_mut()
-        .pane
-        .pty
-        .enqueue_input(&vec![b'x'; INPUT_LIMIT])
-        .unwrap();
-
     let key = Event::Key {
         physical: PhysicalKey::Code(KeyCode::KeyA),
         logical: LogicalKey::Character('a'),
@@ -230,8 +222,21 @@ fn rejected_paste_and_key_ring_the_input_bell() {
         modifiers: KeyModifiers::default(),
         action: KeyAction::Press,
     };
-    session.input(key, &mut window, false, None).unwrap();
-    assert!(draws_flash(&mut session.view), "rejected key");
+    let commit = Event::ImeCommit {
+        text: "水".into(),
+        recipient: generation,
+    };
+    for (event, rejected) in [(key, "rejected key"), (commit, "rejected IME commit")] {
+        let mut session = session(&mut window, &config);
+        session
+            .active_mut()
+            .pane
+            .pty
+            .enqueue_input(&vec![b'x'; INPUT_LIMIT])
+            .unwrap();
+        session.input(event, &mut window, false, None).unwrap();
+        assert!(draws_flash(&mut session.view), "{rejected}");
+    }
 }
 
 #[cfg(target_os = "linux")]

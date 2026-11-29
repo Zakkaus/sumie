@@ -319,7 +319,10 @@ fn send_input(
         } => Some((physical, unshifted)),
         _ => None,
     };
-    let user_input = matches!(command, PaneCommand::Key { .. } | PaneCommand::Paste(_));
+    let user_input = matches!(
+        command,
+        PaneCommand::Key { .. } | PaneCommand::Paste(_) | PaneCommand::Text(_)
+    );
     let effect = send(pane, command)?;
     if let Some((physical, unshifted)) = press {
         routing.terminal_presses.push(HeldKey {
