@@ -71,7 +71,7 @@ def stop(process):
 
 
 def run_client(options, command, injector):
-    client = subprocess.Popen(["timeout", "--kill-after=2s", str(options.seconds), *command])
+    client = subprocess.Popen(command)
     deadline = time.monotonic() + options.seconds
     try:
         if injector is not None:
@@ -84,7 +84,9 @@ def run_client(options, command, injector):
                 if status == 0:
                     raise RuntimeError("client exited before the scheduled input")
                 return status
-        return client.wait()
+        return client.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return 124
     finally:
         stop(client)
 
@@ -108,7 +110,7 @@ def main():
     kwin = subprocess.Popen(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-kactivities",
                              "--no-global-shortcuts", "--socket", SOCKET,
                              "--width", "1280", "--height", "800", "--scale", str(options.scale)],
-                            env=env)
+                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 10
         while not (runtime / SOCKET).is_socket():

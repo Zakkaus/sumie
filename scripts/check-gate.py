@@ -346,6 +346,23 @@ def reserved_name(name):
     return name.replace("_", "-").removeprefix("sumie-") in FORBIDDEN_NAMES
 
 
+def line_count(source):
+    return source.count("\n") + bool(source and not source.endswith("\n"))
+
+
+def check_perf_records():
+    paths = ("REQUIREMENTS.md", "scripts/check-gate.py", "scripts/check-all.sh", "scripts/nested/run.py",
+             "scripts/negative-controls.py", "scripts/negative/perf.py", "scripts/perf/run.sh",
+             "scripts/perf/session.py", "scripts/perf/baseline.py", "scripts/perf/record.py",
+             "scripts/perf/test_record.py")
+    for path in paths:
+        if line_count((ROOT / path).read_text()) >= FILE_LIMIT:
+            print(f"perf file length: {path} must have fewer than {FILE_LIMIT} lines")
+            return 1
+    return subprocess.call([sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/perf",
+                            "-p", "test_*.py"], cwd=ROOT)
+
+
 def check_structure():
     data = json.loads(read_command("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"))
     packages = [pkg for pkg in data["packages"] if pkg["id"] in data["workspace_members"]]
@@ -378,7 +395,7 @@ def check_structure():
     for path in sorted(code_files):
         try:
             source = (ROOT / path).read_text(encoding="utf-8-sig")
-            lines = source.count("\n") + bool(source and not source.endswith("\n"))
+            lines = line_count(source)
             if lines > FILE_LIMIT:
                 errors.append(f"file length: {path}: {lines} lines exceeds {FILE_LIMIT}")
             if path in rust_sources:
@@ -492,7 +509,7 @@ def main():
         "settings-app-test": ("test", "--locked", "-p", "sumie", "settings_", "--message-format=json"),
     }
     parser = argparse.ArgumentParser()
-    parser.add_argument("gate", choices=("structure", "terminfo", "shell", "macos-quit", "macos-wake",
+    parser.add_argument("gate", choices=("structure", "terminfo", "shell", "perf-records", "macos-quit", "macos-wake",
                                          "macos-keys", "macos-shell", "macos-pasteboard", "macos-ime",
                                          "macos-routes", "linux-clipboard", "linux-panes", "panes", *FRAME_GATES,
                                          *LIFETIME_GATES, *commands))
@@ -537,6 +554,8 @@ def main():
             return check_linux_panes()
         if gate == "panes":
             return check_panes()
+        if gate == "perf-records":
+            return check_perf_records()
         if gate == "structure":
             return check_structure()
         if gate == "terminfo":

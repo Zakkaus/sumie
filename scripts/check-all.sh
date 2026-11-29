@@ -32,7 +32,7 @@ if [ "$fast" = false ] && [ "$(uname -s)" = Linux ] && command -v kwin_wayland >
 elif [ "$fast" = false ] && [ "$(uname -s)" = Linux ]; then
     echo 'check-all: panes skipped (no kwin_wayland)' >&2
 fi
-for gate in structure terminfo shell fmt clippy $macos_ci test $macos_window $panes; do
+for gate in structure terminfo shell perf-records fmt clippy $macos_ci test $macos_window $panes; do
     python3 "$scripts/check-gate.py" "$gate" || exit "$?"
 done
 python3 "$scripts/test-gates.py" || exit "$?"
