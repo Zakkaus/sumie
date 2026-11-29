@@ -78,6 +78,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
         edge = f"{name} -> {dep}"
         marker = f"dependencies: forbidden edge {edge}" if expected else "dependencies: scanned"
         probe(edge, "structure", manifest, edit, marker, expected)
+    probe("sumie-core -> wayland-client", "structure", CORE_MANIFEST,
+          append('''[target.'cfg(target_os = "freebsd")'.dependencies]\nwayland-client = "0.31"\n'''),
+          "dependencies: sumie-core external dependency wayland-client is not allowlisted")
     probe("missing unsafe forbid", "structure", CORE,
           replace_once("#![forbid(unsafe_code)]", "#![deny(unsafe_code)]"),
           f"unsafe: {CORE}: missing crate-level #![forbid(unsafe_code)]")
