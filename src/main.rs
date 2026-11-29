@@ -83,6 +83,17 @@ fn run() -> Result<()> {
         return macos::run_pasteboard();
     }
 
+    if args.next_if(|arg| arg == "--version").is_some() {
+        if args.next().is_some() {
+            return Err("--version takes no arguments".into());
+        }
+        return Ok(writeln!(
+            std::io::stdout().lock(),
+            "sumie {}",
+            env!("CARGO_PKG_VERSION")
+        )?);
+    }
+
     if args.next_if(|arg| arg == "config").is_some() {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if args.peek().is_none() {

@@ -15,7 +15,7 @@ body:
     id: version
     attributes:
       label: sumie version
-      description: Enter the release version from the archive or disk image name, or the commit if you built from source.
+      description: Paste the output of `sumie --version`.
     validations:
       required: true
   - type: input
