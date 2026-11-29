@@ -30,19 +30,28 @@ fn the_preedit_underline_spans_the_selected_clause() {
         let mut frame = view.frame(false, |_| None);
         let draw = frame.panes.next().unwrap().draw;
         let PixelRect { origin, size } = draw.cursor.unwrap().rect;
-        (origin[0], size)
+        (origin[0], size, draw.glyphs.len())
     };
-    let (start, whole) = underline(None);
+    let (start, whole, glyphs) = underline(None);
     assert_eq!(whole, [5 * cell[0], 2]);
-    for caret in [(6, 6), (7, 7)] {
-        assert_eq!(underline(Some(caret)), (start, whole), "caret {caret:?}");
-    }
     let offset = cell[0].cast_signed();
+    // A collapsed caret moves through the preedit, which keeps one underline mark per cell.
+    let caret = [cell[0].min(2), cell[1]];
+    for (byte, column) in [(0, 0), (3, 2), (6, 4), (7, 5)] {
+        assert_eq!(
+            underline(Some((byte, byte))),
+            (start + column * offset, caret, glyphs + 5),
+            "caret at byte {byte}"
+        );
+    }
     assert_eq!(
         underline(Some((3, 6))),
-        (start + 2 * offset, [2 * cell[0], 2])
+        (start + 2 * offset, [2 * cell[0], 2], glyphs)
     );
-    assert_eq!(underline(Some((6, 7))), (start + 4 * offset, [cell[0], 2]));
+    assert_eq!(
+        underline(Some((6, 7))),
+        (start + 4 * offset, [cell[0], 2], glyphs)
+    );
 }
 
 #[test]

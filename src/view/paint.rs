@@ -6,7 +6,7 @@ use std::sync::Arc;
 use sumie_core::CellRange;
 use sumie_core::graphics::Placement;
 use sumie_core::splits::Rect;
-use sumie_font::{FontStyle, FontSystem};
+use sumie_font::{Decoration, FontStyle, FontSystem};
 use sumie_render::{Cursor, CursorShape, DrawList, PixelRect, Rgba, Scroll};
 use sumie_vt::{CursorStyle, Rgb, Snapshot, codepoint_width, grapheme_width};
 
@@ -171,15 +171,23 @@ impl PanePainter<'_> {
             overlay,
             usize::from(banner.is_some()),
         );
-        if let Some((row, column, _)) = overlay {
+        if let Some((row, column, cells)) = overlay {
+            let color = rgba(snapshot.foreground);
             self.composition.draw(
                 self.font,
                 self.font_errors,
                 &mut self.pane.glyphs,
                 [column, row],
-                rgba(snapshot.foreground),
+                color,
                 FontStyle::default(),
             );
+            // A collapsed caret takes the cursor, so the underline is drawn as a text decoration.
+            if self.preedit_cursor.is_some_and(|(begin, end)| begin == end) {
+                let mut marks = Decorations::default();
+                for column in column..column + cells {
+                    marks.draw_mark(self, [column, row], 1, Decoration::Single, color);
+                }
+            }
         }
         self.tint_matches(snapshot, banner.is_some());
         if let Some(search_box) = self.pane.search_box {
@@ -274,6 +282,16 @@ impl PanePainter<'_> {
             }
             let [mut column, row] = [u32::from(cursor.column), u32::from(cursor.row)];
             let (origin, size, shape) = if let Some(Composed {
+                caret: Some(caret), ..
+            }) = overlay
+                && self.preedit_cursor.is_some_and(|(begin, end)| begin == end)
+            {
+                (
+                    self.origin([caret, row]),
+                    [self.cell[0].min(2), self.cell[1]],
+                    CursorShape::Solid,
+                )
+            } else if let Some(Composed {
                 underline: [start, width],
                 ..
             }) = overlay
