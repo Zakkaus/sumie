@@ -72,31 +72,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn file_drop_batch_combines_paths_and_discards_an_oversized_drop() {
+    fn file_drop_batch_combines_consecutive_paths() {
         use super::super::Queued;
-        use std::{collections::VecDeque, path::Path};
+        use std::collections::VecDeque;
 
         let mut batch = VecDeque::new();
-        for path in ["/first", "/second"] {
-            Queued::push_file(&mut batch, Path::new(path));
-        }
+        Queued::push_file(&mut batch, "/first".into());
+        Queued::push_file(&mut batch, "/second".into());
+        batch.push_back(Queued::FocusLost);
+        Queued::push_file(&mut batch, "/next".into());
         assert!(
-            matches!(batch.pop_front(), Some(Queued::DroppedFiles(Some(bytes)))
-                if bytes == b"'/first' '/second'")
+            matches!(&batch.pop_front(), Some(Queued::DroppedFiles(paths))
+            if *paths == ["/first", "/second"].map(std::path::PathBuf::from))
         );
-        Queued::push_file(&mut batch, Path::new("/prefix"));
-        Queued::push_file(&mut batch, Path::new(&"a".repeat(sumie_pty::INPUT_LIMIT)));
-        Queued::push_file(&mut batch, Path::new("/ignored"));
-        assert!(matches!(
-            batch.pop_front(),
-            Some(Queued::DroppedFiles(None))
-        ));
-        Queued::push_file(&mut batch, Path::new("/next"));
+        assert!(matches!(batch.pop_front(), Some(Queued::FocusLost)));
         assert!(
-            matches!(batch.pop_front(), Some(Queued::DroppedFiles(Some(bytes)))
-                if bytes == b"'/next'")
+            matches!(&batch.pop_front(), Some(Queued::DroppedFiles(paths)) if paths.len() == 1)
         );
-        assert!(batch.is_empty());
     }
 
     #[test]

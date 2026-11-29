@@ -30,6 +30,11 @@ impl Platform {
         self.event_loop.dispatch(timeout, &mut self.state)
     }
 
+    /// Drain events before the next dispatch or presentation.
+    pub fn drain_events(&mut self) -> impl Iterator<Item = Event> + '_ {
+        self.state.events.drain(..)
+    }
+
     /// Exchange an empty reusable queue for this dispatch's events. Events
     /// generated while handling the batch stay queued until the next dispatch.
     pub fn swap_events(&mut self, batch: &mut VecDeque<Event>) {
@@ -50,7 +55,13 @@ impl Platform {
         let proxy = offer.0.inner().clone();
         self.state.queue_clipboard_read(
             max_bytes,
-            move |data| offer.complete(data, recipient),
+            move |data| {
+                offer.0.finish();
+                (!data.is_empty()).then_some(Event::FileUriList {
+                    data,
+                    generation: recipient,
+                })
+            },
             |writer| receive_to_fd(&proxy, URI_LIST.into(), writer),
         )
     }
@@ -58,13 +69,6 @@ impl Platform {
 
 /// A pending file transfer. SCTK leaves destruction of a dropped offer to the receiver.
 pub struct FileDrop(DragOffer);
-
-impl FileDrop {
-    fn complete(self, data: Vec<u8>, generation: u64) -> Option<Event> {
-        self.0.finish();
-        (!data.is_empty()).then_some(Event::FileUriList { data, generation })
-    }
-}
 
 impl Drop for FileDrop {
     fn drop(&mut self) {

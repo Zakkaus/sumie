@@ -11,9 +11,6 @@ impl Terminal {
     /// # Errors
     /// Returns an error if Ghostty cannot query mode 2004 or encode the text.
     pub fn encode_paste(&self, mut text: String) -> Result<Vec<u8>, Error> {
-        if text.is_empty() {
-            return Ok(Vec::new());
-        }
         let bracketed = self.bracketed_paste()?;
         if bracketed && text.contains(PASTE_END) {
             text = text.replace(PASTE_END, "");

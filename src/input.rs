@@ -1,5 +1,3 @@
-use std::path::Path;
-#[cfg(any(target_os = "linux", test))]
 use std::path::PathBuf;
 
 use sumie_core::mouse::{Button, MouseEvent, MousePhase, SelectStep};
@@ -212,53 +210,41 @@ impl Routing {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+/// Quote each path for POSIX shells and fish, or return nothing if one cannot be pasted
+/// intact or the drop exceeds the PTY input limit.
 pub(crate) fn quote_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<u8> {
     let mut out = Vec::new();
     for path in paths {
-        if !append_quoted_path(&mut out, &path) {
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let escaped = bytes
+            .iter()
+            .filter(|&&byte| matches!(byte, b'\'' | b'\\'))
+            .count();
+        let base = bytes.len() + 2 + usize::from(!out.is_empty());
+        if base + 3 * escaped > sumie_pty::INPUT_LIMIT - out.len()
+            || bytes.utf8_chunks().any(|chunk| {
+                chunk
+                    .valid()
+                    .chars()
+                    .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\r' | '\n'))
+            })
+        {
             return Vec::new();
         }
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.push(b'\'');
+        for &byte in bytes {
+            if matches!(byte, b'\'' | b'\\') {
+                out.extend_from_slice(&[b'\'', b'\\', byte, b'\'']);
+            } else {
+                out.push(byte);
+            }
+        }
+        out.push(b'\'');
     }
     out
-}
-
-/// Append one path, or reject the entire drop if it cannot be pasted intact.
-pub(crate) fn append_quoted_path(out: &mut Vec<u8>, path: &Path) -> bool {
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let base = bytes.len() + 2 + usize::from(!out.is_empty());
-    let room = sumie_pty::INPUT_LIMIT - out.len();
-    if base > room
-        || bytes.utf8_chunks().any(|chunk| {
-            chunk
-                .valid()
-                .chars()
-                .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\r' | '\n'))
-        })
-    {
-        return false;
-    }
-    let escaped = bytes
-        .iter()
-        .filter(|&&byte| matches!(byte, b'\'' | b'\\'))
-        .count();
-    if base + 3 * escaped > room {
-        return false;
-    }
-    out.reserve(base + 3 * escaped);
-    if !out.is_empty() {
-        out.push(b' ');
-    }
-    out.push(b'\'');
-    for &byte in bytes {
-        if matches!(byte, b'\'' | b'\\') {
-            out.extend_from_slice(&[b'\'', b'\\', byte, b'\'']);
-        } else {
-            out.push(byte);
-        }
-    }
-    out.push(b'\'');
-    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

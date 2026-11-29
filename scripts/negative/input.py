@@ -65,7 +65,7 @@ def file_drop_controls():
           replace_once(r"if matches!(byte, b'\'' | b'\\') {", r"if byte == b'\'' {"),
           "test input::tests::file_drop_paths_round_trip_as_shell_arguments ... FAILED")
     probe("a drop can exceed the quoted size limit", "test", "src/input.rs",
-          replace_once("if base + 3 * escaped > room {", "if base > room {"),
+          replace_once("base + 3 * escaped >", "base >"),
           "test input::tests::file_drop_discards_the_prefix_if_quoting_exceeds_the_limit ... FAILED")
     probe("a file drop reaches the PTY during search", "test", "src/app/pane_input.rs",
           replace_once("pane.search.is_some() || bytes.contains", "bytes.contains"),
@@ -90,8 +90,9 @@ def file_drop_controls():
               "test app::tabs::tests::confirm::file_drop_pastes_once_into_its_original_pane ... FAILED")
     elif sys.platform == "darwin":
         probe("consecutive dropped files arrive as separate pastes", "test", "src/macos/window.rs",
-              replace_once("if !matches!(batch.back(), Some(Self::DroppedFiles(_))) {", "{"),
-              "test macos::window::native::tests::file_drop_batch_combines_paths_and_discards_an_oversized_drop ... FAILED")
+              replace_once("Some(Self::DroppedFiles(paths)) = batch.back_mut()",
+                           "Some(Self::DroppedFiles(paths)) = None::<&mut Self>"),
+              "test macos::window::native::tests::file_drop_batch_combines_consecutive_paths ... FAILED")
 
 
 def input_controls():

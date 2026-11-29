@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "linux")]
-use std::{collections::VecDeque, fmt};
+use std::fmt;
 
 #[cfg(target_os = "linux")]
 use sumie_wayland::{CursorRect, Event, Platform};
@@ -17,17 +17,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         height: 18,
     });
     let mut redraw = false;
-    let mut batch = VecDeque::new();
 
     loop {
         platform.dispatch(None)?;
-        platform.swap_events(&mut batch);
-        for event in batch.drain(..) {
+        for event in platform.drain_events() {
             log_event(&event);
             match event {
                 Event::Resized { .. } => redraw = true,
                 Event::CloseRequested => return Ok(()),
-                Event::FileDrop(offer) => platform.read_file_drop(offer, 1 << 20, 0)?,
                 _ => {}
             }
         }
