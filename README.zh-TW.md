@@ -48,7 +48,7 @@ macOS 版終端機使用 Metal，並讀取與 Linux 版相同路徑的 `sumie.to
 
 在兩個平台上，視窗有鍵盤焦點時，目前窗格的程式可透過 OSC 52 將最多 1 MiB 的解碼資料寫入一般剪貼簿；macOS 只接受 UTF-8。sumie 不允許透過 OSC 52 讀取剪貼簿。OSC 0 與 OSC 2 會移除控制字元和 Unicode 格式字元，再更新視窗標題。CSI 22 與 CSI 23 可儲存和還原標題，最多保留 10 筆。
 
-在 Wayland 上，程式可從未顯示於作用中視窗的窗格送出桌面通知。在兩個平台上，OSC 9;4 都可在分頁列顯示進度；只有一個分頁時，進度會顯示在視窗頂端。
+在 Wayland 上，程式可從未顯示於作用中視窗的窗格送出桌面通知（OSC 9 與 OSC 777）。macOS 版 0.1 會忽略這些通知。在兩個平台上，OSC 9;4 都可在分頁列顯示進度；只有一個分頁時，進度會顯示在視窗頂端。
 
 滾輪與觸控板會以裝置畫素為單位平順捲動歷史記錄，觸控板在手指離開後還會順勢滑行一小段。目前窗格顯示搜尋列或設定檔提示列時，或在 `[scroll]` 設定 `smooth = false` 時，歷史記錄會逐行捲動（`smooth` 預設為 `true`）。滾輪每格捲動的行數由 `[scroll]` 的 `wheel-lines` 設定（預設 3）。
 
@@ -83,7 +83,7 @@ cp -R share/. "${XDG_DATA_HOME:-$HOME/.local/share}/"
 
 請確認桌面工作階段的 `PATH` 包含 `~/.local/bin`。
 
-Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式；找不到 Vulkan 介面卡時改用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。設定 `SUMIE_GPU_BACKEND=gl` 可直接使用 OpenGL ES 3。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
+Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式。找不到 Vulkan 介面卡時，sumie 會嘗試使用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。若要略過 Vulkan，請設定 `SUMIE_GPU_BACKEND=gl`。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
 
 **macOS。** `sumie-VERSION-aarch64-macos.dmg` 僅適用於 Apple 晶片。開啟後將 `sumie.app` 拖曳到「應用程式」。此 App 使用臨時簽章（ad-hoc），並非 Developer ID 簽章，也未經公證，因此下載後會被 macOS 隔離。請擇一處理：
 
