@@ -301,6 +301,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
                        "sumie_set_thumbnail_rows(self.raw, rows.min(0))"),
           "test tests::kitty_thumbnails_size_and_advance_before_rendering ... FAILED")
     if sys.platform.startswith("linux"):
+        probe("Linux reports a tracked left press before release", "test", "crates/sumie-core/src/mouse.rs",
+              replace_once("self.held_back = Some(event);", "if self.platform == Platform::Linux { return Dispatch::Press(button); } self.held_back = Some(event);"),
+              "test tests::tracked_left_click_and_drag ... FAILED")
         probe("Kitty file transfer accepts hard links", "test", "crates/sumie-vt/src/image_file.zig",
               replace_once(" or stat.nlink != 1", ""),
               "Kitty hard-link query returned OK")
@@ -313,9 +316,6 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           "test selection::tests::drag_selects_whole_cell_groups ... FAILED")
     probe("alternate scroll on primary screen", "test", "crates/sumie-core/src/mouse.rs",
           replace_once("modes.alternate && modes.alternate_scroll", "modes.alternate_scroll"),
-          "test mouse::tests::routes_mouse_by_mode_and_gesture ... FAILED")
-    probe("mouse tracking bypass ignores Shift", "test", "crates/sumie-core/src/mouse.rs",
-          replace_once("modes.tracking && !event.modifiers.shift", "modes.tracking"),
           "test mouse::tests::routes_mouse_by_mode_and_gesture ... FAILED")
     probe("double click remains cell-wise", "test", "crates/sumie-core/src/mouse.rs",
           replace_once("Some((_, _, _, SelectionUnit::Cell)) => SelectionUnit::Word,",

@@ -276,8 +276,8 @@ def macos_controls():
               "test mouse::tests::another_button_drops_a_held_back_press ... FAILED")
         probe("report a tracking press before it becomes a click or a drag", "macos-keys",
               "crates/sumie-core/src/mouse.rs",
-              replace_once("                if left && modes.tracking && !event.modifiers.alt && event.over_grid =>\n",
-                           "                if false =>\n"),
+              replace_once("self.held_back = Some(event);\n            return Dispatch::Ignore;",
+                           "return Dispatch::Press(button);"),
               "keys: tracking: recorded")
         probe("copy on a drag release", "macos-pasteboard", "crates/sumie-core/src/lib.rs",
               replace_once("        matches!(self, Self::Linux)\n", "        true\n"),

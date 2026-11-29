@@ -1,4 +1,4 @@
-use sumie_core::{KeyAction, graphics::Placement};
+use sumie_core::{CellPosition, KeyAction, graphics::Placement};
 
 use super::{Gpu, PaneState, Result, Session, View, WindowOps};
 use crate::input::Routing;
@@ -13,15 +13,20 @@ pub(super) struct Viewer {
     presented: bool,
 }
 
+#[derive(PartialEq)]
+enum ClickAt {
+    Thumbnail(CellPosition),
+    Viewer(Position),
+}
+
 #[derive(Default)]
 pub(super) struct Click {
-    pressed: Option<(Position, [u64; 3])>,
+    pressed: Option<(ClickAt, [u64; 3])>,
 }
 
 impl Click {
     /// Track the click alongside selection so a drag can select text from a thumbnail.
-    fn clicked(&mut self, phase: Phase, position: Position, hit: Option<&Placement>) -> bool {
-        let target = hit.map(|p| (position, p.storage_key));
+    fn clicked(&mut self, phase: Phase, target: Option<(ClickAt, [u64; 3])>) -> bool {
         match phase {
             Phase::Press(Button::Left, _) => self.pressed = target,
             Phase::Motion if self.pressed == target => (),
@@ -47,7 +52,20 @@ impl Click {
         } else {
             pane.thumbnail_at(view, event.position, event.modifiers)
         };
-        if self.clicked(event.phase, event.position, hit) {
+        let target = hit.and_then(|p| {
+            let at = if open {
+                ClickAt::Viewer(event.position)
+            } else {
+                let (cell, _, inside) =
+                    view.pointer_position(event.position, pane.rect, pane.scroll.shown());
+                if !inside {
+                    return None;
+                }
+                ClickAt::Thumbnail(cell)
+            };
+            Some((at, p.storage_key))
+        });
+        if self.clicked(event.phase, target) {
             if open {
                 self.dismiss(pane, Some((view, routing, window)));
             } else {
@@ -112,7 +130,7 @@ impl PaneState {
             && !modifiers.control
             && !modifiers.alt
             && !modifiers.super_key
-            && modifiers.shift == self.pane.mouse_tracking()
+            && !modifiers.shift
     }
 
     fn viewer_removed(&mut self) -> Result<bool> {
