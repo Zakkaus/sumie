@@ -427,6 +427,8 @@ impl Model {
                 true
             }
             Err(error) => {
+                #[cfg(test)]
+                eprintln!("save of {} failed: {error:?}", option.info.path);
                 self.error = Some(self.write_error(index, &error));
                 if matches!(
                     error,
