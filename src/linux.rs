@@ -26,6 +26,7 @@ pub(crate) struct LinuxWindow {
     batch: VecDeque<sumie_wayland::Event>,
     copy_serial: Option<u32>,
     notifier: notify::Notifier,
+    reduce_motion: notify::ReduceMotion,
 }
 
 impl LinuxWindow {
@@ -37,6 +38,7 @@ impl LinuxWindow {
             batch: VecDeque::new(),
             copy_serial: None,
             notifier: notify::Notifier::new(),
+            reduce_motion: notify::ReduceMotion::new(),
         })
     }
 
@@ -103,6 +105,10 @@ impl FrameWindow for LinuxWindow {
 impl WindowOps for LinuxWindow {
     fn click_interval() -> Option<u32> {
         sumie_wayland::double_click_interval()
+    }
+
+    fn reduce_motion(&self) -> bool {
+        self.reduce_motion.get()
     }
 
     fn hostname() -> Result<String> {

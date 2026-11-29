@@ -1,5 +1,6 @@
-//! The few D-Bus messages sumie sends, in little-endian wire format: SASL EXTERNAL, `Hello` and
-//! `org.freedesktop.Notifications.Notify`. Not a general client.
+//! The few D-Bus messages sumie sends, in little-endian wire format: SASL EXTERNAL, `Hello`,
+//! `org.freedesktop.Notifications.Notify` and `org.freedesktop.portal.Settings.ReadOne`. Not a
+//! general client.
 
 use std::fmt::Write as _;
 
@@ -71,12 +72,13 @@ impl Writer {
 struct Call<'a> {
     destination: &'a str,
     path: &'a str,
+    interface: &'a str,
     member: &'a str,
     signature: &'a str,
 }
 
-/// A method call on the interface named like its destination. `body` was marshaled from an
-/// 8-byte boundary, which is where it starts in the message.
+/// A method call. `body` was marshaled from an 8-byte boundary, which is where it starts in the
+/// message.
 fn call(serial: u32, target: &Call, body: &[u8]) -> Vec<u8> {
     let mut out = Writer::default();
     out.0.extend_from_slice(&[b'l', METHOD_CALL, 0, 1]);
@@ -84,7 +86,7 @@ fn call(serial: u32, target: &Call, body: &[u8]) -> Vec<u8> {
     out.u32(serial);
     out.u32(0);
     out.field(FIELD_PATH, 'o', target.path);
-    out.field(FIELD_INTERFACE, 's', target.destination);
+    out.field(FIELD_INTERFACE, 's', target.interface);
     out.field(FIELD_MEMBER, 's', target.member);
     out.field(FIELD_DESTINATION, 's', target.destination);
     if !target.signature.is_empty() {
@@ -101,6 +103,7 @@ pub(super) fn hello(serial: u32) -> Vec<u8> {
     let target = Call {
         destination: "org.freedesktop.DBus",
         path: "/org/freedesktop/DBus",
+        interface: "org.freedesktop.DBus",
         member: "Hello",
         signature: "",
     };
@@ -138,10 +141,35 @@ pub(super) fn notify(serial: u32, summary: &str, body: &str) -> Vec<u8> {
     let target = Call {
         destination: NOTIFICATIONS,
         path: "/org/freedesktop/Notifications",
+        interface: NOTIFICATIONS,
         member: "Notify",
         signature: "susssasa{sv}i",
     };
     call(serial, &target, &args.0)
+}
+
+pub(super) fn read_one(serial: u32, namespace: &str, key: &str) -> Vec<u8> {
+    let mut args = Writer::default();
+    args.string(namespace);
+    args.string(key);
+    let target = Call {
+        destination: "org.freedesktop.portal.Desktop",
+        path: "/org/freedesktop/portal/desktop",
+        interface: "org.freedesktop.portal.Settings",
+        member: "ReadOne",
+        signature: "ss",
+    };
+    call(serial, &target, &args.0)
+}
+
+/// The `u` in a `ReadOne` reply, whose body is one variant.
+pub(super) fn read_one_value(message: &[u8]) -> Option<u32> {
+    let fields = u32::from_le_bytes(message.get(12..16)?.try_into().ok()?);
+    let body = message.get(16 + usize::try_from(fields).ok()?.next_multiple_of(8)..)?;
+    if body.get(..3)? != b"\x01u\0" {
+        return None;
+    }
+    Some(u32::from_le_bytes(body.get(4..8)?.try_into().ok()?))
 }
 
 /// The `reply_serial` header field of a complete message, if it has one.
@@ -226,10 +254,10 @@ mod tests {
     }
 
     /// A reply or signal as the bus sends it: a destination, then `reply_serial` when given.
-    fn incoming(kind: u8, reply_serial: Option<u32>) -> Vec<u8> {
+    fn incoming(kind: u8, reply_serial: Option<u32>, body: &[u8]) -> Vec<u8> {
         let mut out = Writer::default();
         out.0.extend_from_slice(&[b'l', kind, 0, 1]);
-        out.u32(0);
+        out.u32(u32::try_from(body.len()).expect("short body"));
         out.u32(9);
         out.u32(0);
         out.field(FIELD_DESTINATION, 's', ":1.5");
@@ -242,6 +270,7 @@ mod tests {
         let fields = u32::try_from(out.0.len() - 16).expect("short header");
         out.0[12..16].copy_from_slice(&fields.to_le_bytes());
         out.align(8);
+        out.0.extend_from_slice(body);
         out.0
     }
 
@@ -253,11 +282,23 @@ mod tests {
             (SIGNAL, None, None),
         ];
         for (kind, serial, expected) in table {
-            let message = incoming(kind, serial);
+            let message = incoming(kind, serial, &[]);
             assert_eq!(frame(&message), Some((message.len(), kind)));
             assert_eq!(reply_serial(&message), expected, "type {kind}");
         }
-        assert_eq!(reply_serial(&incoming(2, Some(7))[..20]), None);
+        assert_eq!(reply_serial(&incoming(2, Some(7), &[])[..20]), None);
+    }
+
+    #[test]
+    fn read_one_asks_the_portal_and_its_reply_yields_the_u32() {
+        let message = read_one(4, "org.freedesktop.appearance", "reduced-motion");
+        assert_eq!(frame(&message), Some((message.len(), METHOD_CALL)));
+        let expected: &[u8] = b"\x1a\0\0\0org.freedesktop.appearance\0\0\x0e\0\0\0reduced-motion\0";
+        assert!(message.ends_with(expected));
+        let unsigned = b"\x01u\0\0\x01\0\0\0";
+        assert_eq!(read_one_value(&incoming(2, Some(4), unsigned)), Some(1));
+        let text = b"\x01s\0\0\x01\0\0\0\x31\0";
+        assert_eq!(read_one_value(&incoming(2, Some(4), text)), None);
     }
 
     #[test]
