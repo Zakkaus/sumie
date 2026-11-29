@@ -242,6 +242,26 @@ fn rejected_paste_key_and_ime_commit_ring_the_input_bell() {
     }
 }
 
+#[test]
+fn a_query_reply_over_the_input_limit_is_dropped_whole() {
+    use sumie_pty::INPUT_LIMIT;
+
+    let mut window = TestWindow::default();
+    for queued in [0, INPUT_LIMIT - 1] {
+        let mut session = session(&mut window, &sumie_config::Config::default());
+        let pane = &mut session.active_mut().pane;
+        pane.pty.enqueue_input(&vec![b'x'; queued]).unwrap();
+        // Primary device attributes, whose reply needs more than the one free byte.
+        pane.terminal.write(b"\x1b[c");
+        pane.drain_output(None).unwrap();
+        let room = INPUT_LIMIT - queued;
+        assert_eq!(
+            pane.pty.enqueue_input(&vec![b'!'; room]).is_ok(),
+            queued > 0
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn queued_ime_commit_reaches_the_original_pane() {
