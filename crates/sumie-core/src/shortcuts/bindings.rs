@@ -83,9 +83,15 @@ pub const BINDINGS: &[Binding] = {
 
 impl Shortcuts {
     /// Replace overrides without changing ownership of keys already held down.
+    /// Chords this platform cannot press are dropped, so they keep the default.
     pub fn set_bindings(&mut self, bindings: impl IntoIterator<Item = (Chord, Shortcut)>) {
         self.bindings.clear();
-        self.bindings.extend(bindings);
+        let platform = self.platform;
+        self.bindings.extend(
+            bindings
+                .into_iter()
+                .filter(|(chord, _)| chord.is_supported_on(platform)),
+        );
     }
 
     pub(super) fn configured_shortcut(
@@ -97,7 +103,6 @@ impl Shortcuts {
     ) -> Option<Shortcut> {
         if !self.bindings.is_empty()
             && let Some(chord) = Chord::from_event(physical, symbol, mods)
-            && chord.is_supported_on(self.platform)
             && let Some(&(_, action)) = self.bindings.iter().find(|&&(key, _)| key == chord)
         {
             if has_splits

@@ -1,5 +1,6 @@
 use super::{
-    KeyAction, KeyCode as K, KeyModifiers, PhysicalKey, Platform, Shortcut, Shortcuts, letter_chord,
+    Chord, KeyAction, KeyCode as K, KeyModifiers, PhysicalKey, Platform, Shortcut, Shortcuts,
+    letter_chord,
 };
 use crate::TabAction;
 
@@ -58,6 +59,26 @@ fn super_never_matches_a_shortcut() {
             shortcuts.match_key(physical, symbol, modifiers, KeyAction::Press, true, primary);
         assert!(matches!(matched, Ok(Some(_))), "{code:?} did not match");
     }
+}
+
+#[test]
+fn a_super_override_on_linux_keeps_the_default() {
+    // A config synced from a Mac stores Cmd as Super, which Linux never matches.
+    let mut shortcuts = Shortcuts::new(Platform::Linux);
+    shortcuts.set_bindings([(Chord::parse("Super+K").unwrap(), Shortcut::Copy)]);
+    let ctrl_shift = KeyModifiers {
+        control: true,
+        shift: true,
+        ..KeyModifiers::default()
+    };
+    let super_key = KeyModifiers {
+        super_key: true,
+        ..KeyModifiers::default()
+    };
+    let copy = press(&mut shortcuts, K::KeyC, Some('C'), ctrl_shift, false);
+    assert_eq!(label(copy), "copy");
+    let ignored = press(&mut shortcuts, K::KeyK, Some('k'), super_key, false);
+    assert_eq!(label(ignored), "none");
 }
 
 fn press(
