@@ -250,7 +250,16 @@ pub fn defaults_toml() -> String {
         writeln!(text, "\n[{table}]").expect("writing to a String is infallible");
         let (_, fields) = split(&schema["properties"]);
         for (key, leaf) in fields {
-            write_default(&mut text, key, leaf);
+            // A binding's default chord depends on the platform, so the schema has none. It stays
+            // commented: setting it would turn off the action's other built-in chords.
+            match crate::keybinds::binding(key).filter(|_| table == "keybinds") {
+                Some(binding) => {
+                    let chord = binding.default_on(sumie_core::Platform::current());
+                    writeln!(text, "# {}\n# {key} = \"{chord}\"", binding.label)
+                        .expect("writing to a String is infallible");
+                }
+                None => write_default(&mut text, key, leaf),
+            }
         }
     }
     text
@@ -353,6 +362,18 @@ mod tests {
             .collect();
         assert_eq!(values, ["auto", "en", "zh-TW", "zh-CN", "ja"]);
         assert_eq!(find("language").default, Some("auto".into()));
+    }
+
+    #[test]
+    fn defaults_list_each_binding_with_its_platform_chord() {
+        let text = defaults_toml();
+        let keybinds = &text[text.find("\n[keybinds]\n").unwrap()..];
+        for binding in sumie_core::BINDINGS {
+            let chord = binding.default_on(sumie_core::Platform::current());
+            let entry = format!("\n# {}\n# {} = \"{chord}\"\n", binding.label, binding.id);
+            assert!(keybinds.contains(&entry), "{entry}");
+        }
+        assert!(!keybinds.contains("(unset)"), "{keybinds}");
     }
 
     #[test]
