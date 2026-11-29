@@ -60,6 +60,8 @@ for package in linked:
     notices.append((f"{package['name']} {package['version']}", root, ["LICENSE*", "COPYING*"]))
 zig_root = Path(re.search(r'\.lib_dir = "([^"]+)"', zig)[1]).parent
 notices.append(("Zig compiler_rt and standard library", zig_root, ["LICENSE"]))
+# uucode's LICENSE.md points to two files its release archive leaves out.
+notices.append(("uucode Unicode data and UTF-8 decoder", Path("third_party/licenses"), ["uucode-LICENSE_*"]))
 for title, root, patterns in notices:
     paths = sorted(path for pattern in patterns for path in root.glob(pattern))
     if not paths:
