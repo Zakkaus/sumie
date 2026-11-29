@@ -1,4 +1,4 @@
-use super::{Event, PasteQueue, VecDeque, text_mime};
+use super::{Event, PasteQueue, VecDeque, clipboard_text, text_mime};
 
 #[test]
 fn paste_results_keep_request_order_after_failure() {
@@ -30,4 +30,11 @@ fn paste_results_keep_request_order_after_failure() {
 fn empty_mime_list_is_unknown_not_unsupported() {
     assert_eq!(text_mime(&[]), Some("text/plain;charset=utf-8"));
     assert_eq!(text_mime(&["image/png".into()]), None);
+}
+
+#[test]
+fn an_empty_or_invalid_read_pastes_nothing() {
+    assert_eq!(clipboard_text(Vec::new()), None);
+    assert_eq!(clipboard_text(vec![0xff]), None);
+    assert_eq!(clipboard_text(b"x".to_vec()).as_deref(), Some("x"));
 }
