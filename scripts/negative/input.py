@@ -143,7 +143,7 @@ def input_controls():
 def scheme_controls():
     model = "crates/sumie-settings/src/model.rs"
     value = "crates/sumie-settings/src/value.rs"
-    save = "save_keys(main, source, &changes).map(|_| ())"
+    save = "save_keys(main, source, &changes)"
     for label, path, old, new, test in (
         ("both arrows cycle in the same direction", model,
          "Key::Left => self.step(false),", "Key::Left => self.step(true),",

@@ -135,7 +135,7 @@ pub fn save(
 }
 
 /// Apply several edits to the same file with one validation and replacement.
-/// `changes` must be nonempty. Each distinct key must still belong to `snapshot`, as in [`save`].
+/// Each distinct key must still belong to `snapshot`, as in [`save`].
 ///
 /// # Panics
 /// Panics if no changes are supplied.

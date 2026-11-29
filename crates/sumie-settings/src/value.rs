@@ -156,7 +156,7 @@ fn write_scheme(
         }
     }
     for (index, (source, changes)) in files.into_iter().enumerate() {
-        if let Err(error) = save_keys(main, source, &changes).map(|_| ()) {
+        if let Err(error) = save_keys(main, source, &changes) {
             return Err(((index != 0).then(|| source.path.clone()), error));
         }
     }
