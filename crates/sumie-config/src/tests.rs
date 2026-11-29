@@ -207,7 +207,7 @@ fn assert_scroll(config: &Config) {
 fn assert_defaults(config: Config) {
     assert_scroll(&config);
     assert_eq!(config.minimum_contrast().to_bits(), 1.1_f32.to_bits());
-    assert_eq!(config.window.padding(), [8, 6]);
+    assert_eq!(config.window.padding(), [4, 6]);
     assert_eq!(
         config.window.background_opacity().to_bits(),
         1.0_f32.to_bits()

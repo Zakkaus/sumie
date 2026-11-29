@@ -105,7 +105,7 @@ minimum-contrast = 1.1 # 設為 1.0 可停用文字對比校正
 scrollback-limit = 50000000
 
 [window]
-padding-x = 8
+padding-x = 4
 padding-y = 6
 
 [font]
@@ -132,7 +132,7 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 
 | `[window]` 設定 | 預設值 | 說明 |
 | --- | ---: | --- |
-| `padding-x` | `8` | 各窗格左右兩側的內距，以邏輯畫素為單位。 |
+| `padding-x` | `4` | 各窗格左右兩側的內距，以邏輯畫素為單位。 |
 | `padding-y` | `6` | 各窗格上下兩側的內距，以邏輯畫素為單位。 |
 | `background-opacity` | `1.0` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。 |
 | `background-blur` | `false` | 若 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，開啟此設定即可模糊半透明視窗後方的內容。不支援時仍可使用透明背景。 |

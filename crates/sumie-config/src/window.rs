@@ -76,7 +76,7 @@ impl Window {
 }
 
 const fn default_padding_x() -> u16 {
-    8
+    4
 }
 
 const fn default_padding_y() -> u16 {
