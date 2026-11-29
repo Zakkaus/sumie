@@ -44,10 +44,8 @@ const DRAIN: usize = 2 * frame::MAX_BODY;
 #[derive(Debug)]
 pub(super) enum Update {
     Settings(Config),
-    /// The banner for an invalid settings file; the active settings stay.
+    /// The banner for an invalid settings file, or a watcher fault; the active settings stay.
     Diagnostic(String),
-    /// Why the watcher stopped, for the log; the active settings stay.
-    Fault(String),
 }
 
 /// The app's side of the watcher child. Call [`Reload::service`] on every `Event::Ready`.
@@ -119,7 +117,10 @@ impl Reload {
                 }
             }
             if let Some(fault) = fault {
-                updates.push(Update::Fault(fault));
+                tracing::warn!("configuration watcher stopped: {fault}");
+                let text =
+                    Locale::from_language(Language::default()).text("banner.watcher-stopped");
+                updates.push(Update::Diagnostic(text.to_owned()));
                 self.close(watches)?;
             }
             if self.reaped {
