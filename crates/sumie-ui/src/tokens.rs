@@ -27,6 +27,7 @@ pub(super) const UNDERLINE_INSET: u32 = 2;
 pub const LABEL_PX: f32 = 12.5;
 pub const LABEL_WEIGHT: u16 = 400;
 pub const NUMBER_PX: f32 = 11.0;
+pub const SEARCH_COLUMNS: u32 = 42;
 
 // Sumie-local tints for chrome derived from the terminal colors.
 pub(super) const LINK_HINT_ALPHA: u8 = 128;
@@ -41,6 +42,7 @@ pub(super) const TAB_EDGE_ALPHA: u8 = 89;
 pub(super) const CLOSE_HOVER_ALPHA: u8 = 31;
 pub(super) const CLOSE_MARK_ALPHA: u8 = 179;
 pub(super) const PLUS_ALPHA: u8 = 140;
+pub const SEARCH_MATCH: [u8; 3] = [255, 183, 71];
 
 // Generic families from the Astryx font stacks.
 pub const LABEL_FAMILY: &str = "sans-serif";

@@ -131,6 +131,17 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           lambda source: replace_once("tokens::TAB_SURFACE_DARK_ALPHA", "56")(
               replace_once("tokens::TAB_SURFACE_LIGHT_ALPHA", "10")(source)),
           "ui tokens: crates/sumie-ui/src/palette.rs: numeric styling argument to tint_over")
+    probe("literal search match tint", "structure", "src/view/overlays.rs",
+          replace_once("SEARCH_MATCH.map(", "[255, 183, 71].map("),
+          "ui tokens: src/view/overlays.rs: color literal [255, 183, 71]")
+    probe("literal search width", "structure", "src/view/overlays.rs",
+          replace_once("let width = cols.min(SEARCH_COLUMNS)",
+                       "const WIDTH: u32 = 42;\n        let width = cols.min(WIDTH)"),
+          "ui tokens: src/view/overlays.rs: numeric constant WIDTH")
+    probe("black, white and test values", "structure", "src/view/overlays.rs",
+          append("const _: [u8; 4] = [0, 0, 0, 255];\n"
+                 "#[cfg(test)]\nmod tests {\n    const WIDTH: u32 = 42;\n    const _: [u8; 3] = [1, 2, 3];\n}\n"),
+          "names: scanned", expected=0)
     probe("forbidden crate name", "structure", RENDER_MANIFEST, append('[lib]\nname = "common"\n'),
           "names: forbidden crate name common")
     probe("legal lookalike names", "structure", CORE,

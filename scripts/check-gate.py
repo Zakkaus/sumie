@@ -38,6 +38,8 @@ WAYLAND_LIB = WAYLAND_DIR / "src/lib.rs"
 WAYLAND_HANDLE = WAYLAND_DIR / "src/platform.rs"
 RAW_WINDOW_BORROW = "unsafe { WindowHandle : : borrow_raw ( raw ) }".split()
 PTY_DIR = Path("crates/sumie-pty")
+UI_DIRS = (Path("crates/sumie-ui/src"), Path("src/view"))
+TEST_MODULE = "# [ cfg ( test ) ] mod".split()
 PTY_LIB = PTY_DIR / "src/lib.rs"
 PTY_SPAWN = PTY_DIR / "src/spawn.rs"
 STRAY_FD_BORROW = "unsafe { BorrowedFd : : borrow_raw ( fd ) }".split()
@@ -132,16 +134,37 @@ def call_args(tokens, opening):
         depth += (token in ("(", "[", "{")) - (token in (")", "]", "}"))
 
 
+def color_literal(tokens, start):
+    # `[r, g, b]` or `[r, g, b, a]` of integer literals; black, white and their alphas pass.
+    for length in (3, 4):
+        end = start + 2 * length
+        channels = tokens[start + 1:end:2]
+        if (tokens[end:end + 1] == ["]"] and set(tokens[start + 2:end:2]) == {","}
+                and all(channel[:1].isdigit() for channel in channels)
+                and not set(channels) <= {"0", "255"}):
+            return channels
+    return None
+
+
 def check_ui_tokens(path, tokens):
-    # Only styling inputs at known call sites, not indices or geometry arithmetic.
-    if path.parts[:3] != ("crates", "sumie-ui", "src") or path.name in ("tokens.rs", "tests.rs"):
+    # Only styling inputs: numbers at known call sites, color arrays and numeric constants,
+    # not indices or geometry arithmetic. Test modules may use any value.
+    ui = path.is_relative_to(UI_DIRS[0])
+    if (not any(path.is_relative_to(d) for d in UI_DIRS) and path != Path("src/view.rs")
+            or path.name in ("tokens.rs", "tests.rs") or "tests" in path.parts):
         return
-    style_arg = {"black": 0, "px": 0, "scaled": 0, "tint_over": 2}
+    style_arg = {"black": 0, "px": 0, "scaled": 0, "tint_over": 2} if ui else {}
     for i, token in enumerate(tokens):
+        if tokens[i:i + len(TEST_MODULE)] == TEST_MODULE:
+            return
         if token in style_arg:
             for index, arg in enumerate(call_args(tokens, i + 1)):
                 if index == style_arg[token] and any(part[0].isdigit() for part in arg):
                     yield f"ui tokens: {path}: numeric styling argument to {token}"
+        elif token == "[" and (channels := color_literal(tokens, i)):
+            yield f"ui tokens: {path}: color literal [{', '.join(channels)}]"
+        elif token == "const" and tokens[i + 4:i + 5] == ["="] and tokens[i + 5][:1].isdigit():
+            yield f"ui tokens: {path}: numeric constant {tokens[i + 1]}"
 
 
 def suppressed_lints(meta):
