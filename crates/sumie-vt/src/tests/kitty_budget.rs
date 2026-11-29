@@ -173,7 +173,99 @@ fn kitty_file_transfers_keep_temporary_files_and_reject_links() {
     assert_eq!(reply, invalid);
 }
 
-#[cfg(target_os = "linux")]
+/// A named shm object containing one RGB pixel at `offset` and zeroes elsewhere.
+struct Shm<'a>(&'a str);
+
+impl<'a> Shm<'a> {
+    fn create(name: &'a str, size: usize, offset: usize, rgb: [u8; 3]) -> Self {
+        use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
+        use rustix::shm::{self, Mode, OFlags};
+
+        let _ = shm::unlink(name);
+        let fd = shm::open(
+            name,
+            OFlags::CREATE | OFlags::EXCL | OFlags::RDWR,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .unwrap();
+        let object = Self(name);
+        rustix::fs::ftruncate(&fd, size as u64).unwrap();
+        let len = offset + rgb.len();
+        // SAFETY: This test owns the new object, and the pixel fits in the mapping.
+        unsafe {
+            let ptr = mmap(
+                std::ptr::null_mut(),
+                len,
+                ProtFlags::WRITE,
+                MapFlags::SHARED,
+                &fd,
+                0,
+            )
+            .unwrap();
+            ptr.byte_add(offset).cast::<[u8; 3]>().write(rgb);
+            munmap(ptr, len).unwrap();
+        }
+        object
+    }
+}
+
+impl Drop for Shm<'_> {
+    fn drop(&mut self) {
+        let _ = rustix::shm::unlink(self.0);
+    }
+}
+
+#[test]
+fn kitty_shared_memory_checks_range_pixels_and_unlink() {
+    use rustix::shm::{self, Mode, OFlags};
+
+    let name = format!("/sumie-shm-{}", std::process::id());
+    let name = name.as_str();
+    let nested = format!("/{name}");
+    #[cfg(target_os = "linux")]
+    let sem = format!("/sem.{}", &name[1..]);
+    #[cfg(target_os = "linux")]
+    let oversize = sumie_core::graphics::IMAGE_BUDGET + 1;
+    let page = rustix::param::page_size();
+    let pixel = page + 1;
+    let size = 2 * page;
+    let invalid = "i=7;EINVAL: invalid data";
+    let mut vt = terminal(512);
+    for (object, sent, len, offset, action, extra, reply) in [
+        (name, nested.as_str(), size, pixel, 'T', "", invalid),
+        #[cfg(target_os = "linux")]
+        (sem.as_str(), &sem[1..], size, pixel, 'T', "", invalid),
+        #[cfg(target_os = "linux")]
+        (name, name, oversize, pixel, 'T', "", invalid),
+        (name, name, size, size - 2, 'T', ",S=3", invalid),
+        (name, name, size, pixel, 'T', ",S=4", invalid),
+        (name, &name[1..], size, pixel, 'T', ",m=1", "i=7;OK"),
+        (name, name, size, pixel, 'f', ",r=1,S=4", "i=7,r=1;OK"),
+    ] {
+        let rgb = if action == 'f' {
+            [5, 17, 29]
+        } else {
+            [31, 63, 127]
+        };
+        let _object = Shm::create(object, len, pixel, rgb);
+        let payload = base64_path(sent.as_bytes());
+        let command = format!("a={action},t=s,f=24,i=7,s=1,v=1,C=1,O={offset}{extra};{payload}");
+        kitty(&mut vt, &command, reply);
+        let reopened = shm::open(object, OFlags::RDONLY, Mode::empty());
+        if reply == invalid {
+            assert!(reopened.is_ok(), "rejected object unlinked: {command}");
+        } else {
+            assert_eq!(
+                reopened.unwrap_err(),
+                rustix::io::Errno::NOENT,
+                "Kitty shared memory still named after transfer"
+            );
+            let snapshot = vt.render_snapshot().unwrap();
+            assert_eq!(&vt.pixels(&snapshot.images[0]).unwrap()[..3], &rgb);
+        }
+    }
+}
+
 fn base64_path(path: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(path.len().div_ceil(3) * 4);

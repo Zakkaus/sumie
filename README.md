@@ -52,7 +52,7 @@ On Linux, Ctrl+Alt with the left button stays in the terminal, even for a click.
 
 Programs can display PNG, RGB and RGBA images with the Kitty graphics protocol. Direct transfers work on both platforms, including over SSH. Local file transfers (`t=f` and `t=t`) are Linux-only and accept regular files up to 320 MiB on tmpfs, ramfs or devtmpfs under `/tmp` or `/dev/shm`. Paths must be absolute, with no symlinks or hard links. Sumie does not delete the source file for either transfer type; the sender must remove it after the reply. Use a direct transfer for images elsewhere, including on a disk-backed `/tmp`.
 
-Kitty clients can send animation frames, compose them, and control playback. A thumbnail and its enlarged viewer show the current frame. To play a video, run `mpv --vo=kitty FILE` with mpv's default direct transfer. The shared-memory transport (`t=s`) is not supported.
+On Linux and macOS, Kitty clients can send images in POSIX shared memory (`t=s`). Sumie accepts objects up to 320 MiB and unlinks the name after reading. For local playback with mpv 0.40 or later, run `mpv --vo=kitty --vo-kitty-use-shm=yes FILE`. Over SSH, use `mpv --vo=kitty --vo-kitty-use-shm=no FILE` to send the pixels directly. Thumbnails and their enlarged viewers show the current animation frame.
 
 On the primary screen, inline images taller than three rows appear as thumbnails. The terminal leaves the size unchanged on the alternate screen or when the program specifies a size, manages the cursor itself, or uses relative placements or Unicode placeholders. Click a thumbnail to fit it to the pane, even when the program tracks the mouse. Press Esc or click the viewer to close it.
 
