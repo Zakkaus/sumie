@@ -72,6 +72,19 @@ fn title_overflow_distinguishes_exact_fit_and_no_title_space() {
 }
 
 #[test]
+fn tooltip_width_comes_from_the_selected_title() {
+    let tabs = [120, 360].map(|title| TabMeasurement {
+        number: 8,
+        title,
+        activity: false,
+        progress: None,
+    });
+    let layout = TabLayout::new([500, 120], 120, 0, &tabs).unwrap();
+    let (bounds, pad) = layout.tooltip_bounds(1);
+    assert_eq!(bounds.size[0] - 2 * pad, 360);
+}
+
+#[test]
 fn overflow_keeps_active_and_plus_in_view() {
     let tabs = [TabMeasurement {
         number: 17,

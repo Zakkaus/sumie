@@ -337,3 +337,94 @@ fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
         "a copy without a selection wrote the clipboard"
     );
 }
+
+const LONG_TITLE: &str =
+    "Preserve this entire tab title, including its final Unicode letters: 山川";
+
+fn titled_tabs() -> (Session, TestWindow, sumie_config::Config) {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    session.active_mut().title = LONG_TITLE.into();
+    session
+        .apply(Action::Key(TabAction::Open), &mut window, &config)
+        .unwrap();
+    draw_surface(&mut session, &mut window, PRESENTED);
+    (session, window, config)
+}
+
+fn tab_pointer(x: f64, phase: Phase) -> Event {
+    Event::Pointer(PointerEvent {
+        phase,
+        position: Position::DevicePx(x, 16.0),
+        modifiers: KeyModifiers::default(),
+    })
+}
+
+fn hover_title(
+    session: &mut Session,
+    window: &mut TestWindow,
+    config: &sumie_config::Config,
+) -> Instant {
+    session
+        .dispatch_input(tab_pointer(40.0, Phase::Motion), window, false, config)
+        .unwrap();
+    draw_surface(session, window, PRESENTED);
+    session.view.tab_tooltip_deadline().unwrap()
+}
+
+#[test]
+fn confirmations_cancel_visible_and_pending_tab_tooltips() {
+    let shown = |session: &Session| {
+        session
+            .view
+            .frame(true, |_| None)
+            .chrome
+            .unwrap()
+            .overlay_text
+            .is_some()
+    };
+    for visible in [false, true] {
+        let (mut session, mut window, config) = titled_tabs();
+        let deadline = hover_title(&mut session, &mut window, &config);
+        if visible {
+            session.draw_tab_strip(deadline);
+            session.present_pointer_hits(PRESENTED);
+            assert!(shown(&session));
+        }
+        session.ask(Confirmation::Window, config.language());
+        assert!(session.view.tab_tooltip_deadline().is_none());
+        draw_surface(&mut session, &mut window, PRESENTED);
+        assert!(session.confirmation_presented);
+        session.draw_tab_strip(deadline);
+        assert!(!shown(&session));
+    }
+}
+
+#[test]
+fn right_click_on_truncated_tab_copies_the_complete_title() {
+    let (mut session, mut window, config) = titled_tabs();
+    for (x, expected) in [(230.0, None), (40.0, Some(LONG_TITLE))] {
+        for phase in [
+            Phase::Press(Button::Right, 0),
+            Phase::Release(Button::Right),
+        ] {
+            session
+                .dispatch_input(tab_pointer(x, phase), &mut window, false, &config)
+                .unwrap();
+        }
+        assert_eq!(window.copied, expected.as_slice());
+    }
+}
+
+#[test]
+fn idle_tab_tooltip_arms_one_wake_when_a_frame_can_present() {
+    let (mut session, mut window, config) = titled_tabs();
+    let deadline = hover_title(&mut session, &mut window, &config);
+    assert_eq!(session.wake_deadline(false, true), Some(deadline));
+    assert_eq!(session.wake_deadline(false, false), None);
+    assert_eq!(session.wake_deadline(true, true), None);
+    session.draw_tab_strip(deadline);
+    session.present_pointer_hits(PRESENTED);
+    assert_eq!(session.wake_deadline(false, true), None);
+}

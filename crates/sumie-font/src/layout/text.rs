@@ -55,26 +55,41 @@ impl TextRun {
         )
     }
 
-    /// Wrap without reshaping, breaking only between complete shaping clusters. Each line
-    /// includes the device-pixel advance to subtract from its glyph origins.
+    /// Wrap at shaping clusters, reserving space for a suffix where content is clipped.
+    /// Each line gives the run origin to subtract and the suffix's origin in the run, if used.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "run advance is bounded during shaping"
     )]
-    pub fn wrapped_lines(&self, width: u32) -> impl Iterator<Item = (&[TextGlyph], i32)> {
+    pub fn wrapped_lines<'a>(
+        &'a self,
+        width: u32,
+        mut lines: u32,
+        suffix: &'a Self,
+    ) -> impl Iterator<Item = (&'a [TextGlyph], i32, Option<i32>)> {
         let mut clusters = self.clusters.as_slice();
         let (mut x, mut start) = (0.0_f64, 0);
+        let suffix_fits = suffix.width() <= width;
+        let width = f64::from(width);
         std::iter::from_fn(move || {
-            if clusters.is_empty() {
+            if clusters.is_empty() || lines == 0 {
                 return None;
             }
-            let count = clusters
-                .partition_point(|&(end, _)| end - x <= f64::from(width))
-                .max(1);
-            let (next_x, end) = clusters[count - 1];
-            let line = (&self.glyphs[start..end], x.round() as i32);
-            clusters = &clusters[count..];
-            (x, start) = (next_x, end);
+            let fit = |width| clusters.partition_point(|&(end, _)| end - x <= width);
+            let count = fit(width);
+            let clipped = count == 0 || (lines == 1 && count < clusters.len());
+            let keep = if clipped && suffix_fits {
+                fit(width - suffix.advance)
+            } else {
+                count
+            };
+            let (end_x, end) = keep.checked_sub(1).map_or((x, start), |i| clusters[i]);
+            let suffix_x = (clipped && suffix_fits).then(|| end_x.round() as i32);
+            let line = (&self.glyphs[start..end], x.round() as i32, suffix_x);
+            let consumed = count.max(1);
+            (x, start) = clusters[consumed - 1];
+            clusters = &clusters[consumed..];
+            lines -= 1;
             Some(line)
         })
     }

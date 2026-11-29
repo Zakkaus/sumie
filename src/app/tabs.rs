@@ -28,6 +28,7 @@ pub(super) enum Action {
     Key(TabAction),
     Pane(PaneAction),
     Close(usize),
+    CopyTitle(usize),
     Settings,
 }
 
@@ -57,11 +58,19 @@ impl BarPointer {
                 if std::mem::take(&mut self.grid[button as usize]) {
                     return Continue(());
                 }
-                if std::mem::take(&mut self.captured[button as usize]) || over {
-                    Break(None)
-                } else {
-                    Continue(())
+                let captured = std::mem::take(&mut self.captured[button as usize]);
+                if !captured && !over {
+                    return Continue(());
                 }
+                let action = match hit {
+                    Some(TabHit::Tab(i) | TabHit::Close(i))
+                        if captured && button == Button::Right =>
+                    {
+                        Some(Action::CopyTitle(i))
+                    }
+                    _ => None,
+                };
+                Break(action)
             }
             Phase::Press(button, _) if over => {
                 self.captured[button as usize] = true;
@@ -252,10 +261,10 @@ impl Session {
             Event::Pointer(PointerEvent {
                 position, phase, ..
             }) => {
-                let hit = if matches!(phase, Phase::Press(..)) {
-                    self.view.tab_hit(position)
-                } else {
-                    None
+                let hit = match phase {
+                    Phase::Press(..) => self.view.tab_hit(position),
+                    Phase::Release(Button::Right) => self.view.truncated_tab_hit(position),
+                    _ => None,
                 };
                 let routed = self
                     .pointer
@@ -363,6 +372,10 @@ impl Session {
                 self.ask(Confirmation::Tab(id), config.language());
             }
             Action::Close(i) => self.close_tab(i, window)?,
+            Action::CopyTitle(i) => {
+                let title = self.tabs.as_slice()[i].focused().label(&self.shell);
+                window.write_clipboard(title.to_owned(), false);
+            }
             Action::Key(TabAction::Close)
                 if config.window.confirm_close()
                     && running(std::slice::from_ref(self.active()))? =>

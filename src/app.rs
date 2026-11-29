@@ -338,7 +338,7 @@ impl Session {
                 );
             }
         });
-        self.draw_tab_strip();
+        self.draw_tab_strip(Instant::now());
         if let Some(gpu) = gpu {
             gpu.upload_atlas(&self.view.atlas());
             self.view.atlas_uploaded();

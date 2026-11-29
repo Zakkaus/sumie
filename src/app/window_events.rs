@@ -295,6 +295,7 @@ impl Session {
         let text = confirmation.text(Locale::from_language(language));
         self.confirmation = Some((confirmation, text));
         self.confirmation_presented = false;
+        self.view.set_tab_pointer(None);
         self.active_mut().frame_dirty = true;
     }
 

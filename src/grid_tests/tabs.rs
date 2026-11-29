@@ -97,14 +97,18 @@ fn truncated_tab_tooltip_shows_after_delay_and_hides_on_leave() {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
-    let ascii = "A long title with several words. ".repeat(10);
-    let cjk = "編譯器建置記錄：京都、日本語、繁體中文。 ".repeat(10);
-    for (name, bg, title) in [
-        ("dark", [27, 24, 34], &ascii),
-        ("light", [236, 231, 228], &ascii),
-        ("cjk", [27, 24, 34], &cjk),
+    let ascii = "A long title with several words. ".repeat(5);
+    let ascii_alt = ascii.clone() + &"A long title with several sword. ".repeat(5);
+    let ascii = ascii.repeat(2);
+    let cjk = "編譯器建置記錄：京都、日本語、繁體中文。 ".repeat(5);
+    let cjk_alt = cjk.clone() + &"編譯器建置記錄：東京、日語本、中文繁體。 ".repeat(5);
+    let cjk = cjk.repeat(2);
+    for (name, bg, titles) in [
+        ("dark", [27, 24, 34], (&*ascii, &*ascii_alt)),
+        ("light", [236, 231, 228], (&*ascii, &*ascii_alt)),
+        ("cjk", [27, 24, 34], (&*cjk, &*cjk_alt)),
     ] {
-        check_tooltip(&mut renderer, &device, &queue, name, bg, title);
+        check_tooltip(&mut renderer, &device, &queue, name, bg, titles);
     }
 }
 
@@ -114,7 +118,7 @@ fn check_tooltip(
     queue: &wgpu::Queue,
     name: &str,
     bg: [u8; 3],
-    title: &str,
+    titles: (&str, &str),
 ) {
     const DEVICE: [u32; 2] = [600, 220];
     let config = sumie_config::Config::default();
@@ -127,7 +131,7 @@ fn check_tooltip(
     vt.set_colors([100; 3], bg, None, &[[0; 3]; 16]).unwrap();
     let snapshot = vt.render_snapshot().unwrap();
     view.build(&snapshot, None, &[], None, true);
-    let draw = |view: &mut View, now| {
+    let draw = |view: &mut View, now, title: &str| {
         view.draw_tabs(
             [(title, false, None), ("sh", false, None)].into_iter(),
             1,
@@ -140,7 +144,7 @@ fn check_tooltip(
         view.frame_presented();
         super::readback(device, queue, target.texture())
     };
-    let shown = tooltip_frames(&mut view, draw, DEVICE[0]);
+    let shown = tooltip_frames(&mut view, draw, DEVICE[0], titles);
     if let Some(dir) = std::env::var_os("SUMIE_RENDER_ARTIFACT_DIR") {
         let path = PathBuf::from(dir).join(format!("tooltip-{name}.png"));
         super::save_pixels(&path, DEVICE, &shown);
@@ -149,15 +153,16 @@ fn check_tooltip(
 
 fn tooltip_frames(
     view: &mut View,
-    mut draw: impl FnMut(&mut View, Instant) -> Vec<u8>,
+    mut draw: impl FnMut(&mut View, Instant, &str) -> Vec<u8>,
     width: u32,
+    (title, alt): (&str, &str),
 ) -> Vec<u8> {
     let body = (width * 53 * 4) as usize;
-    let normal = draw(view, Instant::now());
+    let normal = draw(view, Instant::now(), title);
     let long_tab = Some(Position::SurfaceLogical(40.0, 16.0));
     view.set_tab_pointer(long_tab);
     let started = Instant::now();
-    let hovered = draw(view, started);
+    let hovered = draw(view, started, title);
     assert_eq!(hovered[body..], normal[body..]);
     let deadline = view
         .tab_tooltip_deadline()
@@ -168,29 +173,51 @@ fn tooltip_frames(
         view.tab_tooltip_deadline().is_none(),
         "leave cancels pending tooltip"
     );
-    assert_eq!(draw(view, deadline)[body..], normal[body..]);
+    assert_eq!(draw(view, deadline, title)[body..], normal[body..]);
 
     view.set_tab_pointer(long_tab);
-    draw(view, Instant::now());
+    draw(view, Instant::now(), title);
     let deadline = view.tab_tooltip_deadline().unwrap();
     let before = deadline.checked_sub(Duration::from_nanos(1)).unwrap();
-    let early = draw(view, before);
+    let early = draw(view, before, title);
     assert_eq!(early[body..], normal[body..], "tooltip appeared early");
-    let shown = draw(view, deadline);
+    let shown = draw(view, deadline, title);
     assert!(
         view.tab_tooltip_deadline().is_none(),
         "shown tooltip stops timer"
     );
     let lower = (width * 100 * 4) as usize;
     assert_ne!(shown[lower..], normal[lower..], "long title did not wrap");
+    let bounds = |view: &View| {
+        view.draw_list(true)
+            .chrome
+            .unwrap()
+            .fills
+            .last()
+            .unwrap()
+            .rect
+    };
+    let shown_bounds = bounds(view);
+    let different = draw(view, deadline, alt);
+    assert_eq!(
+        bounds(view),
+        shown_bounds,
+        "only text may change the tooltip pixels"
+    );
+    let bottom = shown_bounds.origin[1].cast_unsigned() + shown_bounds.size[1];
+    let last_line = (width * bottom.saturating_sub(24) * 4) as usize;
+    assert!(
+        different[last_line..] != shown[last_line..],
+        "last line has no distinct ink"
+    );
     view.set_tab_pointer(None);
     assert_eq!(
-        draw(view, deadline)[body..],
+        draw(view, deadline, title)[body..],
         normal[body..],
         "tooltip stayed after leave"
     );
     view.set_tab_pointer(Some(Position::SurfaceLogical(240.0, 16.0)));
-    assert_eq!(draw(view, deadline)[body..], normal[body..]);
+    assert_eq!(draw(view, deadline, title)[body..], normal[body..]);
     assert!(
         view.tab_tooltip_deadline().is_none(),
         "short title armed tooltip"

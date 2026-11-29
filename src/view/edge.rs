@@ -45,6 +45,7 @@ pub(super) fn draw_tab_tooltip(
     errors: &mut FontErrors,
     glyphs: &mut Glyphs,
     title: &TextRun,
+    suffix: &TextRun,
     (mut bounds, pad): (PixelRect, u32),
     palette: Palette,
 ) -> Option<Fill> {
@@ -56,15 +57,20 @@ pub(super) fn draw_tab_tooltip(
     }
     let [x, y] = bounds.origin.map(|coord| coord + pad.cast_signed());
     let mut bottom = y;
-    for (line, offset) in title.wrapped_lines(width).take(lines as usize) {
+    for (line, offset, suffix_x) in title.wrapped_lines(width, lines, suffix) {
         glyphs.cover = Some(Mask::Inside(PixelRect {
             origin: [x, bottom],
             size: [width, height],
         }));
-        for mut ink in tab_ink(font, errors, line, x - offset) {
-            ink.dest.origin[1] += bottom;
-            ink.color = palette.selected;
-            glyphs.push(ink);
+        let runs = [(line, x - offset)]
+            .into_iter()
+            .chain(suffix_x.map(|suffix_x| (suffix.glyphs.as_slice(), x + suffix_x - offset)));
+        for (run, x) in runs {
+            for mut ink in tab_ink(font, errors, run, x) {
+                ink.dest.origin[1] += bottom;
+                ink.color = palette.selected;
+                glyphs.push(ink);
+            }
         }
         bottom += height.cast_signed();
     }

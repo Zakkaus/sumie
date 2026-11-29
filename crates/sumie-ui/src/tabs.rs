@@ -281,7 +281,7 @@ impl TabLayout {
         label
     }
 
-    /// Single-line title slot: truncate at a shaping cluster and show the full title on hover.
+    /// Single-line title slot: truncate at a shaping cluster and reveal the title on hover.
     ///
     /// # Panics
     /// The index must be in `visible()`.
@@ -317,10 +317,14 @@ impl TabLayout {
     /// # Panics
     /// The index must be in `visible()`.
     #[must_use]
-    pub fn tooltip_bounds(&self, index: usize, advance: u32) -> (PixelRect, u32) {
+    pub fn tooltip_bounds(&self, index: usize) -> (PixelRect, u32) {
         let pad = self.px(tokens::BAR_INSET);
         let gap = self.px(tokens::ITEM_GAP).min(self.remaining_height);
-        let width = advance.saturating_add(2 * pad).min(self.width);
+        let width = self
+            .slot(index)
+            .title
+            .saturating_add(2 * pad)
+            .min(self.width);
         let x = self.title(index).origin[0]
             .cast_unsigned()
             .min(self.width - width);

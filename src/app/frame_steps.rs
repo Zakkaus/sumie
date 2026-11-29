@@ -124,50 +124,9 @@ impl<G> App<G> {
 
     /// The earliest time dispatch must return even without native events.
     pub(crate) fn wake_deadline(&self, slot_available: bool) -> Option<Instant> {
-        let session = self.session.as_ref();
-        let retry = session.and_then(|session| session.frame_retry);
-        // When held output may be shown, if the window can show it.
-        let paced = session
-            .filter(|session| {
-                frame_ready(
-                    self.suspended,
-                    slot_available,
-                    session.frame_retry,
-                    Instant::now(),
-                )
-            })
-            .and_then(|session| {
-                session
-                    .snapshot_deadline()
-                    .into_iter()
-                    .chain(session.view.tab_tooltip_deadline())
-                    .min()
-            });
-        retry
-            .into_iter()
-            .chain(paced)
-            .chain(
-                session
-                    .into_iter()
-                    .flat_map(|s| s.tabs.as_slice())
-                    .flat_map(|tab| &tab.panes)
-                    .flat_map(|pane| {
-                        [
-                            pane.drain_deadline,
-                            pane.pane.terminal.render_hold_deadline(),
-                        ]
-                    })
-                    .flatten(),
-            )
-            .chain(session.and_then(Session::closing_deadline))
-            .chain(session.and_then(Session::progress_deadline))
-            .chain(session.and_then(|session| session.paste_notice.map(|(_, at)| at)))
-            .chain(
-                session
-                    .filter(|session| session.active().search_pending())
-                    .map(|_| Instant::now()),
-            )
-            .min()
+        self.session
+            .as_ref()?
+            .wake_deadline(self.suspended, slot_available)
     }
 }
 
@@ -363,6 +322,38 @@ impl App {
 }
 
 impl Session {
+    pub(super) fn wake_deadline(&self, suspended: bool, slot_available: bool) -> Option<Instant> {
+        let paced = if frame_ready(suspended, slot_available, self.frame_retry, Instant::now()) {
+            self.snapshot_deadline()
+                .into_iter()
+                .chain(self.view.tab_tooltip_deadline())
+                .min()
+        } else {
+            None
+        };
+        self.frame_retry
+            .into_iter()
+            .chain(paced)
+            .chain(
+                self.tabs
+                    .as_slice()
+                    .iter()
+                    .flat_map(|tab| &tab.panes)
+                    .flat_map(|pane| {
+                        [
+                            pane.drain_deadline,
+                            pane.pane.terminal.render_hold_deadline(),
+                        ]
+                    })
+                    .flatten(),
+            )
+            .chain(self.closing_deadline())
+            .chain(self.progress_deadline())
+            .chain(self.paste_notice.map(|(_, at)| at))
+            .chain(self.active().search_pending().then(Instant::now))
+            .min()
+    }
+
     /// At a free frame slot, apply the latest configure to every grid, PTY and the surface
     /// before taking snapshots. Intermediate sizes never reach the terminal.
     fn apply_geometry(&mut self, target: &mut super::DrawTarget<'_>) -> Result<()> {

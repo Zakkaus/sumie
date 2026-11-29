@@ -3,7 +3,7 @@
 use std::{borrow::Cow, time::Instant};
 
 use sumie_core::notify::Progress;
-use sumie_font::{FontError, FontOptions, FontSystem, TextRun};
+use sumie_font::{FontError, FontOptions, FontSystem, GlyphKey, TextRun};
 use sumie_render::{AtlasRect, ChromeLayer, Fill, GlyphQuad, PixelRect, Rgba};
 use sumie_ui::{
     LABEL_FAMILY, LABEL_PX, LABEL_WEIGHT, NUMBER_FAMILY, NUMBER_PX, Palette, TAB_TOOLTIP_DELAY,
@@ -77,7 +77,8 @@ struct TabLabel {
 }
 
 struct TabDigits {
-    ink: [Option<GlyphQuad>; 10],
+    keys: [GlyphKey; 10],
+    ink: Option<[Option<GlyphQuad>; 10]>,
     cell: u32,
 }
 
@@ -227,6 +228,13 @@ impl View {
         }
     }
 
+    pub(crate) fn truncated_tab_hit(&self, position: Position) -> Option<TabHit> {
+        let shown = self.tabs.presented.as_ref()?;
+        let hit = shown.layout.hit(self.window_pixel(position));
+        let index = tab_index(hit)?;
+        hit.filter(|_| shown.layout.title_is_truncated(index))
+    }
+
     /// Call after composing the terminal panes, before presenting. Labels, activity flags and progress
     /// are in window order.
     pub(crate) fn draw_tabs<'a>(
@@ -357,13 +365,41 @@ impl TabPaint {
         theme: Palette,
         errors: &mut FontErrors,
     ) {
+        // A reset invalidates every cached quad, including ink emitted earlier in this frame.
+        for _ in 0..2 {
+            let generation = self.font.atlas_resets();
+            self.draw_chrome(&placement, palette, theme, errors);
+            if generation == self.font.atlas_resets() {
+                break;
+            }
+            self.digits.ink = None;
+            for label in &mut self.labels {
+                label.fit = None;
+            }
+            self.glyphs.quads.clear();
+            if self.overlay_text.take().is_some() {
+                self.fills.pop();
+            }
+        }
+        collect_dirty(&self.font, &mut self.dirty);
+        self.frame = Some((placement, palette));
+    }
+
+    fn draw_chrome(
+        &mut self,
+        placement: &TabPlacement,
+        palette: TabPalette,
+        theme: Palette,
+        errors: &mut FontErrors,
+    ) {
+        self.digits.prepare(&mut self.font, errors);
         self.glyphs.quads.clear();
         self.fills.clear();
         placement
             .layout
             .fills(palette, placement.hover, &mut self.fills);
         for index in placement.layout.visible() {
-            self.draw_label(index, &placement, palette, errors);
+            self.draw_label(index, placement, palette, errors);
         }
         let first = self.glyphs.quads.len();
         self.overlay_text = placement.tooltip.and_then(|index| {
@@ -372,16 +408,13 @@ impl TabPaint {
                 errors,
                 &mut self.glyphs,
                 &self.labels[index].run,
-                placement
-                    .layout
-                    .tooltip_bounds(index, self.measurements[index].title),
+                &self.ellipsis,
+                placement.layout.tooltip_bounds(index),
                 theme,
             )?;
             self.fills.push(fill);
             Some((first, fill.color))
         });
-        collect_dirty(&self.font, &mut self.dirty);
-        self.frame = Some((placement, palette));
     }
 
     fn draw_label(
@@ -509,18 +542,29 @@ impl TabLabel {
 impl TabDigits {
     fn new(font: &mut FontSystem, ppem: f32) -> Result<Self> {
         let (keys, cell) = font.load_digits(NUMBER_FAMILY, ppem)?;
-        let mut ink = [None; 10];
-        for (quad, key) in ink.iter_mut().zip(keys) {
-            let image = font.rasterize(key)?;
-            *quad = Some(glyph_quad(
-                image,
-                key.is_color(),
-                [0, font.metrics().baseline],
-                [0, 0],
-                [0; 4],
-            ));
-        }
-        Ok(Self { ink, cell })
+        Ok(Self {
+            keys,
+            ink: None,
+            cell,
+        })
+    }
+
+    fn prepare(&mut self, font: &mut FontSystem, errors: &mut FontErrors) {
+        self.ink.get_or_insert_with(|| {
+            self.keys.map(|key| match font.rasterize(key) {
+                Ok(image) => Some(glyph_quad(
+                    image,
+                    key.is_color(),
+                    [0, font.metrics().baseline],
+                    [0, 0],
+                    [0; 4],
+                )),
+                Err(error) => {
+                    errors.warn(&error);
+                    None
+                }
+            })
+        });
     }
 
     fn width(&self, number: usize) -> u32 {
@@ -528,11 +572,12 @@ impl TabDigits {
     }
 
     fn draw(&self, mut number: usize, rect: PixelRect, top: i32, color: Rgba, glyphs: &mut Glyphs) {
+        let ink = self.ink.as_ref().expect("tab digits prepared");
         glyphs.cover = Some(Mask::Inside(rect));
         let mut x = rect.origin[0] + (number.ilog10() * self.cell).cast_signed();
         while number != 0 {
             let digit = number % 10;
-            place_ink(glyphs, self.ink[digit].as_slice(), [x, top], color);
+            place_ink(glyphs, ink[digit].as_slice(), [x, top], color);
             number /= 10;
             x -= self.cell.cast_signed();
         }
@@ -550,48 +595,4 @@ fn place_ink(target: &mut Glyphs, ink: &[GlyphQuad], [x, y]: [i32; 2], color: Rg
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_truncation_glyph_tries_dots_then_omits_the_suffix() {
-        const MISSING: &str = "\u{10ffff}";
-        let mut font =
-            FontSystem::new(LABEL_FAMILY, LABEL_PX, 1.0, FontOptions::default()).unwrap();
-        let mut dots = TextRun::default();
-        font.shape_text_into("...".graphemes(true), &mut dots)
-            .unwrap();
-
-        for (fallback, width, glyphs) in [("...", dots.width(), dots.glyphs.len()), (MISSING, 0, 0)]
-        {
-            let suffix = shape_truncation_suffix(&mut font, [MISSING, fallback]);
-            assert_eq!((suffix.width(), suffix.glyphs.len()), (width, glyphs));
-        }
-    }
-
-    #[test]
-    fn cjk_and_combining_titles_truncate_at_whole_clusters() {
-        let mut font =
-            FontSystem::new(LABEL_FAMILY, LABEL_PX, 1.0, FontOptions::default()).unwrap();
-        let ellipsis = shape_truncation_suffix(&mut font, ["…", "..."]);
-        for (cluster, count) in [("中", 12), ("q\u{301}\u{323}", 16)] {
-            let (mut one, mut run) = (TextRun::default(), TextRun::default());
-            font.shape_text_into(std::iter::once(cluster), &mut one)
-                .unwrap();
-            let title = cluster.repeat(count);
-            font.shape_text_into(title.graphemes(true), &mut run)
-                .unwrap();
-            let width = run.width() / 2;
-            let (prefix, suffix, shown) = run.fit(width, &ellipsis);
-            assert!(
-                suffix.is_some() && shown <= width,
-                "{cluster}: {shown} > {width}"
-            );
-            let per = one.glyphs.len();
-            assert!(
-                !prefix.is_empty() && prefix.len() % per == 0,
-                "{cluster}: split cluster"
-            );
-        }
-    }
-}
+mod tests;
