@@ -2,6 +2,9 @@
 
 use std::time::Instant;
 
+use sumie_config::Config;
+use sumie_locale::Locale;
+
 use super::{LinuxWindow, sources::Reaper};
 use crate::{
     Result,
@@ -9,7 +12,7 @@ use crate::{
     capture,
     frame_window::FrameWindow as _,
     login::Environment,
-    reload::Reload,
+    reload::{Reload, diagnostic},
 };
 
 pub(crate) fn run(capture: capture::Options) -> Result<()> {
@@ -17,7 +20,11 @@ pub(crate) fn run(capture: capture::Options) -> Result<()> {
     let mut reload = Reload::new()?;
     let (config, banner) = match reload.load()? {
         Ok(config) => (config, None),
-        Err(message) => (sumie_config::Config::default(), Some(message)),
+        Err(error) => {
+            let config = Config::default();
+            let banner = diagnostic(&error, Locale::from_language(config.language()));
+            (config, Some(banner))
+        }
     };
     let mut window = LinuxWindow::open("sumie")?;
     let gpu = window.create_gpu(capture.reads_back(), config.minimum_contrast())?;
@@ -58,7 +65,8 @@ fn drive(app: &mut App, reload: &mut Reload, window: &mut LinuxWindow) -> Result
             return Ok(());
         }
         if let Some(next) = reload.pending(window.watches.take_config_ready())? {
-            app.apply_config(next, window)?;
+            let locale = Locale::from_language(app.language());
+            app.apply_config(next.map_err(|error| diagnostic(&error, locale)), window)?;
         }
         if app.frame(window, &mut animation)? {
             return Ok(());
