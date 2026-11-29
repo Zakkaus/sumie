@@ -22,5 +22,6 @@ def cli_controls():
     ):
         probe(name, 'cli-smoke', path, replace_once(anchor, replacement), f'FAIL: {name}')
     probe('peer-uid', 'test', 'src/resident/endpoint.rs',
-          replace_once('if uid != getuid()', 'if uid != getuid() && false'),
-          'reject_foreign_peer_uid ... FAILED')
+          replace_once('        if !socket_peercred(&fd).is_ok_and(|cred| check_peer(cred.uid, owner).is_ok()) {\n'
+                       '            return Ok(None);\n        }\n', ''),
+          'foreign peer accepted')

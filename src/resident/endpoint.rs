@@ -58,9 +58,19 @@ fn mkdir(path: &Path) -> Result<Metadata> {
 
 pub(super) fn lock(dir: &Path) -> Result<File> {
     mkdir(dir)?;
-    let path = dir.join("owner.lock");
+    private_file(&dir.join("owner.lock"), false)
+}
+
+pub(super) fn owner_log(socket: &Path) -> Result<File> {
+    let dir = parent(socket)?;
+    mkdir(dir)?;
+    private_file(&dir.join("owner.log"), true)
+}
+
+fn private_file(path: &Path, append: bool) -> Result<File> {
     let file = OpenOptions::new()
         .write(true)
+        .append(append)
         .create(true)
         .truncate(false)
         .mode(0o600)
@@ -69,10 +79,10 @@ pub(super) fn lock(dir: &Path) -> Result<File> {
                 .bits()
                 .cast_signed(),
         )
-        .open(&path)?;
-    let meta = checked(&path, 0o600)?;
+        .open(path)?;
+    let meta = checked(path, 0o600)?;
     if !meta.is_file() || !same(&meta, &file.metadata()?) {
-        return Err("invalid owner lock".into());
+        return Err("invalid resident file".into());
     }
     Ok(file)
 }
@@ -100,7 +110,7 @@ pub(super) fn connect(path: &Path) -> Result<UnixStream> {
     let before = directory(dir)?;
     let node = socket(path)?;
     let stream = dial(path)?;
-    check_peer(socket_peercred(&stream)?.uid)?;
+    check_peer(socket_peercred(&stream)?.uid, getuid())?;
     if !same(&before, &directory(dir)?) || !same(&node, &socket(path)?) {
         return Err("socket identity changed".into());
     }
@@ -149,15 +159,18 @@ impl Endpoint {
     }
 
     // TODO(Darwin): register the fork-lock wake before trying a nonblocking accept.
-    pub fn accept(&self) -> io::Result<UnixStream> {
+    pub fn accept(&self, owner: rustix::process::Uid) -> io::Result<Option<UnixStream>> {
         let fd = accept_with(&self.listener, SocketFlags::NONBLOCK | SocketFlags::CLOEXEC)?;
-        check_peer(socket_peercred(&fd)?.uid)?;
-        Ok(UnixStream::from(fd))
+        // Once accepted, a credential failure rejects only this connection.
+        if !socket_peercred(&fd).is_ok_and(|cred| check_peer(cred.uid, owner).is_ok()) {
+            return Ok(None);
+        }
+        Ok(Some(UnixStream::from(fd)))
     }
 }
 
-fn check_peer(uid: rustix::process::Uid) -> io::Result<()> {
-    if uid != getuid() {
+fn check_peer(uid: rustix::process::Uid, owner: rustix::process::Uid) -> io::Result<()> {
+    if uid != owner {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(())
@@ -185,7 +198,7 @@ mod tests {
     fn reject_foreign_peer_uid() {
         let other = rustix::process::Uid::from_raw(getuid().as_raw() ^ 1);
         assert_eq!(
-            check_peer(other).unwrap_err().kind(),
+            check_peer(other, getuid()).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
     }

@@ -14,7 +14,7 @@ use super::{
     peer::{Peer, State},
 };
 use crate::{Result, pane::LocalPane};
-use nix::libc::{EMFILE, ENFILE, ENOBUFS, ENOMEM};
+use nix::libc::{EAGAIN, ECONNABORTED, EINTR, EMFILE, ENFILE, ENOBUFS, ENOMEM};
 use rustix::event::{PollFd, PollFlags as F, poll};
 use sumie_config::{Access, Config, Watch};
 use sumie_ipc::{BULK, FRAME_TIME, Kind};
@@ -69,7 +69,11 @@ impl Owner {
             Err(TryLockError::WouldBlock) => return Ok(None),
             Err(e) => return Err(e.into()),
         }
-        let path = super::public_path()?;
+        let config = sumie_config::user_config_path().ok_or("missing config path")?;
+        Self::bind(dir, lock, super::public_path()?, config).map(Some)
+    }
+
+    fn bind(dir: &Path, lock: File, path: PathBuf, config: PathBuf) -> Result<Self> {
         let runtime = path
             .parent()
             .and_then(Path::parent)
@@ -86,9 +90,7 @@ impl Owner {
             identity,
             _lock: lock,
             accept_after: None,
-            watch: Some(Watch::new(
-                sumie_config::user_config_path().ok_or("missing config path")?,
-            )?),
+            watch: Some(Watch::new(config)?),
             config: Config::default(),
             access: Access::Off,
             peers: BTreeMap::new(),
@@ -99,7 +101,7 @@ impl Owner {
             cursor: 0,
         };
         owner.reload(true);
-        Ok(Some(owner))
+        Ok(owner)
     }
 
     fn reload(&mut self, first: bool) {
@@ -146,25 +148,35 @@ impl Owner {
         self.next
     }
 
-    fn accept(&mut self, public: bool) {
+    fn accept(&mut self, public: bool) -> io::Result<()> {
         let count = self.peers.values().filter(|p| p.public == public).count();
         let endpoint = if public {
             self.public.as_ref()
         } else {
             Some(&self.private)
         };
-        match endpoint.map(Endpoint::accept) {
-            Some(Ok(socket)) if self.peers.len() < 32 && count < 31 => {
+        let Some(endpoint) = endpoint else {
+            return Ok(());
+        };
+        match endpoint.accept(rustix::process::getuid()) {
+            Ok(Some(socket)) if self.peers.len() < 32 && count < 31 => {
                 let id = self.id();
                 self.peers.insert(id, Peer::new(socket, public));
             }
-            Some(Err(e))
-                if matches!(e.raw_os_error(), Some(EMFILE | ENFILE | ENOBUFS | ENOMEM)) =>
-            {
+            Err(e) if matches!(e.raw_os_error(), Some(EMFILE | ENFILE | ENOBUFS | ENOMEM)) => {
                 self.accept_after = Some(Instant::now() + std::time::Duration::from_millis(100));
             }
-            _ => (),
+            Err(e) if matches!(e.raw_os_error(), Some(EAGAIN | EINTR | ECONNABORTED)) => (),
+            Err(e) => {
+                tracing::warn!(public, %e, "retiring resident listener after accept failed");
+                if !public {
+                    return Err(e);
+                }
+                self.public = None;
+            }
+            Ok(_) => (),
         }
+        Ok(())
     }
 
     fn events(&self, deadline: Option<Instant>) -> Result<Vec<(Source, F)>> {
@@ -272,7 +284,7 @@ impl Owner {
                 }
             }
             for &(source, _) in &events {
-                self.service(source);
+                self.service(source)?;
             }
             self.closing.retain_mut(|pty| {
                 if pty.service_child().is_ok() {
@@ -297,13 +309,13 @@ impl Owner {
         }
     }
 
-    fn service(&mut self, source: Source) {
+    fn service(&mut self, source: Source) -> io::Result<()> {
         match source {
-            Source::Listener(public) => self.accept(public),
+            Source::Listener(public) => return self.accept(public),
             Source::Spawn => self.complete(),
             Source::Output(id) | Source::Input(id) | Source::Exit(id) => {
                 let Some((pane, eof)) = self.panes.get_mut(&id) else {
-                    return;
+                    return Ok(());
                 };
                 let keep = match source {
                     Source::Output(_) => pane.drain_output().map(|(_, ended)| {
@@ -327,6 +339,7 @@ impl Owner {
             }
             _ => (),
         }
+        Ok(())
     }
 
     fn advance(&mut self, id: u64, flags: F, budget: &mut usize) {
@@ -491,5 +504,41 @@ impl Owner {
             Kind::Created,
             format!("{}:{}", self.identity, job.pane).as_bytes(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn accept_retires_only_a_broken_listener() {
+        let dir = std::env::temp_dir().join(format!("a{}", std::process::id()));
+        let private = dir.join("p");
+        let public = dir.join("r/s");
+        fs::create_dir(&dir).unwrap();
+        let lock = endpoint::lock(&private).unwrap();
+        lock.try_lock().unwrap();
+        let mut owner = Owner::bind(&private, lock, public.clone(), dir.join("config")).unwrap();
+        let endpoint = owner.public.as_mut().unwrap();
+        let _client = UnixStream::connect(&public).unwrap();
+        let foreign = rustix::process::Uid::from_raw(rustix::process::getuid().as_raw() ^ 1);
+        let rejected = endpoint.accept(foreign).unwrap().is_none();
+
+        // accept4 on a connected socket fails permanently, not with WouldBlock.
+        let (a, b) = UnixStream::pair().unwrap();
+        endpoint.listener = UnixListener::from(OwnedFd::from(a));
+        owner.accept(true).unwrap();
+        assert!(!public.exists());
+        assert!(UnixStream::connect(private.join("gui.sock")).is_ok());
+        owner.publish_access();
+        assert!(UnixStream::connect(&public).is_ok());
+        owner.private.listener = UnixListener::from(OwnedFd::from(b));
+        assert!(owner.accept(false).is_err());
+        drop(owner);
+        fs::remove_dir_all(dir).unwrap();
+        assert!(rejected, "foreign peer accepted");
     }
 }

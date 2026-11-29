@@ -139,12 +139,12 @@ class Case:
             os.close(fd)
         self.pids.clear()
 
-    def create(self, name, pass_fds=()):
+    def create(self, name, pass_fds=(), stderr=None):
         env = dict(self.env, FIXTURE=name, DBUS_SESSION_BUS_ADDRESS='unix:path=/requester-bus',
                    SSH_AUTH_SOCK='/requester-agent', RAW=os.fsdecode(b'\xff'), CANARY=self.env_canary.decode(),
                    SUMIE_PANE='old', SUMIE_RUNTIME='stale', SUMIE_SOCKET='/old', TERM='wrong')
         p = subprocess.run([self.binary, '--internal-session-create', self.root/'p'], cwd=self.root/'cwd',
-                           env=env, pass_fds=pass_fds, stdout=subprocess.PIPE, stderr=self.log, timeout=6)
+                           env=env, pass_fds=pass_fds, stdout=subprocess.PIPE, stderr=stderr or self.log, timeout=6)
         require(not p.returncode, 'private create failed')
         pane = p.stdout.strip()
         until(lambda: (self.root/(name+'.pid')).exists(), 'requester-env')
@@ -171,6 +171,9 @@ class Case:
 
     def logs(self):
         diag = (self.root/'diagnostics').read_bytes()
+        log = self.public.with_name('owner.log')
+        if log.exists():
+            diag += log.read_bytes()
         for file in (self.root/'state').rglob('*'):
             if file.is_file():
                 diag += file.read_bytes()
@@ -310,14 +313,22 @@ def cold_start(case):
     reader, writer = os.pipe()
     with os.fdopen(reader, 'rb', buffering=0) as eof:
         with os.fdopen(writer, 'wb'):
-            case.create('cold', (writer,))
-        require(select.select([eof], [], [], 1)[0] and not eof.read(1), 'inherited requester fd')
+            case.create('cold', (writer,), stderr=writer)
+        closed = select.poll()
+        closed.register(eof, select.POLLHUP)
+        require(closed.poll(1000), 'inherited requester fd or stderr')
+        case.log.write(eof.read())
     with connect(case.private) as s:
         pid, _, _ = struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         env = Path(f'/proc/{pid}/environ').read_bytes()
         require(case.env_canary not in env and b'SSH_AUTH_SOCK=' not in env, 'inherited requester env')
+        require(all(os.readlink(f'/proc/{pid}/fd/{fd}') == '/dev/null' for fd in (0, 1)), 'cold owner stdio')
+        flags = dict(line.split(':', 1) for line in Path(f'/proc/{pid}/fdinfo/2').read_text().splitlines())
+        require(int(flags['flags'], 8) & os.O_APPEND, 'owner log not opened for append')
     case.config.write_text('[cli]\naccess = "invalid"\n')
-    until(lambda: b'invalid resident settings' in (case.root/'diagnostics').read_bytes(), 'cold owner stderr')
+    log = case.public.with_name('owner.log')
+    require(log.stat().st_mode & 0o7777 == 0o600, 'owner log permissions')
+    until(lambda: b'invalid resident settings' in log.read_bytes(), 'cold owner log')
     case.logs()
     case.cleanup_children()
     until(lambda: not case.private.exists(), 'cold owner not reaped', 7)

@@ -142,8 +142,9 @@ fn start(dir: &Path) -> Result<()> {
         .arg(dir)
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(remote)))
-        .stdout(Stdio::null());
-    // Config lookup, the public socket and the GUI's stderr tracing level.
+        .stdout(Stdio::null())
+        .stderr(endpoint::owner_log(&public_path()?)?);
+    // Config lookup, the public socket and the owner's tracing level.
     for key in ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "RUST_LOG"] {
         if let Some(value) = std::env::var_os(key) {
             cmd.env(key, value);
