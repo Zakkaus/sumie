@@ -4,6 +4,8 @@
 
 sumie is a preview GPU terminal emulator for Linux Wayland and macOS, written in Rust with libghostty-vt and wgpu.
 
+On Linux, `sumie cli send-text --pane OWNER:ID` sends UTF-8 from stdin unchanged to a resident pane. It never starts an owner. Desktop panes do not yet use the resident. Set `access = "read-only"` in `[cli]` to reject writes or `"off"` to remove the public socket. Without includes, the default is `"full"`; configurations with includes disable the listener until CLI settings support include precedence. If the CLI reports `unknown-result`, the input may already be in the PTY. Do not resend it automatically.
+
 On Linux Wayland, drag with the left mouse button to select text. Double-click to select a word or a full URL. Triple-click to select a logical line, including any soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
 
 Middle-click in a terminal pane to paste the primary selection. If the program tracks the mouse, it receives the middle click instead. Without the Wayland primary-selection protocol, middle-click paste is disabled.

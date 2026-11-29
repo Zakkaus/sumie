@@ -28,6 +28,8 @@ mod pane;
 mod platform;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod reload;
+#[cfg(target_os = "linux")]
+mod resident;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod view;
 
@@ -57,6 +59,10 @@ fn run() -> Result<()> {
     use std::io::Write as _;
 
     let mut args = std::env::args_os().skip(1).peekable();
+    #[cfg(target_os = "linux")]
+    if args.peek().is_some_and(|arg| resident::handles(arg)) {
+        return resident::run(args);
+    }
     #[cfg(target_os = "linux")]
     if args
         .next_if(|arg| arg == "--internal-link-opener")

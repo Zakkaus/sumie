@@ -1,5 +1,7 @@
 # sumie requirements
 
+Linux `cli-smoke` checks requester environment isolation, private pane creation, public PTY delivery, access revocation, peer cleanup and payload-free logs without a desktop. Darwin accept needs a separate native gate.
+
 ## Ghostty performance baseline
 
 Startup time and process memory must not exceed Ghostty on the same host. With

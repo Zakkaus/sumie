@@ -21,8 +21,9 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 # These Linux gates drive a private KWin.
 linux_window=
+if [ "$fast" = false ] && [ "$(uname -s)" = Linux ]; then linux_window=cli-smoke; fi
 if [ "$(uname -s)" = Linux ] && command -v kwin_wayland >/dev/null; then
-    linux_window='linux-panes linux-clipboard'
+    linux_window="$linux_window linux-panes linux-clipboard"
 fi
 # The pane budget runs in a private nested KWin for about a minute, so only the full gate
 # on a Linux host with KWin runs it.

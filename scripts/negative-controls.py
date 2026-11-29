@@ -8,7 +8,8 @@ import sys
 # Importing the control modules must not leave bytecode in the worktree: the controls compare
 # its status before and after.
 sys.dont_write_bytecode = True
-from negative.input import input_controls  # noqa: E402
+from negative.input import input_controls, linux_clipboard_controls  # noqa: E402
+from negative.session import cli_controls  # noqa: E402
 from negative.macos import macos_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
@@ -43,6 +44,8 @@ UNSAFE_READ = ("#[must_use]\npub fn read_probe() -> u8 {\n"
 
 def controls():
     settings_controls()
+    if sys.platform == "linux":
+        cli_controls()
     probe("Ghostty copy mapping removed", "test", "src/config_import/keybinds.rs",
           replace_once('("copy_to_clipboard", "copy"),', '("", "copy"),'),
           "test translates_ghostty_config_and_keybinds ... FAILED")
@@ -478,23 +481,6 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
         print("\n== skipped: the pane budget controls need kwin_wayland", flush=True)
 
 
-def linux_clipboard_controls():
-    probe("drag does not set primary selection", "linux-clipboard",
-          "crates/sumie-wayland/src/clipboard.rs",
-          replace_once("        if on_release && let Some(bytes) = &bytes {\n"
-                       "            self.write_primary(serial, Rc::clone(bytes));\n"
-                       "        }\n", "        let _ = on_release;\n"),
-          "FAIL: drag release did not publish the primary selection")
-    probe("middle click pastes clipboard instead of primary", "linux-clipboard", "src/linux.rs",
-          replace_once(".read_primary(sumie_pty::INPUT_LIMIT, recipient)",
-                       ".read_clipboard(sumie_pty::INPUT_LIMIT, recipient)"),
-          "FAIL: middle click did not paste primary text only")
-    probe("middle click pastes under mouse tracking", "linux-clipboard", "crates/sumie-core/src/mouse.rs",
-          replace_once("            && !modes.tracking\n        {\n            self.reset_clicks();",
-                       "        {\n            self.reset_clicks();"),
-          "FAIL: tracked middle click did not reach the program")
-
-
 def pane_controls():
     probe("150 ms busy wait in Session::draw", "panes", "src/app.rs",
           replace_once("    ) -> Result<bool> {\n        self.frame_retry = None;\n",
@@ -554,6 +540,9 @@ def interrupted(_signum, _frame):
 
 
 def main():
+    if sys.argv[1:] in (["--help"], ["-h"]):
+        print("usage: negative-controls.py [cli-smoke | linux-clipboard | macos-quit | settings]")
+        return 0
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     if sys.argv[1:] == ["macos-quit"]:
         evidence = os.environ.get("SUMIE_SPIKE_EVIDENCE")
@@ -577,6 +566,9 @@ def main():
         lock = ROOT / "Cargo.lock"
         lock_before = lock.read_bytes()
         try:
+            if sys.argv[1:] == ["cli-smoke"]:
+                cli_controls()
+                return 0
             if sys.argv[1:] == ["linux-clipboard"]:
                 linux_clipboard_controls()
             elif sys.argv[1:] == ["settings"]:

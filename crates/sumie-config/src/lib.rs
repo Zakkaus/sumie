@@ -61,12 +61,29 @@ const MAX_FONT_SIZE: f32 = 200.0;
 const MIN_WEIGHT: u16 = 100;
 const MAX_WEIGHT: u16 = 900;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Access {
+    #[default]
+    Full,
+    ReadOnly,
+    Off,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct Cli {
+    access: Access,
+}
+
 /// Settings for the terminal and its renderer.
 #[derive(Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Config {
     #[serde(skip)]
     font_source: Option<(String, usize)>,
+    #[schemars(skip)]
+    cli: Cli,
     /// Share settings across machines. Paths are relative to the file that lists them.
     /// Later includes override earlier ones; this file overrides all of them per key.
     #[schemars(with = "Vec<PathBuf>", title = "Include files", extend("x-sumie-category" = "behavior"))]
@@ -134,6 +151,11 @@ const fn default_settings_vim_keys() -> bool {
 }
 
 impl Config {
+    #[must_use]
+    pub const fn cli_access(&self) -> Access {
+        self.cli.access
+    }
+
     /// Encode resolved settings and the font diagnostic location for another sumie process.
     ///
     /// # Panics
@@ -181,6 +203,8 @@ impl Config {
     }
 
     fn overlay(&mut self, file: Self) {
+        // Until the CLI settings catalog handles include precedence, fail closed.
+        self.cli.access = Access::Off;
         self.language = file.language.or(self.language);
         self.font.overlay(file.font);
         self.font_source = file.font_source.or(self.font_source.take());

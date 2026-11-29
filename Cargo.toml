@@ -13,6 +13,7 @@ members = [
     "crates/sumie-config",
     "crates/sumie-core",
     "crates/sumie-font",
+    "crates/sumie-ipc",
     "crates/sumie-locale",
     "crates/sumie-macos",
     "crates/sumie-pty",
@@ -80,6 +81,8 @@ unicode-segmentation = "1.13.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 calloop = "0.14.5"
+rustix = { workspace = true, features = ["net", "stdio", "time"] }
+sumie-ipc = { path = "crates/sumie-ipc" }
 nix = { workspace = true, features = ["dir", "process"] }
 xkeysym = "0.2.1"
 sumie-wayland.workspace = true

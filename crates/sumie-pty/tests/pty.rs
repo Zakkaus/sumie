@@ -54,7 +54,7 @@ fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
         "-c".into(),
         "stty raw -echo; printf 'ready\\n'; exec head -c \"$1\" > \"$2\"".into(),
         "sh".into(),
-        (paste.len() + 1).to_string().into(),
+        (paste.len() + 4).to_string().into(),
         out.as_os_str().into(),
     ];
     let mut pty = Pty::spawn(SpawnOptions::new(
@@ -70,6 +70,7 @@ fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
     let child = pty.child_pid().unwrap();
     kill_process(child, Signal::STOP).unwrap();
     pty.enqueue_input(&paste).unwrap();
+    pty.enqueue_owned(b"cli".to_vec()).unwrap();
     pty.enqueue_input(b"z").unwrap();
     assert!(pty.flush_input().unwrap());
     assert!(
@@ -81,7 +82,7 @@ fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
     assert!(wait_for_exit(&mut pty, TIMEOUT).success());
     let received = fs::read(&out);
     fs::remove_dir_all(&dir).unwrap();
-    paste.push(b'z');
+    paste.extend(b"cliz");
     assert!(
         received.unwrap() == paste,
         "queued input arrived out of order"

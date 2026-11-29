@@ -8,6 +8,23 @@ BUILD = "crates/sumie-vt/build.rs"
 LEVEL = re.compile(r"const GHOSTTY_PATCH_LEVEL: u32 = (\d+);")
 
 
+def linux_clipboard_controls():
+    probe("drag does not set primary selection", "linux-clipboard",
+          "crates/sumie-wayland/src/clipboard.rs",
+          replace_once("        if on_release && let Some(bytes) = &bytes {\n"
+                       "            self.write_primary(serial, Rc::clone(bytes));\n"
+                       "        }\n", "        let _ = on_release;\n"),
+          "FAIL: drag release did not publish the primary selection")
+    probe("middle click pastes clipboard instead of primary", "linux-clipboard", "src/linux.rs",
+          replace_once(".read_primary(sumie_pty::INPUT_LIMIT, recipient)",
+                       ".read_clipboard(sumie_pty::INPUT_LIMIT, recipient)"),
+          "FAIL: middle click did not paste primary text only")
+    probe("middle click pastes under mouse tracking", "linux-clipboard", "crates/sumie-core/src/mouse.rs",
+          replace_once("            && !modes.tracking\n        {\n            self.reset_clicks();",
+                       "        {\n            self.reset_clicks();"),
+          "FAIL: tracked middle click did not reach the program")
+
+
 def without_key_patch(call, offset):
     """Skip one Ghostty key patch on a patch level of its own, so no patched extraction is reused."""
     def change(source):

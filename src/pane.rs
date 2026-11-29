@@ -57,9 +57,23 @@ impl LocalPane {
         cell: [u32; 2],
         config: &sumie_config::Config,
     ) -> Result<Self> {
-        let size = options.size;
+        Self::build(
+            options.size,
+            options.env.get(std::ffi::OsStr::new("TERM")),
+            cell,
+            config,
+            || Ok(Pty::spawn(options)?),
+        )
+    }
+
+    pub(crate) fn build(
+        size: Size,
+        term: Option<&std::ffi::OsString>,
+        cell: [u32; 2],
+        config: &sumie_config::Config,
+        spawn: impl FnOnce() -> Result<Pty>,
+    ) -> Result<Self> {
         let mut terminal = Terminal::new(size.cols, size.rows)?;
-        let term = options.env.get(std::ffi::OsStr::new("TERM"));
         terminal.set_identity(XTVERSION, term.map_or(&[], |term| term.as_encoded_bytes()))?;
         terminal.set_scrollback_bytes(config.scrollback_limit())?;
         terminal.set_thumbnail_rows(config.images.thumbnail_rows());
@@ -71,7 +85,7 @@ impl LocalPane {
             terminal,
             encoder: KeyEncoder::new()?,
             mouse,
-            pty: Pty::spawn(options)?,
+            pty: spawn()?,
         })
     }
 
@@ -117,7 +131,7 @@ impl LocalPane {
         });
     }
 
-    fn follow_input(&mut self) -> Result<PaneEffect> {
+    pub(crate) fn follow_input(&mut self) -> Result<PaneEffect> {
         if self.terminal.at_bottom()? {
             return Ok(PaneEffect::None);
         }

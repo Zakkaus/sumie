@@ -4,7 +4,7 @@ The [design book](https://claude.ai/artifact/A3KR8SWWJouwinJsSZUje8) defines the
 
 ## Crates and allowed dependencies
 
-Edges in the last column go from the row's crate to the listed crates. They are permissions, not dependencies to declare before use. `sumie-ipc` is not a workspace member.
+Edges in the last column go from the row's crate to the listed crates. They are permissions, not dependencies to declare before use.
 
 | Crate | Owns | Must not do | May depend on |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ Edges in the last column go from the row's crate to the listed crates. They are 
 | `sumie-wayland` (Linux) | Wayland connection, windows, input, input methods, clipboard, fractional scaling | Match shortcuts, make business decisions, block the main loop on clipboard reads | `sumie-core`, `sumie-config` |
 | `sumie-macos` (macOS) | Windows, input, input methods, clipboard | Match shortcuts, make business decisions, block the main loop on clipboard reads | `sumie-core`, `sumie-config` |
 | `sumie-pty` | Shared Unix PTY, child processes, reader threads | Touch window objects or render | `sumie-core`, `sumie-config` |
-| `sumie-ipc` (P3) | Socket protocol and client shared by the CLI and settings TUI | Make business decisions or render | `sumie-core`, `sumie-config` |
+| `sumie-ipc` | Versioned local-session frames and synchronous requester I/O | Authorize requests, spawn children or render | `sumie-core` |
 | `sumie-locale` | Embedded message catalogs, locale selection, English fallback | Change config, read config files, or render | `sumie-config` |
 | `sumie-settings` | Settings TUI, raw terminal session, keyboard and mouse input, layout | Parse or write TOML itself or access GUI state directly | `sumie-config`, `sumie-core`, `sumie-locale` |
 
@@ -27,6 +27,10 @@ Two edges are deliberately closed:
 
 - `sumie-render` → `sumie-font`: the font crate produces CPU-side glyph atlas data. The binary passes that data to the renderer, which accepts only atlas data and draw lists.
 - `sumie-core` → `sumie-config`: core defines plain-data options. The binary translates parsed TOML settings into those options, so headless core tests and the future daemon do not require TOML.
+
+## Linux local session
+
+`resident` dispatches the headless owner and private requester before GUI startup. Its `endpoint` module authenticates Unix sockets; `peer` holds one connection's bounded frame and request until commit or disconnect. The owner polls those descriptors, the settings watch, the spawn completion socket and the PTYs on the VT thread. Only the spawn worker waits for exec. The desktop still owns its local panes. The settings editor does not connect to either socket.
 
 ## Settings terminal UI
 

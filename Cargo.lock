@@ -1855,6 +1855,7 @@ dependencies = [
  "sumie-config",
  "sumie-core",
  "sumie-font",
+ "sumie-ipc",
  "sumie-locale",
  "sumie-macos",
  "sumie-pty",
@@ -1905,6 +1906,10 @@ dependencies = [
  "thiserror 2.0.21",
  "zeno",
 ]
+
+[[package]]
+name = "sumie-ipc"
+version = "0.1.0"
 
 [[package]]
 name = "sumie-locale"

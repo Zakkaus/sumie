@@ -12,7 +12,7 @@ mod wake;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{OsStr, OsString};
-use std::io::{self, IoSlice};
+use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::process::ExitStatus;
@@ -131,7 +131,9 @@ pub enum SpawnError {
 /// Do not wait on the child elsewhere or enable automatic SIGCHLD reaping.
 pub struct Pty {
     master: Option<OwnedFd>,
-    pending: VecDeque<u8>,
+    pending: VecDeque<Vec<u8>>,
+    pending_len: usize,
+    written: usize,
     reader: Reader,
     child: Option<Child>,
     is_shell: bool,
@@ -166,6 +168,8 @@ impl Pty {
         let mut pty = Self {
             master: Some(master),
             pending: VecDeque::new(),
+            pending_len: 0,
+            written: 0,
             reader,
             child: None,
             is_shell,
@@ -215,11 +219,51 @@ impl Pty {
     /// Returns `WouldBlock` without accepting any bytes if the FIFO would exceed
     /// 1 MiB, or `BrokenPipe` after close.
     pub fn enqueue_input(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.reserve_input(bytes.len())?;
+        if !bytes.is_empty() {
+            if let Some(tail) = self.pending.back_mut()
+                && (tail.is_empty()
+                    || bytes.len() <= tail.capacity() - tail.len()
+                    || tail.len() + bytes.len() <= 4096)
+            {
+                tail.extend_from_slice(bytes);
+            } else {
+                self.pending.push_back(bytes.to_vec());
+            }
+        }
+        Ok(())
+    }
+
+    /// Upper bound for input storage after one more owned admission, including the
+    /// consumed prefix of the first segment and spare capacity in borrowed segments.
+    /// Allow two doublings of the descriptor table: one at admission, one for trailing
+    /// VT replies. Borrowed-only runs coalesce up to 4096 bytes (at most 1024 slots).
+    #[must_use]
+    pub fn input_reservation(&self) -> usize {
+        4 * INPUT_LIMIT + 4 * self.pending.capacity().max(1024) * size_of::<Vec<u8>>()
+    }
+
+    /// Move a complete request into the same FIFO without copying its payload.
+    ///
+    /// # Errors
+    /// Returns the same admission errors as [`Self::enqueue_input`].
+    pub fn enqueue_owned(&mut self, bytes: Vec<u8>) -> io::Result<()> {
+        self.reserve_input(bytes.len())?;
+        if !bytes.is_empty() {
+            if self.pending.front().is_some_and(Vec::is_empty) {
+                self.pending.pop_front();
+            }
+            self.pending.push_back(bytes);
+        }
+        Ok(())
+    }
+
+    fn reserve_input(&mut self, len: usize) -> io::Result<()> {
         self.master()?;
-        if bytes.len() > INPUT_LIMIT - self.pending.len() {
+        if len > INPUT_LIMIT - self.pending_len {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        self.pending.extend(bytes);
+        self.pending_len += len;
         Ok(())
     }
 
@@ -228,7 +272,7 @@ impl Pty {
     pub fn input_fd(&self) -> Option<BorrowedFd<'_>> {
         self.master
             .as_ref()
-            .filter(|_| !self.pending.is_empty())
+            .filter(|_| self.pending_len != 0)
             .map(AsFd::as_fd)
     }
 
@@ -241,13 +285,26 @@ impl Pty {
         let Some(master) = &self.master else {
             return Ok(false);
         };
-        if self.pending.is_empty() {
+        let Some(front) = self.pending.front_mut().filter(|front| !front.is_empty()) else {
             return Ok(true);
-        }
-        let (head, tail) = self.pending.as_slices();
-        match rustix::io::writev(master, &[IoSlice::new(head), IoSlice::new(tail)]) {
+        };
+        match rustix::io::write(master, &front[self.written..]) {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(written) => drop(self.pending.drain(..written)),
+            Ok(count) => {
+                self.pending_len -= count;
+                self.written += count;
+                if self.written == front.len() {
+                    self.written = 0;
+                    if self.pending_len == 0 && front.capacity() <= 4096 {
+                        front.clear();
+                    } else {
+                        self.pending.pop_front();
+                    }
+                    if self.pending_len == 0 && self.pending.capacity() > 1024 {
+                        self.pending = VecDeque::new();
+                    }
+                }
+            }
             Err(Errno::AGAIN | Errno::INTR) => (),
             Err(Errno::IO | Errno::PIPE) => return Ok(false),
             Err(err) => return Err(err.into()),
@@ -330,6 +387,8 @@ impl Pty {
             .map_or(Ok(()), |child| child.close(self.close_grace));
         self.master = None;
         self.pending = VecDeque::new();
+        self.pending_len = 0;
+        self.written = 0;
         let stop = self.reader.stop();
         signal?;
         stop

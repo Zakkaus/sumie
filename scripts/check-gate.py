@@ -27,10 +27,11 @@ EDGES = {name: BASE for name in ADAPTERS}
 EDGES.update({
     "sumie-core": frozenset(),
     "sumie-config": {"sumie-core"},
+    "sumie-ipc": {"sumie-core"},
     "sumie-locale": frozenset({"sumie-config"}),
     "sumie-ui": BASE | {"sumie-font", "sumie-render"},
     "sumie-settings": {"sumie-config", "sumie-core", "sumie-locale"},
-    "sumie": BASE | ADAPTERS | {"sumie-locale", "sumie-settings", "sumie-ui"},
+    "sumie": BASE | ADAPTERS | {"sumie-ipc", "sumie-locale", "sumie-settings", "sumie-ui"},
 })
 # sumie-core stays platform-free: a new external dependency is reviewed here first.
 CORE_EXTERNAL = frozenset({"unicode-script"})
@@ -494,7 +495,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("gate", choices=("structure", "terminfo", "shell", "macos-quit", "macos-wake",
                                          "macos-keys", "macos-shell", "macos-pasteboard", "macos-ime",
-                                         "macos-routes", "linux-clipboard", "linux-panes", "panes", *FRAME_GATES,
+                                         "macos-routes", "cli-smoke", "linux-clipboard", "linux-panes", "panes", *FRAME_GATES,
                                          *LIFETIME_GATES, *commands))
     gate = parser.parse_args().gate
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
@@ -531,6 +532,9 @@ def main():
             return check_macos_frames(FRAME_GATES[gate])
         if gate in LIFETIME_GATES:
             return check_macos_lifetime(LIFETIME_GATES[gate])
+        if gate == "cli-smoke":
+            from gates.build import built_binary
+            return subprocess.call([sys.executable, "-B", ROOT / "scripts/linux/cli-smoke.py", built_binary()], timeout=75)
         if gate == "linux-clipboard":
             return check_linux_clipboard()
         if gate == "linux-panes":
