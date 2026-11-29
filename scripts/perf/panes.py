@@ -305,6 +305,9 @@ def main():
         env.pop(name, None)
     fallback_env = dict(env, VK_DRIVER_FILES='/dev/null', LIBGL_ALWAYS_SOFTWARE='1',
                         RUST_LOG='debug')
+    mesa_egl = '/usr/share/glvnd/egl_vendor.d/50_mesa.json'
+    if Path(mesa_egl).is_file():
+        fallback_env.setdefault('__EGL_VENDOR_LIBRARY_FILENAMES', mesa_egl)
     for name in ('SUMIE_GPU_BACKEND', 'SUMIE_PRESENT_LOG'):
         fallback_env.pop(name, None)
     fallback = subprocess.run([binary, '--exit-after-frames', '1'], env=fallback_env,
