@@ -10,7 +10,8 @@ With SUMIE_TIMING=record (hosted runners), ping, acquire-time and throughput lim
 enforced.
   resize   A wgpu submission is held on an MTLSharedEvent while the window is dragged: no
            configure runs on a non-empty queue, a configure waits for it, pings stay <= 100 ms.
-  idle     60 s with nothing changing: no present.
+  idle     60 s with nothing changing: no present. Then a typed character, and after another
+           idle second a preedit, each presents within 50 ms.
   flood    `seq` output, continuous and then in short bursts from idle: at most one present
            per refresh, median acquire <= 2 ms.
   timeout  Two nil drawables: no acquire for 1 s, then 2 s; pings stay <= 100 ms.
@@ -36,6 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent
 PING_PERIOD = 0.010
 PING_LIMIT_MS = 100.0
 IDLE_SECONDS = 60.0
+AFTER_IDLE_MS = 50.0
 THROUGHPUT_INPUT = 64 * 1024 * 1024
 THROUGHPUT_FLOOR_MB = 20.0
 THROUGHPUT_RECORD_SECONDS = 120.0
@@ -241,7 +243,24 @@ def case_idle(runner, _cg, result):
     explained = after["presents"] - before["presents"]
     result.update(before=before, after=after, explained=explained)
     print(f"idle: no presents in {IDLE_SECONDS:.0f} s without a window change ({explained} after one)")
-    return []
+    errors = []
+    # No frame is pending after idle, so the first change must draw at once, not at a later wake.
+    for name, command in (("character", "type x"), ("preedit", "ime preedit y")):
+        asked = time.monotonic()
+        runner.send(command)
+        try:
+            at, _ = runner.wait_for("runner", "present", since=asked, timeout=1.0)
+        except CannotCheck:
+            errors.append(f"idle: the first {name} after idle did not present within 1 s")
+            continue
+        latency = (at - asked) * 1000
+        result[f"first_{name}_ms"] = latency
+        print(f"idle: the first {name} after idle presented in {latency:.1f} ms")
+        if latency > AFTER_IDLE_MS:
+            errors += timing([f"idle: the first {name} after idle presented in {latency:.1f} ms "
+                              f"(limit {AFTER_IDLE_MS:.0f} ms)"])
+        time.sleep(1.0)
+    return errors
 
 
 BURSTS = "i=0; while [ $i -lt 15 ]; do seq 1 5000; sleep 0.2; i=$((i+1)); done"
