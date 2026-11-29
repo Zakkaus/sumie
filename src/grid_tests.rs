@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use sumie_render::{
     AtlasRect, AtlasUpload, Cursor, CursorShape, DrawList, GlyphQuad, OffscreenTarget, PixelRect,
-    Renderer, Rgba, Scroll, backends, instance_descriptor, wgpu,
+    Renderer, Rgba, Scroll, backends, fallback_backends, instance_descriptor, wgpu,
 };
 
 mod attributes;
@@ -132,6 +132,7 @@ fn gpu_device(backends: wgpu::Backends) -> Option<(wgpu::Device, wgpu::Queue)> {
         match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         {
             Ok(adapter) => adapter,
+            Err(_) if let Some(next) = fallback_backends(backends) => return gpu_device(next),
             Err(err) => {
                 let reason = format!("no adapter for {backends:?}: {err}");
                 assert_ne!(

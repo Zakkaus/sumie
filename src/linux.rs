@@ -7,7 +7,7 @@ use sources::Watches;
 
 use std::{collections::VecDeque, time::Duration};
 
-use sumie_render::{backends, instance_descriptor, wgpu};
+use sumie_render::{backends, fallback_backends, instance_descriptor, wgpu};
 use sumie_wayland::Platform;
 
 use sumie_core::notify::Notification;
@@ -41,14 +41,26 @@ impl LinuxWindow {
     }
 
     pub(crate) fn create_gpu(&self, capture: bool, minimum_contrast: f32) -> Result<Gpu> {
-        let instance = wgpu::Instance::new(instance_descriptor(
-            wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-                self.platform.display_handle_source(),
-            )),
-            backends(),
-        ));
-        let surface = instance.create_surface(self.platform.window_owner())?;
-        Gpu::new(instance, surface, capture, minimum_contrast)
+        let mut backends = backends();
+        loop {
+            let instance = wgpu::Instance::new(instance_descriptor(
+                wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+                    self.platform.display_handle_source(),
+                )),
+                backends,
+            ));
+            let surface = instance.create_surface(self.platform.window_owner())?;
+            match Gpu::new(instance, surface, capture, minimum_contrast) {
+                Ok(gpu) => {
+                    tracing::info!(?backends, "GPU backend");
+                    return Ok(gpu);
+                }
+                Err(error) if error.is::<wgpu::RequestAdapterError>() => {
+                    backends = fallback_backends(backends).ok_or(error)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     pub(crate) fn dispatch(&mut self, timeout: Option<Duration>) -> Result<()> {

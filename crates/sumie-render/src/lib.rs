@@ -31,6 +31,13 @@ pub fn backends() -> wgpu::Backends {
     }
 }
 
+/// The backends to retry with after `tried` found no adapter: Linux hosts without a Vulkan
+/// driver fall back to GLES 3. GL itself has no fallback.
+#[must_use]
+pub fn fallback_backends(tried: wgpu::Backends) -> Option<wgpu::Backends> {
+    (cfg!(target_os = "linux") && tried != wgpu::Backends::GL).then_some(wgpu::Backends::GL)
+}
+
 /// Set the backends without discarding the caller's display handle or other instance options.
 #[must_use]
 pub fn instance_descriptor(
@@ -46,4 +53,16 @@ pub fn instance_descriptor(
             .remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
     }
     descriptor
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fallback_backends, wgpu::Backends};
+
+    #[test]
+    fn linux_falls_back_to_gl_once() {
+        let expected = cfg!(target_os = "linux").then_some(Backends::GL);
+        assert_eq!(fallback_backends(Backends::PRIMARY), expected);
+        assert_eq!(fallback_backends(Backends::GL), None);
+    }
 }
