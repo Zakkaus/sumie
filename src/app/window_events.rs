@@ -210,6 +210,7 @@ impl App {
         )?;
         let (alpha, _) = set_background(gpu, window, &self.config.window);
         session.view.set_background_alpha(alpha);
+        session.view.set_atlas_limit(gpu.image_dimension_limit());
         gpu.resize(device);
         self.hint = super::first_run::hint(self.config.language());
         self.session = Some(session);

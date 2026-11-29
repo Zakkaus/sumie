@@ -80,6 +80,8 @@ pub(crate) struct View {
     pane_count: usize,
     /// Counts `begin_frame` calls; a pane repainted in this frame records the current value.
     frame_serial: u64,
+    /// The font's atlas resets when the frame began.
+    frame_resets: u64,
     active_pane: Option<usize>,
     fills: Vec<Fill>,
     frame_background: Rgba,
@@ -161,6 +163,7 @@ impl View {
             panes: Vec::new(),
             pane_count: 0,
             frame_serial: 0,
+            frame_resets: 0,
             active_pane: None,
             fills: Vec::new(),
             frame_background: [0, 0, 0, 255],
@@ -204,7 +207,8 @@ impl View {
         u16::try_from(device[0])?;
         u16::try_from(device[1])?;
         if scale != self.scale {
-            let font = self.font_settings.at_scale(scale, self.zoom_points)?;
+            let mut font = self.font_settings.at_scale(scale, self.zoom_points)?;
+            font.set_atlas_limit(self.font.atlas_limit());
             self.tabs.rescale(scale)?;
             self.font = font;
             self.scale = scale;
@@ -249,7 +253,8 @@ impl View {
         Ok(changed)
     }
 
-    fn replace_font(&mut self, font: FontSystem) {
+    fn replace_font(&mut self, mut font: FontSystem) {
+        font.set_atlas_limit(self.font.atlas_limit());
         self.reset_hits();
         self.presented_images.clear();
         self.invalidate_paint();
@@ -286,6 +291,7 @@ impl View {
     ) {
         self.pane_count = 0;
         self.frame_serial += 1;
+        self.frame_resets = self.font.atlas_resets();
         self.active_pane = None;
         self.fills.clear();
         self.frame_background = rgba(background);
@@ -383,8 +389,9 @@ impl View {
         );
     }
 
-    /// Collect atlas damage after the last pane; then upload before drawing the frame.
-    pub(crate) fn end_frame(&mut self) {
+    /// Collect atlas damage after the last pane; then upload before drawing the frame. True when
+    /// the atlas started over: every pane is marked for repaint, so compose the frame again.
+    pub(crate) fn end_frame(&mut self) -> bool {
         for pane in &mut self.panes[self.pane_count..] {
             pane.id = None;
             pane.images = None;
@@ -399,6 +406,11 @@ impl View {
             });
         }
         collect_dirty(&self.font, &mut self.atlas_dirty);
+        let reset = self.font.atlas_resets() != self.frame_resets;
+        if reset {
+            self.invalidate_paint();
+        }
+        reset
     }
 
     pub(crate) fn frame<'a>(
@@ -435,27 +447,32 @@ impl View {
         banner: Option<&str>,
         focused: bool,
     ) {
-        self.begin_frame([], snapshot.background);
-        self.build_pane(
-            self.content_rect(),
-            snapshot,
-            selection,
-            LinkHighlight {
-                ranges: hovered_link,
-                control: true,
-                target: None,
-            },
-            banner,
-            PaneFocus {
-                active: true,
-                window_focused: focused,
-                id: 0,
-                dirty: true,
-                viewer: None,
-                scroll: 0,
-            },
-        );
-        self.end_frame();
+        // Compose again after an atlas reset, as `Session::rebuild` does.
+        for _ in 0..2 {
+            self.begin_frame([], snapshot.background);
+            self.build_pane(
+                self.content_rect(),
+                snapshot,
+                selection,
+                LinkHighlight {
+                    ranges: hovered_link,
+                    control: true,
+                    target: None,
+                },
+                banner,
+                PaneFocus {
+                    active: true,
+                    window_focused: focused,
+                    id: 0,
+                    dirty: true,
+                    viewer: None,
+                    scroll: 0,
+                },
+            );
+            if !self.end_frame() {
+                break;
+            }
+        }
     }
 
     #[cfg(test)]

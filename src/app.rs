@@ -277,30 +277,35 @@ impl Session {
         let tab = self.tabs.active().unwrap();
         let active = tab.focused();
         active.prepare_search_view(&mut self.view)?;
-        self.view.begin_frame(
-            tab.layout.dividers.iter().map(|d| d.rect),
-            active.snapshot.as_ref().unwrap().background,
-        );
-        for &(id, rect) in &tab.layout.panes {
-            let pane = tab.get(id);
-            let focus = PaneFocus {
-                id,
-                dirty: pane.frame_dirty,
-                active: id == active.id,
-                window_focused: focused,
-                viewer: pane.viewer.as_ref().map(|viewer| &viewer.placement),
-                scroll: pane.scroll.offset(),
-            };
-            self.view.build_pane(
-                rect,
-                pane.snapshot.as_ref().expect("visible pane snapshot"),
-                pane.selection.range(),
-                pane.hover.highlight(),
-                if focus.active { banner } else { None },
-                focus,
+        // A reset atlas invalidates glyphs placed earlier in the frame, so compose it once more.
+        for _ in 0..2 {
+            self.view.begin_frame(
+                tab.layout.dividers.iter().map(|d| d.rect),
+                active.snapshot.as_ref().unwrap().background,
             );
+            for &(id, rect) in &tab.layout.panes {
+                let pane = tab.get(id);
+                let focus = PaneFocus {
+                    id,
+                    dirty: pane.frame_dirty,
+                    active: id == active.id,
+                    window_focused: focused,
+                    viewer: pane.viewer.as_ref().map(|viewer| &viewer.placement),
+                    scroll: pane.scroll.offset(),
+                };
+                self.view.build_pane(
+                    rect,
+                    pane.snapshot.as_ref().expect("visible pane snapshot"),
+                    pane.selection.range(),
+                    pane.hover.highlight(),
+                    if focus.active { banner } else { None },
+                    focus,
+                );
+            }
+            if !self.view.end_frame() {
+                break;
+            }
         }
-        self.view.end_frame();
         self.draw_tab_strip();
         if let Some(gpu) = gpu {
             gpu.upload_atlas(&self.view.atlas());
