@@ -15,6 +15,8 @@ pub(super) const CLOSE_SIZE: u32 = 16;
 pub(super) const SHADOW_HEIGHT: u32 = 6;
 pub(super) const THUMBNAIL_CHIP: u32 = 16;
 pub const IMAGE_VIEWER_MARGIN: u32 = 16;
+pub const SCROLLBAR_WIDTH: u16 = 2;
+pub const SCROLLBAR_MIN_HEIGHT: u16 = 16;
 
 // Sumie-local D3+ layout and type sizes.
 pub(super) const TAB_HEIGHT: u32 = 34;
@@ -42,6 +44,7 @@ pub(super) const TAB_EDGE_ALPHA: u8 = 89;
 pub(super) const CLOSE_HOVER_ALPHA: u8 = 31;
 pub(super) const CLOSE_MARK_ALPHA: u8 = 179;
 pub(super) const PLUS_ALPHA: u8 = 140;
+pub const SCROLLBAR_ALPHA: u8 = 128;
 pub const SEARCH_MATCH: [u8; 3] = [255, 183, 71];
 
 // Generic families from the Astryx font stacks.

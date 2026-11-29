@@ -281,7 +281,11 @@ impl LocalPane {
     }
 
     fn scroll_history(&mut self, steps: i32) -> Result<PaneEffect> {
+        let (above, below) = self.terminal.scroll_extent()?;
         self.terminal.scroll_rows(steps)?;
+        if (steps < 0 && above != 0) || (steps > 0 && below != 0) {
+            self.last_scroll = Some(std::time::Instant::now());
+        }
         self.mouse.state.reset_clicks();
         Ok(PaneEffect::ViewportChanged)
     }

@@ -65,6 +65,8 @@ def main():
     for key, token in sizes.items():
         lines.append(f"pub(super) const {key}: u32 = {pixels(scalar(token))};")
     lines.append(f"pub const IMAGE_VIEWER_MARGIN: u32 = {pixels(scalar('spacing-4'))};")
+    lines.append(f"pub const SCROLLBAR_WIDTH: u16 = {pixels(scalar('spacing-0-5'))};")
+    lines.append(f"pub const SCROLLBAR_MIN_HEIGHT: u16 = {pixels(scalar('spacing-4'))};")
     lines += ["", "// Sumie-local D3+ layout and type sizes."]
     for key, value in {"TAB_HEIGHT": 34, "TAB_MAX_WIDTH": 190, "TAB_MIN_TITLE_WIDTH": 112,
                        "DIVIDER_INSET": 10, "PLUS_MARK": 10, "DOT_SIZE": 5,
@@ -80,6 +82,7 @@ def main():
                        "TAB_EDGE_ALPHA": 89, "CLOSE_HOVER_ALPHA": 31,
                        "CLOSE_MARK_ALPHA": 179, "PLUS_ALPHA": 140}.items():
         lines.append(f"pub(super) const {key}: u8 = {value};")
+    lines.append("pub const SCROLLBAR_ALPHA: u8 = 128;")
     lines.append("pub const SEARCH_MATCH: [u8; 3] = [255, 183, 71];")
 
     # Match native generic families rather than copying a web fallback stack into one font name.

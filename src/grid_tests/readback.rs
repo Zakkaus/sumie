@@ -4,7 +4,7 @@ use std::time::Duration;
 use sumie_render::wgpu;
 
 /// Copy `texture` into tightly packed RGBA rows.
-pub(super) fn readback(
+pub(crate) fn readback(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,

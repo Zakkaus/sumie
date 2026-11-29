@@ -126,7 +126,7 @@ impl<G> App<G> {
     pub(crate) fn wake_deadline(&self, slot_available: bool) -> Option<Instant> {
         let session = self.session.as_ref();
         let retry = session.and_then(|session| session.frame_retry);
-        // When held output may be shown, if the window can show it.
+        // A visible frame may be owed for paced output or for the scrollbar.
         let paced = session
             .filter(|session| {
                 frame_ready(
@@ -136,7 +136,7 @@ impl<G> App<G> {
                     Instant::now(),
                 )
             })
-            .and_then(Session::snapshot_deadline);
+            .and_then(Session::frame_deadline);
         retry
             .into_iter()
             .chain(paced)
@@ -218,9 +218,7 @@ where
             || window.may_configure(|| target.with_gpu(true, |gpu| gpu.queue_empty())));
         let next = if ready {
             session.apply_geometry(&mut target)?;
-            if session.frame_retry.is_none() {
-                session.step_scroll(Instant::now(), || window.reduce_motion())?;
-            }
+            session.step_scroll(Instant::now(), || window.reduce_motion())?;
             let now = session.frame_retry.is_none().then(|| animation.now_ms());
             session.refresh_visible(now, window)?
         } else {

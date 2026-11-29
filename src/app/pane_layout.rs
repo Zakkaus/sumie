@@ -112,13 +112,17 @@ impl Session {
         Ok(next)
     }
 
-    /// When held output in a visible pane may be shown.
-    pub(super) fn snapshot_deadline(&self) -> Option<Instant> {
+    /// When a visible pane needs its next snapshot or scrollbar frame.
+    pub(super) fn frame_deadline(&self) -> Option<Instant> {
         let tab = self.tabs.active()?;
         tab.layout
             .panes
             .iter()
-            .filter_map(|&(id, _)| tab.get(id).snapshot_due())
+            .flat_map(|&(id, _)| {
+                let pane = tab.get(id);
+                [pane.snapshot_due(), pane.scroll.scrollbar_deadline]
+            })
+            .flatten()
             .min()
     }
 

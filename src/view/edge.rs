@@ -1,11 +1,46 @@
-//! Progress along the top edge of the window while a single tab hides the strip.
+//! Pane scrollbars and the window's progress bar when a single tab hides the strip.
 
 use sumie_core::notify::Progress;
+use sumie_core::splits::Rect;
 use sumie_render::{Fill, PixelRect};
-use sumie_ui::{TabPalette, progress_bar};
+use sumie_ui::{SCROLLBAR_MIN_HEIGHT, SCROLLBAR_WIDTH, TabPalette, progress_bar};
 use sumie_vt::Snapshot;
 
 use super::{View, rgba};
+
+impl View {
+    pub(crate) fn draw_scrollbar(
+        &mut self,
+        rect: Rect,
+        rows: usize,
+        offset: u32,
+        bar: Option<([u64; 2], u8)>,
+    ) {
+        let Some(([above, below], alpha)) = bar else {
+            return;
+        };
+        let [width, min_height] =
+            super::scaled_padding([SCROLLBAR_WIDTH, SCROLLBAR_MIN_HEIGHT], self.scale());
+        let width = width.max(1).min(rect.width);
+        let height = u64::from(rect.height);
+        let history = above + below;
+        let rows = rows as u64;
+        let thumb = (height * rows / (history + rows)).max(u64::from(min_height).min(height));
+        let cell = u64::from(self.cell[1]);
+        let shift = (above * cell + u64::from(offset)) * (height - thumb) / (history * cell);
+        let mut color = self.palette.label;
+        color[3] = alpha;
+        let x = rect.x + rect.width - width;
+        let y = rect.y + u32::try_from(shift).unwrap();
+        self.fills.push(Fill {
+            rect: PixelRect {
+                origin: [x.cast_signed(), y.cast_signed()],
+                size: [width, u32::try_from(thumb).unwrap()],
+            },
+            color,
+        });
+    }
+}
 
 impl View {
     /// Call after composing the terminal panes. The bar lies over the first device pixels without

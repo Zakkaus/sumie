@@ -15,6 +15,7 @@ const XTVERSION: &str = concat!("sumie ", env!("CARGO_PKG_VERSION"));
 
 pub(crate) struct LocalPane {
     pub(crate) terminal: Terminal,
+    pub(crate) last_scroll: Option<std::time::Instant>,
     encoder: KeyEncoder,
     mouse: mouse::Mouse,
     pub(crate) pty: Pty,
@@ -69,6 +70,7 @@ impl LocalPane {
         let mouse = mouse::Mouse::new(&terminal, [size.cols, size.rows], cell)?;
         Ok(Self {
             terminal,
+            last_scroll: None,
             encoder: KeyEncoder::new()?,
             mouse,
             pty: Pty::spawn(options)?,

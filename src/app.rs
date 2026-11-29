@@ -328,9 +328,16 @@ impl Session {
                     viewer: pane.viewer.as_ref().map(|viewer| &viewer.placement),
                     scroll: pane.scroll.offset(),
                 };
+                let snapshot = pane.snapshot.as_ref().expect("visible pane snapshot");
+                view.draw_scrollbar(
+                    rect,
+                    snapshot.rows.len(),
+                    focus.scroll,
+                    pane.scroll.scrollbar,
+                );
                 view.build_pane(
                     rect,
-                    pane.snapshot.as_ref().expect("visible pane snapshot"),
+                    snapshot,
                     pane.selection.range(),
                     pane.hover.highlight(),
                     if focus.active { banner } else { None },

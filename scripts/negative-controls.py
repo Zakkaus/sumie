@@ -200,6 +200,17 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("reduced motion still scrolls smoothly", "test", "src/app/scroll.rs",
           replace_once("        if !smooth() {\n", "        if !smooth() && false {\n"),
           "test app::scroll::tests::reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting ... FAILED")
+    probe("scrolling has no painted scrollbar", "test", "src/app.rs",
+          replace_once("                    pane.scroll.scrollbar,", "                    None,"),
+          "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED")
+    probe("the scrollbar fades with reduced motion", "test", "src/app/scroll.rs",
+          replace_once("now >= end || reduce_motion()", "now >= end || (reduce_motion() && false)"),
+          "test app::scroll::tests::scrollbar_holds_then_fades_or_hides_without_motion ... FAILED")
+    probe("a stale scrollbar remains on the alternate screen", "test", "src/app/scroll.rs",
+          replace_once("        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);",
+                       "        if self.pane.terminal.alternate_screen()? { return Ok(()); }\n"
+                       "        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);"),
+          "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED")
     if sys.platform == "darwin":
         probe("removed timer still reports", "test", "crates/sumie-macos/src/readiness.rs",
               replace_once("        self.ready.retain(|ready| *ready != key);\n"

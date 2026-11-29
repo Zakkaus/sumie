@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use sumie_core::{mouse::MousePhase, scroll::Motion};
+use sumie_ui::SCROLLBAR_ALPHA;
 
 use super::{PaneState, Result, Session};
 
@@ -13,6 +14,9 @@ const VALUE120_PER_LOGICAL_PX: f64 = 12.0;
 const DEFAULT_REFRESH: f64 = 1.0 / 60.0;
 /// A frame later than this is a stall, not motion to catch up on.
 const MAX_STEP: f64 = 0.1;
+const BAR_HOLD: Duration = Duration::from_millis(500);
+const BAR_FADE: Duration = Duration::from_millis(200);
+const BAR_FRAME: Duration = Duration::from_millis(16);
 
 #[derive(Default)]
 pub(super) struct PaneScroll {
@@ -21,6 +25,9 @@ pub(super) struct PaneScroll {
     sub: f64,
     /// The offset of the frame last presented, which is what the pointer sees.
     shown: u32,
+    pub(super) scrollbar: Option<([u64; 2], u8)>,
+    pub(super) scrollbar_deadline: Option<Instant>,
+    scrollbar_dirty: bool,
 }
 
 impl PaneScroll {
@@ -41,6 +48,7 @@ impl PaneScroll {
 
     pub(super) fn show(&mut self) {
         self.shown = self.offset();
+        self.scrollbar_dirty = false;
     }
 
     /// Whether a frame is owed: the offset moved, or motion is still running.
@@ -148,6 +156,27 @@ impl FrameClock {
     }
 }
 
+fn scrollbar_sample(
+    last_scroll: Instant,
+    now: Instant,
+    reduce_motion: impl FnOnce() -> bool,
+) -> (u8, Option<Instant>) {
+    let fade = last_scroll + BAR_HOLD;
+    let end = fade + BAR_FADE;
+    if now < fade {
+        (SCROLLBAR_ALPHA, Some(fade))
+    } else if now >= end || reduce_motion() {
+        (0, None)
+    } else {
+        let remaining = (end - now).as_nanos();
+        let alpha = (u128::from(SCROLLBAR_ALPHA) * remaining).div_ceil(BAR_FADE.as_nanos());
+        (
+            u8::try_from(alpha).unwrap(),
+            Some((now + BAR_FRAME).min(end)),
+        )
+    }
+}
+
 impl PaneState {
     /// New output while pinned to the bottom ends any offset: the newest row stays whole.
     pub(super) fn follow_output(&mut self) -> Result<()> {
@@ -158,7 +187,7 @@ impl PaneState {
     }
 
     /// Advance the motion by `dt` seconds. Returns whether whole rows moved.
-    fn step_scroll(&mut self, dt: f64) -> Result<bool> {
+    fn step_scroll(&mut self, dt: f64, now: Instant) -> Result<bool> {
         let moved = self.scroll.motion.step(dt);
         if moved == 0.0 {
             return Ok(false);
@@ -167,6 +196,7 @@ impl PaneState {
         let total = self.scroll.sub + moved;
         let mut rows = (total / cell).floor();
         let mut sub = total - rows * cell;
+        let before = self.scroll.offset();
         let (above, below) = self.pane.terminal.scroll_extent()?;
         #[expect(clippy::cast_precision_loss, reason = "row counts are far below 2^53")]
         let (above, below) = (above as f64, below as f64);
@@ -177,6 +207,9 @@ impl PaneState {
             self.scroll.motion.stop();
         }
         self.scroll.sub = sub;
+        if rows != 0.0 || self.scroll.offset() != before {
+            self.pane.last_scroll = Some(now);
+        }
         if rows == 0.0 {
             return Ok(false);
         }
@@ -186,6 +219,26 @@ impl PaneState {
         self.frame_dirty |= self.search.is_some() || self.selection.range().is_some();
         self.clear_selection();
         Ok(true)
+    }
+
+    fn step_scrollbar(&mut self, now: Instant, reduce_motion: impl FnOnce() -> bool) -> Result<()> {
+        let Some(last) = self.pane.last_scroll else {
+            return Ok(());
+        };
+        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);
+        let bar = if alpha == 0 || self.pane.terminal.alternate_screen()? {
+            None
+        } else {
+            let (above, below) = self.pane.terminal.scroll_extent()?;
+            (above != 0 || below != 0).then_some(([above, below], alpha))
+        };
+        if bar.is_none() {
+            self.pane.last_scroll = None;
+        }
+        self.scroll.scrollbar_dirty |= self.scroll.scrollbar != bar;
+        self.scroll.scrollbar = bar;
+        self.scroll.scrollbar_deadline = bar.and(deadline);
+        Ok(())
     }
 }
 
@@ -205,27 +258,38 @@ impl Session {
     pub(super) fn step_scroll(
         &mut self,
         now: Instant,
-        reduce_motion: impl FnOnce() -> bool,
+        mut reduce_motion: impl FnMut() -> bool,
     ) -> Result<()> {
         let tab = self.tabs.active_mut().expect("live window");
-        let animating = tab
-            .layout
-            .panes
-            .iter()
-            .any(|&(id, _)| tab.get(id).scroll.motion.active());
-        if !animating || reduce_motion() {
-            if animating {
-                for pane in &mut tab.panes {
-                    pane.scroll.reset();
+        let mut reduced = None;
+        let mut reduce_motion = || *reduced.get_or_insert_with(&mut reduce_motion);
+        let dt = if self.frame_retry.is_some() {
+            None
+        } else {
+            let animating = tab
+                .layout
+                .panes
+                .iter()
+                .any(|&(id, _)| tab.get(id).scroll.motion.active());
+            if animating && !reduce_motion() {
+                Some(self.clock.tick(now))
+            } else {
+                if animating {
+                    for pane in &mut tab.panes {
+                        pane.scroll.reset();
+                    }
                 }
+                self.clock.restart();
+                None
             }
-            self.clock.restart();
-            return Ok(());
-        }
-        let dt = self.clock.tick(now);
+        };
         let mut moved = false;
         for i in 0..tab.layout.panes.len() {
-            moved |= tab.get_mut(tab.layout.panes[i].0).step_scroll(dt)?;
+            let pane = tab.get_mut(tab.layout.panes[i].0);
+            if let Some(dt) = dt {
+                moved |= pane.step_scroll(dt, now)?;
+            }
+            pane.step_scrollbar(now, &mut reduce_motion)?;
         }
         if moved {
             self.link_pointer.clear_link();
@@ -235,10 +299,10 @@ impl Session {
 
     pub(super) fn scroll_pending(&self) -> bool {
         let tab = self.tabs.active().expect("live window");
-        tab.layout
-            .panes
-            .iter()
-            .any(|&(id, _)| tab.get(id).scroll.pending())
+        tab.layout.panes.iter().any(|&(id, _)| {
+            let scroll = &tab.get(id).scroll;
+            scroll.pending() || scroll.scrollbar_dirty
+        })
     }
 
     pub(super) fn show_scroll(&mut self) {
@@ -252,6 +316,23 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrollbar_holds_then_fades_or_hides_without_motion() {
+        let last = Instant::now();
+        let hold = last + Duration::from_millis(500);
+        let middle = last + Duration::from_millis(600);
+        let end = last + Duration::from_millis(700);
+        assert_eq!(scrollbar_sample(last, last, || false), (128, Some(hold)));
+        assert_eq!(scrollbar_sample(last, last, || true), (128, Some(hold)));
+        assert_eq!(scrollbar_sample(last, hold, || true), (0, None));
+        assert_eq!(
+            scrollbar_sample(last, middle, || false),
+            (64, Some(middle + Duration::from_millis(16)))
+        );
+        assert_eq!(scrollbar_sample(last, end, || false), (0, None));
+        assert_eq!(scrollbar_sample(middle, middle, || false).0, 128);
+    }
 
     #[test]
     fn reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting() {

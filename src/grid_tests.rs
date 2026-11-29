@@ -8,7 +8,7 @@ use sumie_render::{
 mod atlas;
 mod attributes;
 mod readback;
-use readback::readback;
+pub(crate) use readback::readback;
 
 #[cfg(target_os = "linux")]
 mod images;
@@ -131,7 +131,7 @@ fn grid_on_gl() {
     snapshot(wgpu::Backends::GL, None);
 }
 
-fn gpu_device(backends: wgpu::Backends) -> Option<(wgpu::Device, wgpu::Queue)> {
+pub(crate) fn gpu_device(backends: wgpu::Backends) -> Option<(wgpu::Device, wgpu::Queue)> {
     limited_gpu_device(backends, u32::MAX)
 }
 
