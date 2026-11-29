@@ -135,13 +135,13 @@ def call_args(tokens, opening):
 
 
 def color_literal(tokens, start):
-    # `[r, g, b]` or `[r, g, b, a]` of integer literals; black, white and their alphas pass.
+    # `[r, g, b]` or `[r, g, b, a]` of integer literals; only black or white, opaque or clear, pass.
     for length in (3, 4):
         end = start + 2 * length
         channels = tokens[start + 1:end:2]
         if (tokens[end:end + 1] == ["]"] and set(tokens[start + 2:end:2]) == {","}
                 and all(channel[:1].isdigit() for channel in channels)
-                and not set(channels) <= {"0", "255"}):
+                and not (set(channels[:3]) in ({"0"}, {"255"}) and set(channels[3:]) <= {"0", "255"})):
             return channels
     return None
 
@@ -155,7 +155,8 @@ def check_ui_tokens(path, tokens):
         return
     style_arg = {"black": 0, "px": 0, "scaled": 0, "tint_over": 2} if ui else {}
     for i, token in enumerate(tokens):
-        if tokens[i:i + len(TEST_MODULE)] == TEST_MODULE:
+        # An inline test module ends the scan; `mod tests;` names another file.
+        if tokens[i:i + len(TEST_MODULE)] == TEST_MODULE and tokens[i + len(TEST_MODULE) + 1:][:1] == ["{"]:
             return
         if token in style_arg:
             for index, arg in enumerate(call_args(tokens, i + 1)):

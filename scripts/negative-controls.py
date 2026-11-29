@@ -138,6 +138,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           replace_once("let width = cols.min(SEARCH_COLUMNS)",
                        "const WIDTH: u32 = 42;\n        let width = cols.min(WIDTH)"),
           "ui tokens: src/view/overlays.rs: numeric constant WIDTH")
+    probe("primary color literal after a test module file", "structure", "src/view/overlays.rs",
+          append("#[cfg(test)]\nmod probe;\nconst _: [u8; 3] = [255, 0, 0];\n"),
+          "ui tokens: src/view/overlays.rs: color literal [255, 0, 0]")
     probe("black, white and test values", "structure", "src/view/overlays.rs",
           append("const _: [u8; 4] = [0, 0, 0, 255];\n"
                  "#[cfg(test)]\nmod tests {\n    const WIDTH: u32 = 42;\n    const _: [u8; 3] = [1, 2, 3];\n}\n"),
