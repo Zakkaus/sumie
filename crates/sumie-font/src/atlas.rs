@@ -25,12 +25,13 @@ pub struct AtlasGlyph {
 /// wgpu's WebGL2 downlevel texture limit, which every device sumie requests meets.
 const DEFAULT_LIMIT: u32 = 2048;
 
-/// Tightly packed R8 coverage or premultiplied sRGB RGBA8. Rectangles survive growth; a full
-/// atlas at its limit starts over empty, which invalidates every rectangle it handed out.
+/// Tightly packed R8 coverage or premultiplied sRGB RGBA8. Rectangles survive growth.
 pub struct Atlas {
     side: u32,
     limit: u32,
     resets: u64,
+    // None allows immediate resets; Some tracks pressure without invalidating live rectangles.
+    deferred_full: Option<bool>,
     channels: usize,
     pixels: Vec<u8>,
     entries: HashMap<GlyphKey, AtlasGlyph>,
@@ -47,6 +48,7 @@ impl Atlas {
             side,
             limit: DEFAULT_LIMIT,
             resets: 0,
+            deferred_full: None,
             channels,
             pixels: vec![0; (side as usize).pow(2) * channels],
             entries: HashMap::new(),
@@ -101,6 +103,18 @@ impl Atlas {
         self.limit = limit;
     }
 
+    pub(crate) fn begin_pass(&mut self) {
+        self.deferred_full = Some(false);
+    }
+
+    pub(crate) fn finish_pass(&mut self, retry: bool) -> bool {
+        let full = self.deferred_full.take() == Some(true);
+        if full && retry {
+            self.reset();
+        }
+        full
+    }
+
     pub(crate) fn clear_dirty_regions(&mut self) {
         self.dirty.clear();
         self.resized = false;
@@ -148,15 +162,14 @@ impl Atlas {
         };
         let required = width.max(y.checked_add(height).ok_or(FontError::AtlasFull)?);
         if required > self.limit {
-            // An empty atlas cannot hold it either.
-            if y == 0 {
+            if width > self.limit || height > self.limit {
                 return Err(FontError::AtlasFull);
             }
-            *self = Self {
-                limit: self.limit,
-                resets: self.resets + 1,
-                ..Self::new(self.side, self.channels)
-            };
+            if let Some(full) = &mut self.deferred_full {
+                *full = true;
+                return Err(FontError::AtlasFull);
+            }
+            self.reset();
             return self.insert(key, placement, draw);
         }
         if required > self.side {
@@ -181,6 +194,23 @@ impl Atlas {
             self.dirty.push(rect);
         }
         Ok(entry)
+    }
+
+    fn reset(&mut self) {
+        self.resets += 1;
+        self.pixels.fill(0);
+        self.entries.clear();
+        self.dirty.clear();
+        self.dirty.push(Rect {
+            x: 0,
+            y: 0,
+            width: self.side,
+            height: self.side,
+        });
+        self.resized = true;
+        self.x = 0;
+        self.y = 0;
+        self.shelf_height = 0;
     }
 
     fn grow(&mut self, required: u32) -> Result<(), FontError> {

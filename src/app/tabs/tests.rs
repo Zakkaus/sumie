@@ -198,7 +198,7 @@ fn rejected_paste_key_and_ime_commit_ring_the_input_bell() {
     let generation = paste_session.active().text_recipient.unwrap();
     let draws_flash = |view: &mut View| {
         view.begin_frame([], [0; 3]);
-        view.end_frame();
+        view.end_frame(false);
         view.frame(true, |_| None)
             .fills
             .iter()

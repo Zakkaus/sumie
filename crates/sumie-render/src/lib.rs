@@ -31,8 +31,8 @@ pub fn backends() -> wgpu::Backends {
     }
 }
 
-/// The backends to retry with after `tried` found no adapter: Linux hosts without a Vulkan
-/// driver fall back to GLES 3. GL itself has no fallback.
+/// The backends to retry with if `tried` could not create a surface or find an adapter.
+/// Linux falls back to GLES 3. GL itself has no fallback.
 #[must_use]
 pub fn fallback_backends(tried: wgpu::Backends) -> Option<wgpu::Backends> {
     (cfg!(target_os = "linux") && tried != wgpu::Backends::GL).then_some(wgpu::Backends::GL)

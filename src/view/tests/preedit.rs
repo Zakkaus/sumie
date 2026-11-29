@@ -26,7 +26,7 @@ fn the_preedit_underline_spans_the_selected_clause() {
             None,
             focus(1, true),
         );
-        view.end_frame();
+        view.end_frame(false);
         let mut frame = view.frame(false, |_| None);
         let draw = frame.panes.next().unwrap().draw;
         let PixelRect { origin, size } = draw.cursor.unwrap().rect;
@@ -77,7 +77,7 @@ fn terminal_ime_rectangle_follows_preedit_offsets() {
             None,
             focus(1, true),
         );
-        view.end_frame();
+        view.end_frame(false);
         let mut x = None;
         view.ime_rectangle(snapshot.cursor, rect, |bounds| {
             x = Some(bounds.start[0]);
@@ -110,7 +110,7 @@ fn terminal_preedit_fits_the_whole_emoji_in_grapheme_mode() {
             None,
             focus(1, true),
         );
-        view.end_frame();
+        view.end_frame(false);
         let underline = view.draw_list(false).cursor.unwrap().rect;
         assert_eq!(
             underline.origin[0],
@@ -140,7 +140,7 @@ fn preedit_selection_inside_a_grapheme_underlines_only_that_cluster() {
         None,
         focus(1, true),
     );
-    view.end_frame();
+    view.end_frame(false);
     let underline = view.draw_list(false).cursor.unwrap().rect;
     assert_eq!(
         underline.origin[0],
@@ -174,7 +174,7 @@ fn the_search_caret_follows_a_collapsed_input_method_caret() {
             None,
             focus(1, true),
         );
-        view.end_frame();
+        view.end_frame(false);
         let mut frame = view.frame(false, |_| None);
         frame.panes.next().unwrap().draw.cursor.unwrap().rect.origin[0]
     };

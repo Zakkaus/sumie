@@ -155,7 +155,7 @@ fn background_opacity_respects_vt_colors_and_opaque_overlays() {
             None,
             focus,
         );
-        view.end_frame();
+        view.end_frame(false);
 
         let mut frame = view.frame(false, |_| None);
         let draw = frame.panes.next().unwrap().draw;
@@ -192,7 +192,7 @@ fn scroll_offset_reveals_the_row_below_and_moves_hits_with_the_content() {
             ..focus(0, true)
         };
         view.build_pane(rect, &snapshot, None, LinkHighlight::default(), None, focus);
-        view.end_frame();
+        view.end_frame(false);
         let draw = view.draw_list(false);
         assert_eq!(
             (draw.scroll.offset, draw.scroll.extra_rows),
@@ -256,7 +256,7 @@ fn split_overlays_and_hit_targets_use_the_active_panes_origin() {
         None,
         focus(2, true),
     );
-    view.end_frame();
+    view.end_frame(false);
     view.frame_presented();
 
     let frame = view.frame(true, |_| None);

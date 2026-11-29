@@ -539,7 +539,7 @@ fn input_bell_clears_on_the_next_frame_and_flashes_at_most_once_per_second() {
     let mut view = super::tests::view();
     let draws_flash = |view: &mut View| {
         view.begin_frame([], [0; 3]);
-        view.end_frame();
+        view.end_frame(false);
         view.frame(true, |_| None)
             .fills
             .iter()
