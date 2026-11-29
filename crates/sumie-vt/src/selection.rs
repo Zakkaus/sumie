@@ -473,6 +473,38 @@ mod tests {
     }
 
     #[test]
+    fn a_vs16_emoji_keeps_its_two_cells_after_grapheme_mode_ends() {
+        let mut terminal = Terminal::new(8, 1).unwrap();
+        terminal.write("\x1b[?2027ha \u{2764}\u{fe0f} b\x1b[?2027l".as_bytes());
+        let row = &terminal.snapshot().unwrap()[0];
+        let cells: Vec<_> = row[1..5]
+            .iter()
+            .map(|c| (c.text.as_str(), c.width))
+            .collect();
+        assert_eq!(
+            cells,
+            [(" ", 1), ("\u{2764}\u{fe0f}", 2), ("", 0), (" ", 1)]
+        );
+        for column in [2, 3] {
+            let hit = CellPosition { row: 0, column };
+            // A drag by cells groups the press as the app does, from the snapshot width.
+            let cells = CellRange::group(hit, row[usize::from(column)].width);
+            assert_eq!(terminal.selection_text(cells).unwrap(), "\u{2764}\u{fe0f}");
+            let word = terminal
+                .selection_group(hit, hit, SelectionUnit::Word)
+                .unwrap()
+                .unwrap();
+            assert_eq!((word.start.column, word.end.column), (2, 3));
+            assert_eq!(terminal.selection_text(word).unwrap(), "\u{2764}\u{fe0f}");
+        }
+        let drag = CellRange {
+            start: SelectionPoint { row: 0, column: 0 },
+            end: SelectionPoint { row: 0, column: 3 },
+        };
+        assert_eq!(terminal.selection_text(drag).unwrap(), "a \u{2764}\u{fe0f}");
+    }
+
+    #[test]
     fn finds_openable_links_at_grid_boundaries() {
         let parens = "(https://ex.io/a(b)),";
         let ftp = "ftp://ex.io/file,";
