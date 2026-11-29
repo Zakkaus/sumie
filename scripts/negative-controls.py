@@ -9,7 +9,7 @@ import sys
 # Importing the control modules must not leave bytecode in the worktree: the controls compare
 # its status before and after.
 sys.dont_write_bytecode = True
-from negative.input import input_controls, kitty_controls, shortcut_controls  # noqa: E402
+from negative.input import input_controls, kitty_controls, scrollbar_controls, shortcut_controls  # noqa: E402
 from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
@@ -200,17 +200,6 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("reduced motion still scrolls smoothly", "test", "src/app/scroll.rs",
           replace_once("        if !smooth() {\n", "        if !smooth() && false {\n"),
           "test app::scroll::tests::reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting ... FAILED")
-    probe("scrolling has no painted scrollbar", "test", "src/app.rs",
-          replace_once("focus.scroll, pane.scroll.scrollbar);", "focus.scroll, None);"),
-          "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED")
-    probe("the scrollbar fades with reduced motion", "test", "src/app/scroll.rs",
-          replace_once("now >= end || reduce_motion()", "now >= end || (reduce_motion() && false)"),
-          "test app::scroll::tests::scrollbar_holds_then_fades_or_hides_without_motion ... FAILED")
-    probe("a stale scrollbar remains on the alternate screen", "test", "src/app/scroll.rs",
-          replace_once("        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);",
-                       "        if self.pane.terminal.alternate_screen()? { return Ok(()); }\n"
-                       "        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);"),
-          "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED")
     if sys.platform == "darwin":
         probe("removed timer still reports", "test", "crates/sumie-macos/src/readiness.rs",
               replace_once("        self.ready.retain(|ready| *ready != key);\n"
@@ -568,6 +557,7 @@ def main():
         "linux-clipboard": linux_clipboard_controls,
         "settings": settings_controls,
         "input": input_controls,
+        "scrollbar": scrollbar_controls,
         "shortcuts": shortcut_controls,
         "kitty": kitty_controls,
         "pane-writer": lambda: pane_controls(writer_only=True),

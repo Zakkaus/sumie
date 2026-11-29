@@ -1,6 +1,9 @@
 //! Smooth scrolling against new output.
 
 use sumie_core::{mouse::MousePhase, splits::Axis};
+use sumie_render::{Renderer, backends, wgpu};
+
+use crate::grid_tests::{gpu_device, readback};
 
 use super::*;
 
@@ -8,6 +11,23 @@ fn scroll_page(pane: &mut PaneState, up: bool) {
     pane.pane.command(PaneCommand::ScrollPage { up }).unwrap();
     pane.scroll.reset();
     pane.snapshot_dirty = true;
+}
+
+fn scrollbar_readback<'a>(
+    window: &'a mut TestWindow,
+    device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
+    extent: [u32; 2],
+) -> impl FnMut(&mut Session, Instant) -> Vec<u8> + 'a {
+    let mut renderer = Renderer::new(device, queue);
+    let target = renderer.create_offscreen(extent);
+    move |session, now| {
+        session.step_scroll(now, || false).unwrap();
+        draw_surface(session, window, PRESENTED);
+        renderer.upload_atlas(&session.view.atlas());
+        renderer.draw_frame(&session.view.frame(true, |_| None), &target);
+        readback(device, queue, target.texture())
+    }
 }
 
 #[test]
@@ -65,10 +85,6 @@ fn pointer_hits_use_the_old_scroll_offset_until_presented() {
 
 #[test]
 fn scrollbar_readback_shows_motion_only_on_the_primary_screen() {
-    use sumie_render::{Renderer, backends};
-
-    use crate::grid_tests::{gpu_device, readback};
-
     let Some((device, queue)) = gpu_device(backends()) else {
         return;
     };
@@ -78,28 +94,8 @@ fn scrollbar_readback_shows_motion_only_on_the_primary_screen() {
     session.view.set_background_alpha(0);
     let size = session.view.size();
     let [width, height] = session.view.device;
-    let mut renderer = Renderer::new(&device, &queue);
-    let target = renderer.create_offscreen([width, height]);
-    let mut render = |session: &mut Session, now| {
-        session.step_scroll(now, || false).unwrap();
-        session.refresh_visible(None, &mut window).unwrap();
-        session
-            .rebuild(None, None, true, config.language())
-            .unwrap();
-        renderer.upload_atlas(&session.view.atlas());
-        {
-            let frame = session.view.frame(true, |_| None);
-            let grid = frame.panes.clone().next().unwrap().draw.grid_size;
-            assert_eq!(grid, [u32::from(size.cols), u32::from(size.rows)]);
-            renderer.draw_frame(&frame, &target);
-        }
-        session.present_pointer_hits(PRESENTED);
-        readback(&device, &queue, target.texture())
-    };
-    let pixel = |frame: &[u8], x, y| {
-        let offset = ((y * width + x) * 4) as usize;
-        <[u8; 4]>::try_from(&frame[offset..offset + 4]).unwrap()
-    };
+    let mut render = scrollbar_readback(&mut window, &device, &queue, [width, height]);
+    let alpha = |frame: &[u8], y| frame[((y * width + width - 1) * 4 + 3) as usize];
     session
         .active_mut()
         .pane
@@ -111,20 +107,26 @@ fn scrollbar_readback_shows_motion_only_on_the_primary_screen() {
     scroll_page(session.active_mut(), true);
     let now = Instant::now();
     let shown = render(&mut session, now);
+    let grid = {
+        let mut frame = session.view.frame(true, |_| None);
+        frame.panes.next().unwrap().draw.grid_size
+    };
+    assert_eq!(grid, [u32::from(size.cols), u32::from(size.rows)]);
     assert!(session.frame_deadline().is_some());
     let y = (0..height)
-        .find(|&y| pixel(&shown, width - 1, y)[3] > 0)
+        .find(|&y| alpha(&shown, y) > 0)
         .expect("scrollback thumb over transparent pane padding");
     assert!(y > 0 && y < height - 1);
-    assert_eq!(pixel(&idle, width - 1, y)[3], 0);
-    for row in 0..height {
-        let start = (row * width * 4) as usize;
-        let end = start + ((width - 2) * 4) as usize;
-        assert_eq!(&shown[start..end], &idle[start..end]);
+    assert_eq!(alpha(&idle, y), 0);
+    let row_bytes = width as usize * 4;
+    for (shown, idle) in shown
+        .chunks_exact(row_bytes)
+        .zip(idle.chunks_exact(row_bytes))
+    {
+        assert_eq!(&shown[..row_bytes - 8], &idle[..row_bytes - 8]);
     }
     let faded = render(&mut session, now + Duration::from_millis(600));
-    let alpha = |frame: &[u8]| pixel(frame, width - 1, y)[3];
-    assert!(alpha(&idle) < alpha(&faded) && alpha(&faded) < alpha(&shown));
+    assert!(alpha(&idle, y) < alpha(&faded, y) && alpha(&faded, y) < alpha(&shown, y));
     assert!(render(&mut session, now + Duration::from_millis(700)) == idle);
     assert!(!session.scroll_pending());
     assert!(session.frame_deadline().is_none());
@@ -146,10 +148,6 @@ fn scrollbar_readback_shows_motion_only_on_the_primary_screen() {
 
 #[test]
 fn scrollbar_uses_the_scrolled_panes_background() {
-    use sumie_render::{Renderer, backends};
-
-    use crate::grid_tests::{gpu_device, readback};
-
     let Some((device, queue)) = gpu_device(backends()) else {
         return;
     };
@@ -170,18 +168,10 @@ fn scrollbar_uses_the_scrolled_panes_background() {
     bright.pane.terminal.write(b"\x1b]11;#b0b5bb\x07");
     bright.pane.terminal.write(b"\r\n".repeat(80).as_slice());
     let [width, height] = session.view.device;
-    let mut renderer = Renderer::new(&device, &queue);
-    let target = renderer.create_offscreen([width, height]);
-    let mut render = |session: &mut Session| {
-        session.step_scroll(Instant::now(), || false).unwrap();
-        draw_surface(session, &mut window, PRESENTED);
-        renderer.upload_atlas(&session.view.atlas());
-        renderer.draw_frame(&session.view.frame(true, |_| None), &target);
-        readback(&device, &queue, target.texture())
-    };
-    let idle = render(&mut session);
+    let mut render = scrollbar_readback(&mut window, &device, &queue, [width, height]);
+    let idle = render(&mut session, Instant::now());
     scroll_page(session.tabs.active_mut().unwrap().get_mut(light), true);
-    let shown = render(&mut session);
+    let shown = render(&mut session, Instant::now());
     let x = rect.x + rect.width - 1;
     assert!(
         (rect.y..rect.y + rect.height).any(|y| {
@@ -202,7 +192,7 @@ fn scrollbar_fade_repaints_until_presented() {
     let now = Instant::now();
     session.step_scroll(now, || false).unwrap();
     draw_surface(&mut session, &mut window, PRESENTED);
-    // The injected surface skips the GPU-specific completion of the pane paint.
+    // Injected draws do not clear pane dirtiness.
     session.active_mut().frame_dirty = false;
 
     for elapsed in [600, 700] {

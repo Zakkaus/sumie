@@ -57,6 +57,28 @@ def kitty_controls():
           "kitty_shared_memory_checks_range_pixels_and_unlink ... FAILED")
 
 
+def scrollbar_controls():
+    readback = "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED"
+    probe("scrolling has no painted scrollbar", "test", "src/app.rs",
+          replace_once("focus.scroll, pane.scroll.scrollbar);", "focus.scroll, None);"), readback)
+    probe("the scrollbar fades with reduced motion", "test", "src/app/scroll.rs",
+          replace_once("now >= end || reduce_motion()", "now >= end || (reduce_motion() && false)"),
+          "test app::scroll::tests::scrollbar_holds_then_fades_or_hides_without_motion ... FAILED")
+    sample = "        let (alpha, deadline) = scrollbar_sample(last, now, reduce_motion);"
+    probe("a stale scrollbar remains on the alternate screen", "test", "src/app/scroll.rs",
+          replace_once(sample, "        if self.pane.terminal.alternate_screen()? { return Ok(()); }\n" + sample),
+          readback)
+    probe("transparent padding hides the scrollbar", "test", "src/view/edge.rs",
+          replace_once("        self.foreground.push(Fill {", "        self.fills.push(Fill {"),
+          "scrollback thumb over transparent pane padding")
+    probe("the scrollbar uses the focused pane's palette", "test", "src/view/edge.rs",
+          replace_once("palette_for_background(snapshot.background).label", "self.palette.label"),
+          "a dark thumb must contrast with the inactive light pane")
+    probe("a scrollbar fade does not request a redraw", "test", "src/app/scroll.rs",
+          replace_once("scroll.pending() || scroll.scrollbar_dirty", "scroll.pending()"),
+          "scrollbar did not redraw at 600 ms")
+
+
 def input_controls():
     probe("legacy Shift+Enter sends CSI 27", "test", BUILD, without_key_patch("install_plain_enter", 1),
           "test tests::keys::modified_enter_is_cr_until_a_mode_asks_for_more ... FAILED")
@@ -104,16 +126,7 @@ def input_controls():
           replace_once("if !matches!(frame, SurfaceFrame::Presented { .. }) {",
                        "if !matches!(frame, SurfaceFrame::Presented { .. } | SurfaceFrame::Timeout) {"),
           "test app::tabs::tests::scroll::pointer_hits_use_the_old_scroll_offset_until_presented ... FAILED")
-    probe("transparent padding hides the scrollbar", "test", "src/view/edge.rs",
-          replace_once("        self.foreground.push(Fill {", "        self.fills.push(Fill {"),
-          "scrollback thumb over transparent pane padding")
-    probe("the scrollbar uses the focused pane's palette", "test", "src/view/edge.rs",
-          replace_once("super::attributes::palette_for_background(snapshot.background).label",
-                       "self.palette.label"),
-          "a dark thumb must contrast with the inactive light pane")
-    probe("a scrollbar fade does not request a redraw", "test", "src/app/scroll.rs",
-          replace_once("scroll.pending() || scroll.scrollbar_dirty", "scroll.pending()"),
-          "scrollbar did not redraw at 600 ms")
+    scrollbar_controls()
     probe("an unzoomed but unpresented pane suppresses notifications", "test", "src/app/tabs.rs",
           replace_once("window_visible && self.pane_pointer.visible_panes.contains(&pane.id)",
                        "window_visible && index == active_index "

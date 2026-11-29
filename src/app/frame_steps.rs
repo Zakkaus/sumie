@@ -126,7 +126,6 @@ impl<G> App<G> {
     pub(crate) fn wake_deadline(&self, slot_available: bool) -> Option<Instant> {
         let session = self.session.as_ref();
         let retry = session.and_then(|session| session.frame_retry);
-        // A visible frame may be owed for paced output or for the scrollbar.
         let paced = session
             .filter(|session| {
                 frame_ready(

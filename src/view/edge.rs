@@ -6,7 +6,7 @@ use sumie_render::{Fill, PixelRect};
 use sumie_ui::{SCROLLBAR_MIN_HEIGHT, SCROLLBAR_WIDTH, TabPalette, progress_bar};
 use sumie_vt::Snapshot;
 
-use super::{View, rgba};
+use super::{View, attributes::palette_for_background, pixel_rect, rgba};
 
 impl View {
     pub(crate) fn draw_scrollbar(
@@ -25,24 +25,24 @@ impl View {
         let height = u64::from(rect.height);
         let history = above + below;
         let rows = snapshot.rows.len() as u64;
-        let thumb = (height * rows / (history + rows)).max(u64::from(min_height).min(height));
+        let thumb = (height * rows / (history + rows))
+            .max(u64::from(min_height))
+            .min(height);
         let cell = u64::from(self.cell[1]);
         let shift = (above * cell + u64::from(offset)) * (height - thumb) / (history * cell);
-        let mut color = super::attributes::palette_for_background(snapshot.background).label;
+        let mut color = palette_for_background(snapshot.background).label;
         color[3] = alpha;
-        let x = rect.x + rect.width - width;
-        let y = rect.y + u32::try_from(shift).unwrap();
         self.foreground.push(Fill {
-            rect: PixelRect {
-                origin: [x.cast_signed(), y.cast_signed()],
-                size: [width, u32::try_from(thumb).unwrap()],
-            },
+            rect: pixel_rect(Rect {
+                x: rect.x + rect.width - width,
+                y: rect.y + u32::try_from(shift).unwrap(),
+                width,
+                height: u32::try_from(thumb).unwrap(),
+            }),
             color,
         });
     }
-}
 
-impl View {
     /// Call after composing the terminal panes. The bar lies over the first device pixels without
     /// moving the grid, and under the active pane's banner and search bar.
     pub(crate) fn draw_edge_progress(&mut self, progress: Option<Progress>, snapshot: &Snapshot) {

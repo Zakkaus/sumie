@@ -319,19 +319,21 @@ mod tests {
 
     #[test]
     fn scrollbar_holds_then_fades_or_hides_without_motion() {
-        let last = Instant::now();
-        let hold = last + Duration::from_millis(500);
-        let middle = last + Duration::from_millis(600);
-        let end = last + Duration::from_millis(700);
-        assert_eq!(scrollbar_sample(last, last, || false), (128, Some(hold)));
-        assert_eq!(scrollbar_sample(last, last, || true), (128, Some(hold)));
-        assert_eq!(scrollbar_sample(last, hold, || true), (0, None));
-        assert_eq!(
-            scrollbar_sample(last, middle, || false),
-            (64, Some(middle + Duration::from_millis(16)))
-        );
-        assert_eq!(scrollbar_sample(last, end, || false), (0, None));
-        assert_eq!(scrollbar_sample(middle, middle, || false).0, 128);
+        let start = Instant::now();
+        for (last, now, reduced, alpha, deadline) in [
+            (0, 0, false, 128, Some(500)),
+            (0, 0, true, 128, Some(500)),
+            (0, 500, true, 0, None),
+            (0, 600, false, 64, Some(616)),
+            (0, 700, false, 0, None),
+            (600, 600, false, 128, Some(1100)),
+        ] {
+            let at = |ms| start + Duration::from_millis(ms);
+            assert_eq!(
+                scrollbar_sample(at(last), at(now), || reduced),
+                (alpha, deadline.map(at))
+            );
+        }
     }
 
     #[test]
