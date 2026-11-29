@@ -23,8 +23,9 @@ Each case starts a fresh `SUMIE_MACOS_CI_RUNNER=terminal` process with a throwaw
   exit          The last shell runs `exit`: the window closes and the process exits 0.
   cycle-quit    Quit while a cycle reaps: AppKit grants Quit and the runner exits 0.
   cycles        200 window open/close cycles in one process. Within 6 s of each close the
-                window drains, then each count settles at or below its peak in the first 20 cycles;
-                GPU region counts may exceed it by one, a cache macOS fills once.
+                window drains, then each count settles at or below its peak in the first 20 cycles.
+                GPU region counts are sampled once per cycle; macOS frees and caches them lazily,
+                so only the lowest of the last 10 samples must stay within 3 of that peak.
                 Resource checks are recorded only under SUMIE_TIMING=record.
 SUMIE_LIFETIME_TRIGGER picks how Close or Quit enters AppKit: `runner` (the default:
 performClose:, terminate:), or, on the owner's Mac with Accessibility, `red` (a CG click on
@@ -45,7 +46,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cycles import CLEANUP, REGIONS, settled  # noqa: E402
+from cycles import CLEANUP, REGION_SLACK, REGIONS, WINDOW, grown, regions, settled  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 CONFIG = '[font]\nfamily = "Menlo"\n\n[cursor]\nblink = false\n\n[window]\nconfirm-close = {confirm}\n'
@@ -481,8 +482,10 @@ def case_cycle_quit(runner, _tool, result):
 
 
 def case_cycles(runner, _tool, result):
-    """Compare each drained cycle with the warm-up cycles using one deadline from its close."""
-    baseline, baseline_fds, worst, seconds, errors = None, None, {}, [], []
+    """Compare each drained cycle with the warm-up cycles using one deadline from its close, and
+    the trend of the GPU regions with their warm-up peak."""
+    baseline, baseline_fds, peak, worst, seconds, errors = None, None, {}, {}, [], []
+    history = {key: [] for key in REGIONS}
     for number in range(1, CYCLES + 1):
         if number > 1:
             asked = time.monotonic()
@@ -495,34 +498,52 @@ def case_cycles(runner, _tool, result):
         if reaped is None:
             return [f"cycles: cycle {number} was not drained within {CLEANUP:.0f} s of its close"]
         seconds.append(reaped - closed)
-        sample, pending, fds, regions = settled(runner.process.pid, None if number <= WARMUP else baseline, closed)
-        if pending:
+        sample, pending, fds = settled(runner.process.pid, None if number <= WARMUP else baseline, closed)
+        counts = regions(runner.process.pid, closed + CLEANUP)
+        for key, value in (counts or {}).items():
+            if number <= WARMUP:
+                peak[key] = max(value, peak.get(key, value))
+            else:
+                history[key].append(value)
+        grew = grown(peak, history) if number > WARMUP else {}
+        if number == WARMUP and len(peak) < len(REGIONS):
+            errors.append(f"cycles: no GPU region sample in the first {WARMUP} cycles")
+        if pending or grew or errors:
             for key in sorted(pending):
                 value = sample.get(key)
                 if number > WARMUP and value is not None and value > baseline[key]:
                     errors.append(f"cycles: {key} {baseline[key]} -> {value} after cycle {number}")
                 else:
                     errors.append(f"cycles: {key} could not settle after cycle {number}")
+            for key, low in sorted(grew.items()):
+                errors.append(f"cycles: {key} {peak[key]} -> at least {low} for the {WINDOW} cycles to {number}")
             added = removed = None
             if baseline_fds is not None and fds is not None:
                 added, removed = sorted(fds - baseline_fds), sorted(baseline_fds - fds)
-            print(f"cycles: cycle {number} timeout: FD difference added={added}, removed={removed}; "
-                  f"regions (seconds since close, metric, count)={regions}", file=sys.stderr)
-            result.update(failed=sample, cycle=number, fd_added=added, fd_removed=removed, regions=regions)
+            later = {key: values[-WINDOW:] for key, values in history.items()}
+            print(f"cycles: cycle {number}: FD difference added={added}, removed={removed}; "
+                  f"GPU regions peak={peak}, last {WINDOW} after the warm-up={later}", file=sys.stderr)
+            result.update(failed=sample, cycle=number, fd_added=added, fd_removed=removed, regions=later)
             break
         if number <= WARMUP:
             baseline, baseline_fds = {key: max(value, (baseline or {}).get(key, value)) for key, value in sample.items()}, fds
-            if number == WARMUP:
-                baseline.update({key: baseline[key] + 1 for key in REGIONS if key in baseline})
         else:
             for key, value in sample.items():
                 worst[key] = max(worst.get(key, value), value)
-    result.update(baseline=baseline, worst=worst, drain_max=max(seconds), drain_median=statistics.median(seconds))
+            for key, values in history.items():
+                if len(values) >= WINDOW:
+                    worst[key] = max(worst.get(key, 0), min(values[-WINDOW:]))
+    else:
+        for key, values in history.items():
+            if len(values) < WINDOW:
+                errors.append(f"cycles: {key} had {len(values)} valid samples after the warm-up")
+    allowed = {**(baseline or {}), **{key: value + REGION_SLACK for key, value in peak.items()}}
+    result.update(baseline=allowed, worst=worst, drain_max=max(seconds), drain_median=statistics.median(seconds))
     print(f"cycles: {len(seconds)} of {CYCLES} drained, longest {max(seconds):.3f} s, "
           f"median {statistics.median(seconds):.3f} s from close to reaped")
     print(f"{'':24}{'allowed':>14}{'worst later':>14}")
-    for key in baseline or {}:
-        print(f"{key:24}{baseline[key]!s:>14}{worst.get(key, '-')!s:>14}")
+    for key in allowed:
+        print(f"{key:24}{allowed[key]!s:>14}{worst.get(key, '-')!s:>14}")
     if RECORD:
         for error in errors:
             print(f"{error} (recorded only)")

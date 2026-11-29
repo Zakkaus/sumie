@@ -38,28 +38,38 @@ class CycleResources(unittest.TestCase):
         self.assertEqual(list(run.call_args.args[0]), command)
 
     def test_baseline_waits_for_each_metric_to_agree_not_its_minimum(self):
-        sample, pending, _, _ = self.sample(None, {"fds": [None, {0}, {0}], "threads": [2, 3, 3]})
+        sample, pending, _ = self.sample(None, {"fds": [None, {0}, {0}], "threads": [2, 3, 3]})
         self.assertEqual(sample, {"fds": 1, "threads": 3})
         self.assertFalse(pending)
 
-    def test_transient_region_spike_does_not_require_resampling_settled_fds(self):
-        baseline = {"fds": 1, "iosurface_regions": 1}
-        sample, pending, _, regions = self.sample(baseline, {
-            "fds": [{0}, {0}], "iosurface_regions": [3, 1, None, 1, 0],
-        })
-        self.assertFalse(pending)
-        self.assertEqual(sample, {"fds": 1, "iosurface_regions": 0})
-        self.assertEqual(regions[-1], (1.0, "iosurface_regions", 0))
-
-    def test_fd_and_surface_leaks_do_not_get_a_new_deadline_after_reap(self):
-        baseline = {"fds": 1, "iosurface_regions": 1}
-        sample, pending, fds, regions = self.sample(baseline, {
-            "fds": [{0, 8}], "iosurface_regions": [2],
-        }, now=5.75)
-        self.assertEqual(pending, set(baseline))
-        self.assertEqual(sample, {"fds": 2, "iosurface_regions": 2})
+    def test_fd_leak_does_not_get_a_new_deadline_after_reap(self):
+        sample, pending, fds = self.sample({"fds": 1}, {"fds": [{0, 8}]}, now=5.75)
+        self.assertEqual(pending, {"fds"})
+        self.assertEqual(sample, {"fds": 2})
         self.assertEqual(fds, {0, 8})
-        self.assertEqual(regions, [(5.75, "iosurface_regions", 2)])
+
+    def test_vmmap_rows_count_each_region_type_and_a_missing_type_as_zero(self):
+        command = ["vmmap", "-summary", "42"]
+        output = ("IOSurface                   48K      0K      0K      0K      0K      0K      0K        3\n"
+                  "IOAccelerator               64K     64K     64K      0K      0K      0K      0K        2\n")
+        with patch.object(cycles.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess(command, 1, output),
+            subprocess.CompletedProcess(command, 0, output),
+        ]):
+            deadline = cycles.time.monotonic() + 6
+            self.assertIsNone(cycles.regions(42, deadline))
+            self.assertEqual(cycles.regions(42, deadline), {"iosurface_regions": 3, "ioaccelerator_regions": 0})
+
+    def test_regions_that_wander_above_the_peak_and_back_have_not_grown(self):
+        peak = {"iosurface_regions": 3}
+        cache = [5, 5, 4, 7, 5, 6, 5, 5, 5, 6]
+        self.assertEqual(cycles.grown(peak, {"iosurface_regions": [9] * 20 + cache}), {})
+        self.assertEqual(cycles.grown(peak, {"iosurface_regions": [9] * (cycles.WINDOW - 1)}), {})
+
+    def test_a_region_left_by_each_close_grows_past_the_slack(self):
+        peak = {"iosurface_regions": 3, "ioaccelerator_regions": 4}
+        history = {"iosurface_regions": list(range(4, 20)), "ioaccelerator_regions": [4] * 16}
+        self.assertEqual(cycles.grown(peak, history), {"iosurface_regions": 10})
 
 
 if __name__ == "__main__":
