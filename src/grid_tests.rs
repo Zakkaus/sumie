@@ -204,6 +204,7 @@ fn snapshot(backends: wgpu::Backends, artifact_dir: Option<&Path>) {
         }
     }
     attributes::assert_decorations(&mut renderer, &device, &queue);
+    attributes::assert_scrolled_rows_match_rest(&mut renderer, &device, &queue);
     #[cfg(target_os = "linux")]
     assert_padded_grid(&mut renderer, &device, &queue);
     #[cfg(target_os = "linux")]
