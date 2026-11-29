@@ -186,6 +186,13 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("OSC 8 banner truncates before the host", "test", "src/view/overlays.rs",
           replace_once("width_needed > columns", "width_needed > columns && false"),
           "test view::tests::banner::osc8_target_is_drawn_in_the_banner_row ... FAILED")
+    probe("tab title truncation splits a cluster", "test", "crates/sumie-font/src/layout/text.rs",
+          replace_once("            &self.glyphs[..count],", "            &self.glyphs[..count + 1],"),
+          "test view::tabs::tests::cjk_and_combining_titles_truncate_at_whole_clusters ... FAILED")
+    if sys.platform.startswith("linux"):
+        probe("fractional device pixels round down", "test", "crates/sumie-wayland/src/scale.rs",
+              replace_once(" + u64::from(UNIT / 2)", ""),
+              "test scale::tests::device_pixels_round_half_up ... FAILED")
     probe("OSC title skips text cleaning", "test", "crates/sumie-vt/src/effects.rs",
           replace_once("Some(clean_title(bytes))", "Some(String::from_utf8_lossy(bytes).into_owned())"),
           "test effects::tests::osc2_strips_control_and_format_characters_from_titles ... FAILED")

@@ -28,6 +28,10 @@ def input_controls():
     probe("modifyOtherKeys 2 sends Ctrl+[ as ESC", "test", BUILD,
           without_key_patch("install_other_keys_without_text", 3),
           "test tests::keys::modify_other_keys_2_encodes_control_keys_without_text ... FAILED")
+    probe("OSC 52 read goes unanswered", "test", "crates/sumie-vt/src/effects.rs",
+          replace_once("        (\n            ffi::TERMINAL_OPT_CLIPBOARD_READ,\n"
+                       "            deny_clipboard_read as *const c_void,\n        ),\n", ""),
+          "test effects::tests::osc52_queues_only_bounded_standard_writes ... FAILED")
     probe("size and color-scheme queries go unanswered", "test", "crates/sumie-vt/src/lib.rs",
           replace_once("            check(reports::register(terminal.raw))?;\n", ""),
           "test tests::reports::size_and_color_scheme_queries_get_replies ... FAILED")
