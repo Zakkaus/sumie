@@ -59,7 +59,7 @@ def input_controls():
     probe("a timed-out frame publishes its scroll offset", "test", "src/app.rs",
           replace_once("if !matches!(frame, SurfaceFrame::Presented { .. }) {",
                        "if !matches!(frame, SurfaceFrame::Presented { .. } | SurfaceFrame::Timeout) {"),
-          "test app::tabs::tests::pointer_hits_use_the_old_scroll_offset_until_presented ... FAILED")
+          "test app::tabs::tests::scroll::pointer_hits_use_the_old_scroll_offset_until_presented ... FAILED")
     probe("an unzoomed but unpresented pane suppresses notifications", "test", "src/app/tabs.rs",
           replace_once("window_visible && self.pane_pointer.visible_panes.contains(&pane.id)",
                        "window_visible && index == active_index "

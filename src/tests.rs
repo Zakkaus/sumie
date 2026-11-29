@@ -420,6 +420,57 @@ fn recoloring_notifies_a_program_under_mode_2031() {
     close(pane);
 }
 
+fn left_mouse(phase: MousePhase, column: u16, alt: bool, control: bool) -> PaneCommand<'static> {
+    PaneCommand::Mouse(MouseEvent {
+        phase,
+        cell: CellPosition { row: 0, column },
+        pixel: [f32::from(column) * 12.0, 0.0],
+        over_grid: true,
+        modifiers: KeyModifiers {
+            alt,
+            control,
+            ..KeyModifiers::default()
+        },
+        link: false,
+    })
+}
+
+#[test]
+fn tracked_left_click_and_drag() {
+    use MousePhase::{Motion, Press, Release};
+    use sumie_core::PaneEffect::{None, Select};
+    use sumie_core::mouse::SelectStep::{DragFrom, Finish};
+
+    let mut pane = ready_pane(
+        "stty -echo; printf '\\033[?1002;1006hREADY\\n'; IFS= read -r reports; \
+         [ \"$reports\" = \"$(printf '\\033[<0;1;1M\\033[<0;1;1m\\033[<0;1;1M\\033[<32;2;1M\\033[<0;2;1m')\" ] && echo MATCH; exec cat",
+        &request_environment(),
+    );
+    let origin = CellPosition { row: 0, column: 0 };
+    let press = Press(Button::Left, 0);
+    let release = Release(Button::Left);
+    let mut send = |phase, column, alt, control| {
+        let effect = pane
+            .command(left_mouse(phase, column, alt, control))
+            .unwrap();
+        (effect, pane.pty.input_fd().is_some())
+    };
+    assert!(matches!(send(press, 0, false, false), (None, false)));
+    let motion = send(Motion, 1, false, false);
+    assert!(matches!(motion, (Select(DragFrom(p)), false) if p == origin));
+    let end = send(release, 1, false, false);
+    assert!(matches!(end, (Select(Finish { copy: true, .. }), false)));
+    assert!(!send(press, 0, false, false).1);
+    assert!(send(release, 0, false, false).1);
+    for (phase, column) in [(press, 0), (Motion, 1), (release, 1)] {
+        assert!(send(phase, column, true, false).1);
+    }
+    pane.command(PaneCommand::Text(b"\n")).unwrap();
+    assert!(pane.pty.flush_input().unwrap());
+    wait_for_line(&mut pane, "MATCH");
+    close(pane);
+}
+
 #[test]
 fn switching_tabs_finishes_a_reported_drag() {
     let mut pane = ready_pane(
@@ -427,21 +478,17 @@ fn switching_tabs_finishes_a_reported_drag() {
          [ \"$reports\" = \"$(printf '\\033[<0;1;1M\\033[<0;1;1m')\" ] && echo RELEASED; exec cat",
         &request_environment(),
     );
-    let mouse = |phase, column| {
-        PaneCommand::Mouse(MouseEvent {
-            phase,
-            cell: CellPosition { column, row: 0 },
-            pixel: [f32::from(column) * 12.0, 0.0],
-            over_grid: true,
-            modifiers: KeyModifiers::default(),
-            link: false,
-        })
-    };
-    pane.command(mouse(MousePhase::Press(Button::Left, 0), 0))
-        .unwrap();
+    pane.command(left_mouse(
+        MousePhase::Press(Button::Left, 0),
+        0,
+        true,
+        false,
+    ))
+    .unwrap();
     pane.leave_tab().unwrap();
     assert!(pane.pty.flush_input().unwrap());
-    pane.command(mouse(MousePhase::Motion, 1)).unwrap();
+    pane.command(left_mouse(MousePhase::Motion, 1, true, false))
+        .unwrap();
     assert!(pane.pty.input_fd().is_none());
     pane.command(PaneCommand::Text(b"\n")).unwrap();
     assert!(pane.pty.flush_input().unwrap());

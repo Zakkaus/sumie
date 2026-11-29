@@ -361,41 +361,6 @@ fn draw_surface(session: &mut Session, window: &mut TestWindow, frame: SurfaceFr
 const PRESENTED: SurfaceFrame = SurfaceFrame::Presented { suboptimal: false };
 
 #[test]
-fn pointer_hits_use_the_old_scroll_offset_until_presented() {
-    use sumie_core::mouse::MousePhase;
-
-    let mut session = session(&mut TestWindow::default(), &sumie_config::Config::default());
-    let rect = session.active().rect;
-    let row_height = session.view.cell[1];
-    let [pad_x, pad_y] = session.view.pane_padding();
-    let near_row_end = Position::DevicePx(
-        f64::from(rect.x + pad_x + 1),
-        f64::from(rect.y + pad_y + row_height - 1),
-    );
-    let terminal = &mut session.active_mut().pane.terminal;
-    terminal.write(b"one\r\n".repeat(40).as_slice());
-    terminal.scroll_rows(-2).unwrap();
-    let pane = session.active_mut();
-    pane.scroll.wheel(
-        MousePhase::Touch(24.0),
-        120,
-        pane.cell[1],
-        3,
-        Duration::ZERO,
-        || true,
-    );
-    session.step_scroll(Instant::now(), || false).unwrap();
-    for (frame, row) in [(SurfaceFrame::Timeout, 0), (PRESENTED, 1)] {
-        session.present_pointer_hits(frame);
-        let (cell, _, _) =
-            session
-                .view
-                .pointer_position(near_row_end, rect, session.active().scroll.shown());
-        assert_eq!(cell.row, row);
-    }
-}
-
-#[test]
 fn ime_rectangle_waits_for_presentation() {
     let mut window = TestWindow::default();
     let mut session = session(&mut window, &sumie_config::Config::default());
@@ -483,6 +448,47 @@ fn shell_pane(script: &str, config: &sumie_config::Config) -> LocalPane {
         config,
     )
     .unwrap()
+}
+
+#[test]
+fn tracked_thumbnail_click_survives_motion_within_the_cell() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let pane = session.active_mut();
+    pane.pane = shell_pane("printf '\\033[?1002;1006h'; exec cat", &config);
+    wait_ready(pane.pane.pty.output_fd());
+    pane.pane.drain_output().unwrap();
+    assert!(pane.pane.terminal.mouse_modes().unwrap().0);
+    let pixels = "AAAA".repeat(12 * 80);
+    pane.pane
+        .terminal
+        .write(format!("\x1b_Ga=T,i=7,f=24,s=12,v=80,q=2;{pixels}\x1b\\").as_bytes());
+    let rect = pane.rect;
+    draw_surface(&mut session, &mut window, PRESENTED);
+    let [px, py] = session.view.pane_padding();
+    let [x, y] = [rect.x + px, rect.y + py];
+    let bounds = sumie_render::PixelRect {
+        origin: [x.cast_signed(), y.cast_signed()],
+        size: [6, 72],
+    };
+    session.view.images_presented([(0, 0, bounds)].into_iter());
+    for (phase, dx) in [
+        (Phase::Press(Button::Left, 0), 1),
+        (Phase::Motion, 2),
+        (Phase::Release(Button::Left), 2),
+    ] {
+        let pointer = PointerEvent {
+            phase,
+            position: Position::DevicePx(f64::from(x + dx), f64::from(y + 1)),
+            modifiers: KeyModifiers::default(),
+        };
+        session
+            .input(Event::Pointer(pointer), &mut window, false, None)
+            .unwrap();
+        assert!(session.active().pane.pty.input_fd().is_none());
+    }
+    assert!(session.active().viewer.is_some());
 }
 
 #[test]

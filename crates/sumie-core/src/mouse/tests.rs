@@ -74,14 +74,6 @@ fn assert_gestures(modes: MouseModes, wheel: WheelRoute, shift: bool) {
     let mut state = MouseState::new(Platform::Linux);
     state.set_click_interval(150);
     let button = Button::Left;
-    let tracking_input = modes.tracking && !shift;
-    let route = |selection, report| {
-        if tracking_input {
-            report
-        } else {
-            Dispatch::Select(selection)
-        }
-    };
     let mut send = |phase, column, modifiers, expected| {
         let event = MouseEvent {
             phase,
@@ -98,7 +90,7 @@ fn assert_gestures(modes: MouseModes, wheel: WheelRoute, shift: bool) {
         }
     };
     let steps = if modes.tracking { 1 } else { 3 };
-    let hover = if tracking_input {
+    let hover = if modes.tracking {
         Dispatch::Motion(None)
     } else {
         Dispatch::Ignore
@@ -110,6 +102,19 @@ fn assert_gestures(modes: MouseModes, wheel: WheelRoute, shift: bool) {
     let wheel_dispatch = Dispatch::Wheel(wheel, steps);
     send(MousePhase::Wheel(120.0), 0, plain, wheel_dispatch);
     send(Motion, 0, plain, hover);
+    if modes.tracking {
+        for time in [0, 100, 200] {
+            let press = Press(button, time);
+            send(press, 0, plain, Dispatch::Ignore);
+            send(
+                Release(button),
+                0,
+                plain,
+                Dispatch::Click(mac_event(press, 0, plain)),
+            );
+        }
+        return;
+    }
     for (time, column, unit, drag_to, hover_via, control) in [
         (0, 0, Cell, None, None, false),
         (100, 0, Word, None, None, false),
@@ -128,12 +133,12 @@ fn assert_gestures(modes: MouseModes, wheel: WheelRoute, shift: bool) {
             send(Motion, via, modifiers, hover);
             send(Motion, column, modifiers, hover);
         }
-        let press = route(Begin(unit), Dispatch::Press(button));
-        let release = route(Finish { unit, copy: true }, Dispatch::Release(button));
+        let press = Dispatch::Select(Begin(unit));
+        let release = Dispatch::Select(Finish { unit, copy: true });
         send(Press(button, time), column, modifiers, press);
         if let Some(end) = drag_to {
             modifiers.shift = false;
-            let drag = route(Drag(unit), Dispatch::Motion(Some(button)));
+            let drag = Dispatch::Select(Drag(unit));
             send(Motion, end, modifiers, drag);
         }
         let end = drag_to.unwrap_or(column);
@@ -237,11 +242,63 @@ fn mac_drag_selects_without_copying_and_tracking_tells_a_click_from_a_drag() {
         }
     }
     // Option is not part of the program's reports.
-    assert_eq!(state.report_modifiers(option), plain);
-    assert_eq!(
-        MouseState::new(Platform::Linux).report_modifiers(option),
-        option
-    );
+    assert_eq!(state.report_modifiers(option, true), plain);
+}
+
+#[test]
+fn control_alt_left_stays_local_only_on_linux() {
+    use MousePhase::{Motion, Press, Release};
+    let chord = KeyModifiers {
+        control: true,
+        alt: true,
+        ..KeyModifiers::default()
+    };
+    let modes = MouseModes {
+        tracking: true,
+        alternate: false,
+        alternate_scroll: false,
+    };
+    let left = Button::Left;
+    for over_grid in [true, false] {
+        let press = MouseEvent {
+            over_grid,
+            ..mac_event(Press(left, 0), 0, chord)
+        };
+        let mut linux = MouseState::new(Platform::Linux);
+        assert_eq!(
+            linux.dispatch(press, modes),
+            Dispatch::Select(SelectStep::Begin(SelectionUnit::Cell))
+        );
+        if !over_grid {
+            assert_eq!(
+                linux.dispatch(mac_event(Motion, 1, chord), modes),
+                Dispatch::Select(SelectStep::Drag(SelectionUnit::Cell))
+            );
+        }
+        assert!(matches!(
+            linux.dispatch(
+                mac_event(Release(left), u16::from(!over_grid), chord),
+                modes
+            ),
+            Dispatch::Select(SelectStep::Finish { copy: true, .. })
+        ));
+        let mut mac = MouseState::new(Platform::MacOS);
+        assert_eq!(mac.dispatch(press, modes), Dispatch::Press(left));
+    }
+}
+
+#[test]
+fn alt_is_consumed_while_a_reported_left_button_is_held() {
+    let alt = KeyModifiers {
+        alt: true,
+        ..KeyModifiers::default()
+    };
+    let mut linux = MouseState::new(Platform::Linux);
+    linux.press_reported(Button::Right);
+    assert_eq!(linux.report_modifiers(alt, false), alt);
+    linux.press_reported(Button::Left);
+    linux.press_reported(Button::Middle);
+    assert_eq!(linux.report_modifiers(alt, false), KeyModifiers::default());
 }
 
 fn held_back_steps(steps: &[(MouseEvent, Dispatch)]) {

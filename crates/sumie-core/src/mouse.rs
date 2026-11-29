@@ -54,8 +54,7 @@ pub enum SelectionUnit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectStep {
     Begin(SelectionUnit),
-    /// A cell selection that starts where an earlier press landed: a link press or, on macOS,
-    /// a left press held back from mouse tracking.
+    /// A cell selection that starts at a held-back link or mouse-tracking press.
     DragFrom(CellPosition),
     Drag(SelectionUnit),
     /// The drag ended; `copy` is the platform's choice to copy it now.
@@ -122,8 +121,7 @@ pub struct MouseState {
     primary_selection: bool,
     selecting: Option<(SelectionUnit, CellPosition)>,
     link_press: Option<(CellPosition, Option<[u32; 2]>)>,
-    /// macOS under mouse tracking: a left press not yet reported. Leaving its cell makes it a
-    /// selection; releasing in it makes it a click; another button drops it.
+    /// Leaving the press cell starts a selection; releasing in it reports a click.
     held_back: Option<MouseEvent>,
     last_click: Option<(u32, CellPosition, KeyModifiers, SelectionUnit)>,
     click_interval: u32,
@@ -191,11 +189,10 @@ impl MouseState {
         self.link_press.is_some()
     }
 
-    /// The modifiers a button report carries. On macOS Option hands the gesture to the
-    /// program, so it is not part of the report.
+    /// Alt routes a left drag to the program but is not part of its reports.
     #[must_use]
-    pub const fn report_modifiers(&self, mut modifiers: KeyModifiers) -> KeyModifiers {
-        if matches!(self.platform, Platform::MacOS) {
+    pub fn report_modifiers(&self, mut modifiers: KeyModifiers, left: bool) -> KeyModifiers {
+        if left || self.platform == Platform::MacOS || self.held.contains(&Some(Button::Left)) {
             modifiers.alt = false;
             modifiers.right_alt = false;
         }
@@ -256,15 +253,7 @@ impl MouseState {
             {
                 self.drag(event)
             }
-            // On Linux Shift only chooses the route before a drag starts.
-            MousePhase::Motion
-                if modes.tracking
-                    && (self.any_button()
-                        || self.platform == Platform::MacOS
-                        || !event.modifiers.shift) =>
-            {
-                Dispatch::Motion(self.held[0])
-            }
+            MousePhase::Motion if modes.tracking => Dispatch::Motion(self.held[0]),
             MousePhase::Motion | MousePhase::TouchEnd => Dispatch::Ignore,
             MousePhase::Cancel => {
                 let selecting = self.selecting.is_some();
@@ -279,9 +268,6 @@ impl MouseState {
         }
     }
 
-    /// A link press waits for its release. On macOS a left press under tracking waits to
-    /// become a click or a selection, unless Option hands it to the program; on Linux Shift
-    /// selects instead.
     fn route_press(
         &mut self,
         button: Button,
@@ -307,21 +293,25 @@ impl MouseState {
             self.reset_clicks();
             return Dispatch::PastePrimary;
         }
-        let report = match self.platform {
-            Platform::Linux => modes.tracking && !event.modifiers.shift,
-            Platform::MacOS
-                if left && modes.tracking && !event.modifiers.alt && event.over_grid =>
-            {
-                if self.held.contains(&Some(button)) {
-                    return Dispatch::Ignore;
-                }
-                self.reset_clicks();
-                self.held_back = Some(event);
+        if left
+            && modes.tracking
+            && self.platform == Platform::Linux
+            && event.modifiers.control
+            && event.modifiers.alt
+        {
+            self.reset_clicks();
+            self.selecting = Some((SelectionUnit::Cell, event.cell));
+            return Dispatch::Select(SelectStep::Begin(SelectionUnit::Cell));
+        }
+        if left && modes.tracking && !event.modifiers.alt && event.over_grid {
+            if self.held.contains(&Some(button)) {
                 return Dispatch::Ignore;
             }
-            Platform::MacOS => modes.tracking,
-        };
-        self.press(button, time, event, report)
+            self.reset_clicks();
+            self.held_back = Some(event);
+            return Dispatch::Ignore;
+        }
+        self.press(button, time, event, modes.tracking)
     }
 
     fn release(&mut self, button: Button, event: MouseEvent) -> Dispatch {

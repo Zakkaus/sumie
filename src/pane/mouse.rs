@@ -71,7 +71,10 @@ impl Mouse {
         MouseReport {
             action,
             button,
-            modifiers: modifier_bits(self.state.report_modifiers(event.modifiers)),
+            modifiers: modifier_bits(
+                self.state
+                    .report_modifiers(event.modifiers, button == Some(MouseButton::Left)),
+            ),
             position: event.pixel,
             cell: self.cell,
             grid: self.grid,
@@ -90,10 +93,6 @@ impl LocalPane {
             self.mouse.state.reset_clicks();
         }
         history
-    }
-
-    pub(crate) fn mouse_tracking(&self) -> bool {
-        self.mouse.modes.tracking
     }
 
     pub(crate) fn set_primary_selection(&mut self, available: bool) {
