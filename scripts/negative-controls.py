@@ -518,6 +518,16 @@ def settings_controls():
           replace_once("save(&self.main, source, &option.info.path, Some(value))",
                        "Ok(source.clone())"),
           "test tests::changes_write_immediately_to_the_defining_file ... FAILED")
+    probe("color schemes cycle both arrows in the same direction", "settings-test", "crates/sumie-settings/src/model.rs",
+          replace_once("Key::Left => self.step(false),", "Key::Left => self.step(true),"),
+          "test tests::color_schemes_cycle_both_ways ... FAILED")
+    probe("color scheme not written back", "settings-test", "crates/sumie-settings/src/model.rs",
+          replace_once("save_keys(&self.main, source, &changes).map(|_| ())", "Ok::<(), WriteError>(())"),
+          "test tests::color_schemes_write_colors_to_their_defining_files ... FAILED")
+    probe("color scheme writes one key at a time", "settings-test", "crates/sumie-settings/src/model.rs",
+          replace_once("save_keys(&self.main, source, &changes).map(|_| ())",
+                       "changes.into_iter().try_for_each(|(key, value)| save(&self.main, source, key, value).map(|_| ()))"),
+          "test tests::color_schemes_do_not_partially_edit_a_file_on_refusal ... FAILED")
     probe("settings skips termios restore", "settings-test", "crates/sumie-settings/src/terminal.rs",
           replace_once("let _ = tcsetattr(io::stdin(), OptionalActions::Now, &original);",
                        "let _ = original;"),

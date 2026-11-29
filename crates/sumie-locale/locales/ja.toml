@@ -6,6 +6,13 @@
 "tab.links" = "リンクルール"
 "tab.input-method" = "入力メソッド"
 
+"setting.colors.scheme.label" = "配色テーマ"
+"setting.colors.scheme.help" = "← または → を押すと同梱の配色テーマを適用します。"
+"choice.colors.scheme.default" = "組み込み"
+"choice.colors.scheme.dracula" = "Dracula"
+"choice.colors.scheme.solarized-light" = "Solarized Light"
+"ui.custom-scheme" = "カスタム"
+
 "ui.default" = "デフォルト"
 "ui.allowed" = "有効値"
 "ui.on" = "オン"

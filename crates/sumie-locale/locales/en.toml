@@ -6,6 +6,13 @@
 "tab.links" = "Link rules"
 "tab.input-method" = "Input method"
 
+"setting.colors.scheme.label" = "Color scheme"
+"setting.colors.scheme.help" = "Press ← or → to apply a bundled color scheme."
+"choice.colors.scheme.default" = "Built-in"
+"choice.colors.scheme.dracula" = "Dracula"
+"choice.colors.scheme.solarized-light" = "Solarized Light"
+"ui.custom-scheme" = "Custom"
+
 "ui.default" = "Default"
 "ui.allowed" = "Allowed"
 "ui.on" = "On"

@@ -131,45 +131,43 @@ pub fn save(
     key: &str,
     value: Option<&Value>,
 ) -> Result<Snapshot, WriteError> {
+    save_keys(main, snapshot, &[(key, value)])
+}
+
+/// Apply several edits to the same file with one validation and replacement.
+/// `changes` must be nonempty. Each distinct key must still belong to `snapshot`, as in [`save`].
+///
+/// # Panics
+/// Panics if no changes are supplied.
+///
+/// # Errors
+/// Returns the same errors as [`save`]; a rejected edit leaves the entire file unchanged.
+pub fn save_keys(
+    main: &Path,
+    snapshot: &Snapshot,
+    changes: &[(&str, Option<&Value>)],
+) -> Result<Snapshot, WriteError> {
     let failed = |source| WriteError::Io {
         path: snapshot.path.clone(),
         source,
     };
-    let conflict = || WriteError::Conflict {
-        path: snapshot.path.clone(),
-        key: key.to_owned(),
-    };
+    let first_key = changes[0].0;
     let _lock = write::lock(snapshot)?;
     for _ in 0..=RESTARTS {
         let target = load::resolve_path(&snapshot.path).map_err(failed)?;
         if target != snapshot.real_path {
-            return Err(conflict());
+            return Err(WriteError::Conflict {
+                path: snapshot.path.clone(),
+                key: first_key.to_owned(),
+            });
         }
         let current = Snapshot::read_resolved(&snapshot.path, target).map_err(failed)?;
         let before = problems(main, &current, &current.bytes);
         if before.iter().any(suspends) {
             return Err(WriteError::Invalid(before));
         }
-        // A key another program set since in a file that overrides this one would shadow the
-        // edit, so it counts as a change to the key.
-        let defining = winner(main, key);
-        if !same_file(&defining, &current) {
-            return Err(WriteError::Conflict {
-                path: defining,
-                key: key.to_owned(),
-            });
-        }
-        if current.bytes != snapshot.bytes
-            && parse(&current.bytes)
-                .as_ref()
-                .and_then(|table| lookup(table, key))
-                != parse(&snapshot.bytes)
-                    .as_ref()
-                    .and_then(|table| lookup(table, key))
-        {
-            return Err(conflict());
-        }
-        let mut text = edited(&current.bytes, key, value).map_err(failed)?;
+        check_sources(main, snapshot, &current, changes)?;
+        let mut text = edited(&current.bytes, changes).map_err(failed)?;
         if current.stat.is_none() {
             text.insert_str(0, settings::SCHEMA_HEADER);
         }
@@ -177,7 +175,7 @@ pub fn save(
         let known = |error: &Error| before.iter().any(|old| same(old, error));
         if !after
             .iter()
-            .all(|error| known(error) && !on_key(error, key))
+            .all(|error| known(error) && !changes.iter().any(|(key, _)| on_key(error, key)))
         {
             return Err(WriteError::Invalid(after));
         }
@@ -188,6 +186,36 @@ pub fn save(
     Err(WriteError::Busy {
         path: snapshot.path.clone(),
     })
+}
+
+fn check_sources(
+    main: &Path,
+    snapshot: &Snapshot,
+    current: &Snapshot,
+    changes: &[(&str, Option<&Value>)],
+) -> Result<(), WriteError> {
+    let rebased =
+        (current.bytes != snapshot.bytes).then(|| (parse(&snapshot.bytes), parse(&current.bytes)));
+    for &(key, _) in changes {
+        // A newly overriding definition would shadow this edit.
+        let defining = winner(main, key);
+        if !same_file(&defining, current) {
+            return Err(WriteError::Conflict {
+                path: defining,
+                key: key.to_owned(),
+            });
+        }
+        if rebased.as_ref().is_some_and(|(old, new)| {
+            old.as_ref().and_then(|table| lookup(table, key))
+                != new.as_ref().and_then(|table| lookup(table, key))
+        }) {
+            return Err(WriteError::Conflict {
+                path: snapshot.path.clone(),
+                key: key.to_owned(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Problems of the merged settings with `text` in place of `current`'s file.
@@ -236,13 +264,19 @@ fn on_key(error: &Error, key: &str) -> bool {
     matches!(error, Error::Invalid { message, .. } if message.key() == Some(key))
 }
 
-fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> {
+fn edited(bytes: &[u8], changes: &[(&str, Option<&Value>)]) -> io::Result<String> {
     let invalid = |error: &dyn std::fmt::Display| {
         io::Error::new(io::ErrorKind::InvalidData, error.to_string())
     };
     let text = std::str::from_utf8(bytes).map_err(|error| invalid(&error))?;
     let mut document: DocumentMut = text.parse().map_err(|error| invalid(&error))?;
-    let root = document.as_table_mut();
+    for &(key, value) in changes {
+        edit_key(document.as_table_mut(), key, value)?;
+    }
+    Ok(document.to_string())
+}
+
+fn edit_key(root: &mut toml_edit::Table, key: &str, value: Option<&Value>) -> io::Result<()> {
     let (parent, name) = key
         .split_once('.')
         .map_or((None, key), |(parent, name)| (Some(parent), name));
@@ -252,14 +286,14 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
                 .entry(parent)
                 .or_insert_with(toml_edit::table)
                 .as_table_like_mut()
-                .ok_or_else(|| invalid(&format_args!("{parent} is not a table")))?,
+                .ok_or_else(|| io::Error::other(format!("{parent} is not a table")))?,
             None => root,
         };
         if let Some(array) = table.get_mut(name).and_then(Item::as_array_mut)
             && let Some(values) = value.as_array()
             && edit_array(array, values)?
         {
-            return Ok(document.to_string());
+            return Ok(());
         }
         let mut new = to_edit(value);
         // Assign in place: the key keeps the comments above it, the value its spacing and
@@ -278,7 +312,7 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
     } {
         table.remove(name);
     }
-    Ok(document.to_string())
+    Ok(())
 }
 
 fn edit_array(array: &mut toml_edit::Array, values: &[Value]) -> io::Result<bool> {

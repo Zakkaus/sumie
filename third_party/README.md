@@ -10,3 +10,10 @@
 The wgpu fork changes only `wgpu-hal`. `naga`, `naga-types`, `wgpu-types` and `wgpu-naga-bridge` are pinned to the same rev because the fork's `wgpu-hal` resolves them from its own checkout; their sources equal the crates.io 30.0.2 releases.
 
 `scripts/macos-spike/quit.sh` checks that `winit/0001-macos.patch` equals the diff for the pinned rev before it builds the fixture from the same commit.
+
+## Color schemes
+
+| Scheme | Source | License |
+| --- | --- | --- |
+| Dracula | [`dracula/kitty`, `dracula.conf`](https://github.com/dracula/kitty/blob/87717a3f00e3dff0fc10c93f5ff535ea4092de70/dracula.conf) | [MIT](licenses/colors-MIT.txt) |
+| Solarized Light | [`altercation/solarized`, `xresources/solarized`](https://github.com/altercation/solarized/blob/2e91a73de51bad916c3786864202cc315738559c/xresources/solarized), using the light definitions. Sumie uses `base2` and `base02` for selected text and background. | [MIT](licenses/colors-MIT.txt) |

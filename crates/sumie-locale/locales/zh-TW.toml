@@ -6,6 +6,13 @@
 "tab.links" = "連結規則"
 "tab.input-method" = "輸入法"
 
+"setting.colors.scheme.label" = "配色方案"
+"setting.colors.scheme.help" = "按 ← 或 → 套用內附的配色方案。"
+"choice.colors.scheme.default" = "內建"
+"choice.colors.scheme.dracula" = "Dracula"
+"choice.colors.scheme.solarized-light" = "Solarized Light"
+"ui.custom-scheme" = "自訂"
+
 "ui.default" = "預設值"
 "ui.allowed" = "可用值"
 "ui.on" = "開啟"

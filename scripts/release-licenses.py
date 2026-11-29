@@ -46,6 +46,7 @@ zig = subprocess.check_output([os.environ.get("ZIG", "zig"), "env"], text=True)
 notices = [
     ("libghostty-vt (Ghostty)", source, ["LICENSE"]),
     ("libghostty-rs bindings", Path("crates/sumie-vt"), ["LICENSE.bindings"]),
+    ("Dracula and Solarized Light color schemes", Path("third_party/licenses"), ["colors-MIT.txt"]),
 ]
 linked = [package for package in packages["third_party"] if package["use"] == "linked"]
 linked.append({

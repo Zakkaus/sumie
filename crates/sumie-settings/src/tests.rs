@@ -114,6 +114,89 @@ fn changes_write_immediately_to_the_defining_file() {
 }
 
 #[test]
+fn color_schemes_cycle_both_ways() {
+    let dir = Scratch::new();
+    let main = dir.file("sumie.toml", "language = 'en'\n");
+    let mut model = model(&main);
+    press(&mut model, [Key::Char('3')]);
+    assert_scheme(&model, "Built-in");
+    for (key, scheme) in [
+        (Key::Right, "Dracula"),
+        (Key::Right, "Solarized Light"),
+        (Key::Right, "Built-in"),
+        (Key::Left, "Solarized Light"),
+        (Key::Left, "Dracula"),
+        (Key::Left, "Built-in"),
+        (Key::Left, "Solarized Light"),
+        (Key::Char('r'), "Built-in"),
+    ] {
+        press(&mut model, [key]);
+        assert_scheme(&model, scheme);
+    }
+    let colors = load(&main).unwrap().colors;
+    assert_eq!(colors.background(), [0x0c; 3]);
+    assert_eq!(colors.selection_background(), Some([0x44; 3]));
+}
+
+fn assert_scheme(model: &Model, name: &str) {
+    let mut screen = Screen::default();
+    let layout = Layout::new(model, 120, 8);
+    screen.render(model, 120, 8, &layout);
+    let row = screen.rows[1].split_once("Color scheme").unwrap().1;
+    assert_eq!(row.trim_start().split("  ").next(), Some(name));
+}
+
+#[test]
+fn color_schemes_write_colors_to_their_defining_files() {
+    let dir = Scratch::new();
+    let earlier_text = "[colors]\nforeground = '#000000'\n";
+    let earlier = dir.file("earlier.toml", earlier_text);
+    let later = dir.file("later.toml", "[colors]\nforeground = '#CCCCCC' # keep\n");
+    let header = "language = 'en'\ninclude = ['earlier.toml', 'later.toml'] # order\n";
+    let main = dir.file("sumie.toml", header);
+    let mut editor = model(&main);
+    press(&mut editor, [Key::Char('3'), Key::Right]);
+    let colors = load(&main).unwrap().colors;
+    assert_eq!(colors.foreground(), [0xf8, 0xf8, 0xf2]);
+    assert_eq!(colors.background(), [0x28, 0x2a, 0x36]);
+    assert_eq!(colors.cursor(), Some([0xf8, 0xf8, 0xf2]));
+    assert_eq!(colors.selection_background(), Some([0x44, 0x47, 0x5a]));
+    assert_eq!(colors.palette()[9], [0xff, 0x6e, 0x6e]);
+    assert_eq!(fs::read_to_string(earlier).unwrap(), earlier_text);
+    assert_eq!(
+        fs::read_to_string(later).unwrap(),
+        "[colors]\nforeground = \"#f8f8f2\" # keep\n"
+    );
+    let text = fs::read_to_string(&main).unwrap();
+    assert!(text.starts_with(header));
+    assert!(!text.contains("cursor") && text.contains("selection-foreground = \"#ffffff\""));
+
+    let mut reopened = model(&main);
+    press(&mut reopened, [Key::Char('3')]);
+    assert_scheme(&reopened, "Dracula");
+    press(&mut reopened, [Key::Right]);
+    let colors = load(&main).unwrap().colors;
+    assert_eq!(colors.background(), [0xfd, 0xf6, 0xe3]);
+    assert_eq!(colors.cursor(), Some([0x58, 0x6e, 0x75]));
+}
+
+#[test]
+fn color_schemes_do_not_partially_edit_a_file_on_refusal() {
+    let dir = Scratch::new();
+    let original = format!(
+        "language = 'en'\n[colors]\npalette = [\n  '#000000', # keep this entry\n{}\n]\n",
+        "  '#000000',\n".repeat(15).trim_end()
+    );
+    let main = dir.file("sumie.toml", &original);
+    let mut model = model(&main);
+    press(&mut model, [Key::Char('3')]);
+    assert_scheme(&model, "Custom");
+    press(&mut model, [Key::Left]);
+    assert!(model.notice().is_some());
+    assert_eq!(fs::read_to_string(&main).unwrap(), original);
+}
+
+#[test]
 fn browse_and_search_handle_pages_and_committed_utf8() {
     let dir = Scratch::new();
     let main = dir.file("sumie.toml", "language = 'zh-TW'\n");

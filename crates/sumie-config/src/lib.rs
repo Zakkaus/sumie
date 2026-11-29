@@ -25,7 +25,7 @@ pub use changes::Changes;
 pub use colors::Colors;
 pub use cursor::{Cursor, CursorStyle};
 #[cfg(unix)]
-pub use edit::{EditValues, WriteError, format_list, parse_list, save, winner};
+pub use edit::{EditValues, WriteError, format_list, parse_list, save, save_keys, winner};
 pub use images::Images;
 pub use keybinds::Keybinds;
 pub use language::Language;

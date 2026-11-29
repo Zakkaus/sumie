@@ -1,14 +1,15 @@
 use std::{borrow::Cow, path::PathBuf};
 
 use sumie_config::{
-    Category, EditValues, Error, Kind, Problem, Value, WriteError, load, save, settings,
+    Category, EditValues, Error, Kind, Problem, Snapshot, Value, WriteError, load, save, save_keys,
+    settings,
 };
 use sumie_core::{Chord, Platform, binding_conflict};
 use sumie_locale::Locale;
 
 use crate::{
     input::{Key, Line},
-    value::{OptionInfo, same},
+    value::{DEFAULT_SCHEME, OptionInfo, PRESETS, SCHEME, SCHEME_KEYS, same, same_color},
 };
 
 pub(crate) struct Tab {
@@ -47,6 +48,8 @@ enum Notice {
 pub(crate) struct Model {
     main: PathBuf,
     values: EditValues,
+    scheme: Option<Value>,
+    color_options: [usize; SCHEME_KEYS.len()],
     invalid_config: bool,
     pub(crate) locale: Locale,
     pub(crate) options: Vec<OptionInfo>,
@@ -62,7 +65,14 @@ pub(crate) struct Model {
 
 impl Model {
     pub(crate) fn new(main: PathBuf) -> Self {
-        let options: Vec<_> = settings().into_iter().map(OptionInfo::new).collect();
+        let mut options = vec![OptionInfo::scheme()];
+        options.extend(settings().into_iter().map(OptionInfo::new));
+        let color_options = SCHEME_KEYS.map(|key| {
+            options
+                .iter()
+                .position(|option| option.info.path == key)
+                .expect("scheme colors are settings")
+        });
         let tabs = Category::ALL
             .into_iter()
             .enumerate()
@@ -82,6 +92,8 @@ impl Model {
         let mut model = Self {
             main,
             values: EditValues::default(),
+            scheme: None,
+            color_options,
             invalid_config: false,
             locale: Locale::En,
             options,
@@ -100,6 +112,7 @@ impl Model {
 
     fn reload(&mut self) {
         self.values = EditValues::read(&self.main);
+        self.scheme = self.current_scheme().map(|tag| Value::String(tag.into()));
         let language = self
             .values
             .get("language")
@@ -118,6 +131,37 @@ impl Model {
             .and_then(Value::as_bool)
             .or_else(|| vim_keys.default.as_ref().and_then(Value::as_bool))
             .expect("Vim key setting has a boolean default");
+    }
+
+    fn current_scheme(&self) -> Option<&'static str> {
+        std::iter::once(DEFAULT_SCHEME)
+            .chain(PRESETS.iter().map(|(tag, _)| *tag))
+            .find(|tag| {
+                self.color_options
+                    .into_iter()
+                    .zip(self.scheme_colors(tag))
+                    .all(|(index, target)| {
+                        self.value(&self.options[index])
+                            .is_some_and(|value| same_color(value, target))
+                    })
+            })
+    }
+
+    fn scheme_colors(&self, tag: &str) -> [&Value; SCHEME_KEYS.len()] {
+        if tag == DEFAULT_SCHEME {
+            self.color_options.map(|index| {
+                self.options[index]
+                    .default
+                    .as_ref()
+                    .expect("scheme colors have defaults")
+            })
+        } else {
+            let (_, colors) = PRESETS
+                .iter()
+                .find(|(name, _)| *name == tag)
+                .expect("preset");
+            std::array::from_fn(|index| &colors[index])
+        }
     }
 
     pub(crate) fn notice(&self) -> Option<Cow<'static, str>> {
@@ -165,6 +209,9 @@ impl Model {
     }
 
     pub(crate) fn value<'a>(&'a self, option: &'a OptionInfo) -> Option<&'a Value> {
+        if option.info.path == SCHEME {
+            return self.scheme.as_ref();
+        }
         self.values
             .get(&option.info.path)
             .or_else(|| self.default(option))
@@ -381,14 +428,68 @@ impl Model {
         let option = &self.options[index];
         let current = self.value(option);
         if let Some(value) = option.step(current, right) {
-            self.write(index, &value);
+            if option.info.path == SCHEME {
+                self.apply_scheme(index, value.as_str().expect("scheme choice"));
+            } else {
+                self.write(index, &value);
+            }
         }
+    }
+
+    fn apply_scheme(&mut self, index: usize, tag: &str) {
+        if self.values.source(SCHEME).is_none() {
+            self.error = Some(Notice::Message("ui.config-blocked"));
+            return;
+        }
+        let result = self.write_scheme(tag);
+        self.reload();
+        self.error = result.err().map(|error| self.write_error(index, &error));
+    }
+
+    fn write_scheme(&self, tag: &str) -> Result<(), WriteError> {
+        let colors = self.scheme_colors(tag);
+        let mut files: Vec<(&Snapshot, Vec<_>)> = Vec::new();
+        for (index, target) in self.color_options.into_iter().zip(colors) {
+            let option = &self.options[index];
+            let key = option.info.path.as_str();
+            // An unset cursor follows the foreground this edit is about to write.
+            let default = if option.info.default_from.is_some() {
+                Some(colors[0])
+            } else {
+                option.default.as_ref()
+            };
+            if self
+                .values
+                .get(key)
+                .or(default)
+                .is_some_and(|value| same_color(value, target))
+            {
+                continue;
+            }
+            let source = self.values.source(key).expect("main snapshot is available");
+            let change = (key, Some(target));
+            if let Some((_, changes)) = files
+                .iter_mut()
+                .find(|(file, _)| file.real_path == source.real_path)
+            {
+                changes.push(change);
+            } else {
+                files.push((source, vec![change]));
+            }
+        }
+        files
+            .into_iter()
+            .try_for_each(|(source, changes)| save_keys(&self.main, source, &changes).map(|_| ()))
     }
 
     fn reset(&mut self) {
         let index = self.visible()[self.selected];
         let option = &self.options[index];
         let key = &option.info.path;
+        if key == SCHEME {
+            self.apply_scheme(index, DEFAULT_SCHEME);
+            return;
+        }
         if self.values.get(key).is_some()
             && let Some(source) = self.values.source(key)
         {

@@ -1,8 +1,69 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::LazyLock};
 
-use sumie_config::{Kind, SettingInfo, Value, format_list, parse_list};
+use sumie_config::{Category, Choice, Kind, SettingInfo, Value, format_list, parse_list};
 use sumie_core::{Chord, Platform};
 use sumie_locale::Locale;
+
+pub(crate) const SCHEME: &str = "colors.scheme";
+pub(crate) const DEFAULT_SCHEME: &str = "default";
+pub(crate) const SCHEME_KEYS: [&str; 6] = [
+    "colors.foreground",
+    "colors.background",
+    "colors.cursor",
+    "colors.selection-foreground",
+    "colors.selection-background",
+    "colors.palette",
+];
+
+// Terminal profile data, not settings TUI styling. Sources are in third_party/README.md.
+pub(crate) static PRESETS: LazyLock<[(&str, [Value; 6]); 2]> = LazyLock::new(|| {
+    [
+        (
+            "dracula",
+            preset(
+                ["#f8f8f2", "#282a36", "#f8f8f2", "#ffffff", "#44475a"],
+                [
+                    "#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd",
+                    "#f8f8f2", "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df",
+                    "#a4ffff", "#ffffff",
+                ],
+            ),
+        ),
+        (
+            "solarized-light",
+            preset(
+                ["#657b83", "#fdf6e3", "#586e75", "#073642", "#eee8d5"],
+                [
+                    "#eee8d5", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198",
+                    "#073642", "#fdf6e3", "#cb4b16", "#93a1a1", "#839496", "#657b83", "#6c71c4",
+                    "#586e75", "#002b36",
+                ],
+            ),
+        ),
+    ]
+});
+
+fn preset([fg, bg, cursor, ink, fill]: [&str; 5], ansi: [&str; 16]) -> [Value; 6] {
+    let color = |text: &str| Value::String(text.into());
+    [
+        color(fg),
+        color(bg),
+        color(cursor),
+        color(ink),
+        color(fill),
+        Value::Array(ansi.into_iter().map(color).collect()),
+    ]
+}
+
+pub(crate) fn same_color(value: &Value, target: &Value) -> bool {
+    match (value, target) {
+        (Value::String(value), Value::String(target)) => value.eq_ignore_ascii_case(target),
+        (Value::Array(value), Value::Array(target)) => {
+            value.len() == target.len() && value.iter().zip(target).all(|(a, b)| same_color(a, b))
+        }
+        _ => false,
+    }
+}
 
 pub(crate) struct OptionInfo {
     pub(crate) info: SettingInfo,
@@ -17,6 +78,25 @@ impl OptionInfo {
             .map(|value| Value::try_from(value).expect("settings defaults are TOML values"))
             .or_else(|| matches!(info.kind, Kind::Paths).then(|| Value::Array(Vec::new())));
         Self { info, default }
+    }
+
+    pub(crate) fn scheme() -> Self {
+        let choices = std::iter::once(DEFAULT_SCHEME)
+            .chain(PRESETS.iter().map(|(tag, _)| *tag))
+            .map(|tag| Choice {
+                value: tag.into(),
+                label: Locale::En.text(&format!("choice.{SCHEME}.{tag}")).into(),
+            })
+            .collect();
+        Self::new(SettingInfo {
+            path: SCHEME.into(),
+            kind: Kind::Choice(choices),
+            default: Some(DEFAULT_SCHEME.into()),
+            default_from: None,
+            label: Locale::En.text("setting.colors.scheme.label").into(),
+            description: Locale::En.text("setting.colors.scheme.help").into(),
+            category: Category::Colors,
+        })
     }
 
     pub(crate) fn label(&self, locale: Locale) -> &str {
@@ -55,6 +135,7 @@ impl OptionInfo {
             (Kind::Palette | Kind::Paths, Some(value @ Value::Array(_))) => {
                 format_list(value).into()
             }
+            (_, None) if self.info.path == SCHEME => locale.text("ui.custom-scheme").into(),
             (_, None) => locale.text("ui.automatic").into(),
             _ => locale.text("ui.invalid-value").into(),
         }

@@ -171,8 +171,8 @@ with `SUMIE_REQUIRE_GPU=1`. Without a driver those tests skip.
 Both release packagers take a `LICENSES` path and copy it next to `LICENSE` in the artifact.
 Install `cargo-about` 0.9.3 (`cargo install --locked --version 0.9.3 --features cli cargo-about`).
 From the repository root, build the binary and generate the report. The report includes the
-locked Cargo dependencies, the bindings license, and the licenses of Ghostty, of the packages
-linked into libghostty-vt, and of Zig (the script runs `zig env`, or `$ZIG env` when set).
+locked Cargo dependencies, the bindings, the bundled color schemes, Ghostty, the packages linked
+into libghostty-vt, and Zig (the script runs `zig env`, or `$ZIG env` when set).
 
 ```sh
 cargo build --release --locked --message-format=json-render-diagnostics > /path/to/build.jsonl

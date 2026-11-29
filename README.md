@@ -187,6 +187,9 @@ Ghostty import accepts shortcuts with Super.
 Use ←/→ or Enter to edit other options, `/` to search, and `r` to remove
 the selected override and reveal the value from a lower-priority include or
 the built-in default. sumie saves each change immediately. Press Esc or `q` to quit.
+In Colors, use ←/→ on Color scheme to cycle through Built-in, Dracula and
+Solarized Light. This writes the changed `[colors]` values, not a scheme name.
+Press `r` on Color scheme to apply the built-in colors.
 If another sumie save is in progress, try again after it finishes. If the config
 symlink changed targets, reopen the edit before saving.
 
