@@ -123,6 +123,8 @@ pub enum PaneCommand<'a> {
     Focus(bool),
     Text(&'a [u8]),
     Paste(String),
+    /// A quoted file drop, which can contain non-UTF-8 filename bytes.
+    PasteBytes(Vec<u8>),
     Copy(CellRange),
     Resize {
         cols: u16,

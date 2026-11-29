@@ -234,6 +234,7 @@ impl Input {
             WindowEvent::Occluded(occluded) => Event::Occluded(occluded),
             WindowEvent::RedrawRequested => Event::RedrawRequested,
             WindowEvent::CloseRequested => Event::CloseRequested,
+            WindowEvent::DroppedFile(path) => Event::DroppedFile(path),
             WindowEvent::ModifiersChanged(modifiers) => {
                 // Only a known left Option is Meta, as winit's `OptionAsAlt::OnlyLeft` decides:
                 // an Option flag without a side bit keeps the layout's characters, and with

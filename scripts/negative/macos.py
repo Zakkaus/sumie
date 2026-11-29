@@ -315,11 +315,11 @@ def macos_controls():
               replace_once("        generation: recipient,\n", "        generation: current,\n"),
               "test macos::window::native::tests::a_paste_keeps_its_request_generation ... FAILED")
         probe("send a paste unframed when the framed one does not fit", "macos-pasteboard", "src/pane.rs",
-              replace_once("                self.pty.enqueue_input(&self.terminal.encode_paste(text)?)?;\n",
+              replace_once("                return self.enqueue_paste(&self.terminal.encode_paste(text)?);\n",
                            "                let unframed = text.clone().into_bytes();\n"
-                           "                if self.pty.enqueue_input(&self.terminal.encode_paste(text)?).is_err() {\n"
-                           "                    self.pty.enqueue_input(&unframed)?;\n"
-                           "                }\n"),
+                           "                let framed = self.terminal.encode_paste(text)?;\n"
+                           "                return self.enqueue_paste(&framed)\n"
+                           "                    .or_else(|_| self.enqueue_paste(&unframed));\n"),
               "pasteboard: oversized: recorded")
         probe("no pasteboard helper timeout", "macos-pasteboard", "src/macos/pasteboard.rs",
               replace_once("const TIMEOUT: Duration = Duration::from_secs(5);",

@@ -8,8 +8,7 @@ use rustix::{
 use smithay_client_toolkit::{
     data_device_manager::{
         WritePipe,
-        data_device::DataDeviceHandler,
-        data_offer::{DataOfferHandler, DragOffer, receive_to_fd},
+        data_offer::receive_to_fd,
         data_source::{CopyPasteSource, DataSourceHandler},
     },
     primary_selection::{
@@ -26,10 +25,7 @@ use smithay_client_toolkit::{
         client::{
             Connection, QueueHandle,
             globals::GlobalList,
-            protocol::{
-                wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
-                wl_data_source::WlDataSource, wl_surface::WlSurface,
-            },
+            protocol::{wl_data_device_manager::DndAction, wl_data_source::WlDataSource},
         },
     },
 };
@@ -80,17 +76,12 @@ struct Transfer {
 
 enum Paste<T> {
     Pending(T),
-    Ready(Option<String>),
-}
-
-struct PasteSlot<T> {
-    generation: u64,
-    state: Paste<T>,
+    Ready(Option<Event>),
 }
 
 struct PasteQueue<T> {
     first: usize,
-    slots: VecDeque<PasteSlot<T>>,
+    slots: VecDeque<Paste<T>>,
 }
 
 impl<T> Default for PasteQueue<T> {
@@ -107,31 +98,19 @@ impl<T> PasteQueue<T> {
         self.first.wrapping_add(self.slots.len())
     }
 
-    fn push(&mut self, generation: u64, transfer: T) {
-        self.slots.push_back(PasteSlot {
-            generation,
-            state: Paste::Pending(transfer),
-        });
+    fn push(&mut self, transfer: T) {
+        self.slots.push_back(Paste::Pending(transfer));
     }
 
-    fn finish(&mut self, sequence: usize, text: Option<String>, events: &mut VecDeque<Event>) -> T {
+    fn finish(&mut self, sequence: usize, event: Option<Event>, events: &mut VecDeque<Event>) -> T {
         let index = sequence.wrapping_sub(self.first);
-        let Paste::Pending(transfer) =
-            mem::replace(&mut self.slots[index].state, Paste::Ready(text))
+        let Paste::Pending(transfer) = mem::replace(&mut self.slots[index], Paste::Ready(event))
         else {
             unreachable!("clipboard read completes once");
         };
-        while self
-            .slots
-            .front()
-            .is_some_and(|slot| matches!(slot.state, Paste::Ready(_)))
-        {
-            if let Some(PasteSlot {
-                generation,
-                state: Paste::Ready(Some(text)),
-            }) = self.slots.pop_front()
-            {
-                events.push_back(Event::ClipboardText { text, generation });
+        while matches!(self.slots.front(), Some(Paste::Ready(_))) {
+            if let Some(Paste::Ready(Some(event))) = self.slots.pop_front() {
+                events.push_back(event);
             }
             self.first = self.first.wrapping_add(1);
         }
@@ -246,7 +225,7 @@ impl State {
         self.cancel_clipboard_writes(Selection::Clipboard);
         self.cancel_primary_writes();
         for paste in self.clipboard.reads.slots.drain(..) {
-            if let Paste::Pending(transfer) = paste.state {
+            if let Paste::Pending(transfer) = paste {
                 self.loop_handle.remove(transfer.pipe);
                 self.loop_handle.remove(transfer.timer);
             }
@@ -352,9 +331,11 @@ impl State {
         let Some(mime) = offer.with_mime_types(text_mime) else {
             return Ok(());
         };
-        self.queue_clipboard_read(max_bytes, recipient, |writer| {
-            receive_to_fd(offer.inner(), mime.to_owned(), writer);
-        })
+        self.queue_clipboard_read(
+            max_bytes,
+            move |data| clipboard_event(data, recipient),
+            |writer| receive_to_fd(offer.inner(), mime.to_owned(), writer),
+        )
     }
 
     pub(crate) fn read_primary(&mut self, max_bytes: usize, recipient: u64) -> io::Result<()> {
@@ -368,15 +349,17 @@ impl State {
         let Some(mime) = offer.with_mime_types(text_mime) else {
             return Ok(());
         };
-        self.queue_clipboard_read(max_bytes, recipient, |writer| {
-            offer.receive_to_fd(mime.to_owned(), writer);
-        })
+        self.queue_clipboard_read(
+            max_bytes,
+            move |data| clipboard_event(data, recipient),
+            |writer| offer.receive_to_fd(mime.to_owned(), writer),
+        )
     }
 
-    fn queue_clipboard_read(
+    pub(crate) fn queue_clipboard_read(
         &mut self,
         max_bytes: usize,
-        recipient: u64,
+        convert: impl FnOnce(Vec<u8>) -> Option<Event> + 'static,
         receive: impl FnOnce(OwnedFd),
     ) -> io::Result<()> {
         let (reader, writer) = pipe_with(PipeFlags::CLOEXEC)?;
@@ -385,13 +368,14 @@ impl State {
         let source = Generic::new(reader, Interest::READ, Mode::Level);
         let sequence = self.clipboard.reads.next_sequence();
         let mut data = Vec::new();
+        let mut convert = Some(convert);
         let pipe = self
             .loop_handle
             .insert_source(source, move |_, fd, state| {
                 let mut chunk = [0; CHUNK_BYTES];
                 let remaining = max_bytes - data.len();
-                let text = match read(fd, &mut chunk[..remaining.min(CHUNK_BYTES)]) {
-                    Ok(0) => clipboard_text(mem::take(&mut data)),
+                let event = match read(fd, &mut chunk[..remaining.min(CHUNK_BYTES)]) {
+                    Ok(0) => convert.take().expect("read completes once")(mem::take(&mut data)),
                     Ok(n) if n == remaining => {
                         tracing::warn!(
                             bytes = max_bytes,
@@ -413,7 +397,7 @@ impl State {
                 let transfer = state
                     .clipboard
                     .reads
-                    .finish(sequence, text, &mut state.events);
+                    .finish(sequence, event, &mut state.events);
                 state.loop_handle.remove(transfer.timer);
                 Ok(PostAction::Remove)
             })
@@ -425,7 +409,7 @@ impl State {
                 .reads
                 .finish(sequence, None, &mut state.events);
         })?;
-        self.clipboard.reads.push(recipient, transfer);
+        self.clipboard.reads.push(transfer);
         receive(writer);
         Ok(())
     }
@@ -435,6 +419,10 @@ fn text_mime(types: &[String]) -> Option<&'static str> {
     TEXT_TYPES
         .into_iter()
         .find(|mime| types.is_empty() || types.iter().any(|t| t == mime))
+}
+
+fn clipboard_event(data: Vec<u8>, generation: u64) -> Option<Event> {
+    clipboard_text(data).map(|text| Event::ClipboardText { text, generation })
 }
 
 fn clipboard_text(data: Vec<u8>) -> Option<String> {
@@ -451,43 +439,6 @@ fn clipboard_text(data: Vec<u8>) -> Option<String> {
             "discarded clipboard transfer"
         );
         None
-    }
-}
-
-// SCTK tracks selection offers on DataDeviceData; we do not accept drag offers.
-impl DataDeviceHandler for State {
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
-    ) {
-    }
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-}
-
-impl DataOfferHandler for State {
-    fn source_actions(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &mut DragOffer,
-        _: DndAction,
-    ) {
-    }
-    fn selected_action(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &mut DragOffer,
-        _: DndAction,
-    ) {
     }
 }
 

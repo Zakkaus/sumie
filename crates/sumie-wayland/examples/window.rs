@@ -86,6 +86,7 @@ impl fmt::Debug for EventMetadata<'_> {
             Event::ClipboardText { text, .. } => {
                 write!(f, "ClipboardText {{ bytes: {} }}", text.len())
             }
+            Event::FileUriList { data, .. } => write!(f, "FileUriList {{ bytes: {} }}", data.len()),
             Event::Key {
                 pressed,
                 repeat,

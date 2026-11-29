@@ -38,6 +38,25 @@ fn basename(path: &Path) -> String {
 
 fn local_path(uri: &[u8], host: &[u8]) -> Option<PathBuf> {
     let location = uri.strip_prefix(b"file://")?;
+    decode_local_path(location, host)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn uri_list_paths<'a>(
+    data: &'a [u8],
+    host: &'a [u8],
+) -> impl Iterator<Item = PathBuf> + 'a {
+    data.split(|&byte| byte == b'\n').filter_map(move |line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let (scheme, location) = line.split_at_checked(b"file://".len())?;
+        if !scheme.eq_ignore_ascii_case(b"file://") {
+            return None;
+        }
+        decode_local_path(location, host)
+    })
+}
+
+fn decode_local_path(location: &[u8], host: &[u8]) -> Option<PathBuf> {
     let slash = location.iter().position(|byte| *byte == b'/')?;
     let authority = &location[..slash];
     if !(authority.is_empty()
@@ -93,5 +112,19 @@ mod tests {
                 expected.map(Path::new)
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_drop_uri_list_accepts_only_local_file_paths() {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let data = b"# comment\r\n\r\nfile:///a%20b+z\r\nfile://LOCALHOST/c%27d%0A%ff\n\
+                     FILE://workstation/a%23b%3f\r\nhttps://localhost/no\r\nfile://remote/no\n\
+                     file:///nul%00\nfile:///bad%2\nfile:///bad%xy\nfile:///query?x\nfile:///fragment#x\n\
+                     file://localhost\nfile://user@localhost/no\nfile:///last";
+        let paths: Vec<_> = uri_list_paths(data, b"Workstation").collect();
+        let expected = [b"/a b+z".as_slice(), b"/c'd\n\xff", b"/a#b?", b"/last"];
+        assert!(paths.iter().map(|p| p.as_os_str().as_bytes()).eq(expected));
     }
 }

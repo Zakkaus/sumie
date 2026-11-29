@@ -42,6 +42,11 @@ pub enum Event {
         text: String,
         generation: u64,
     },
+    /// Raw `text/uri-list` data from a drop, stamped with its input recipient.
+    FileUriList {
+        data: Vec<u8>,
+        generation: u64,
+    },
     Key {
         /// Wayland/evdev code, without the XKB offset of 8.
         physical: u32,

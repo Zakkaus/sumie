@@ -57,6 +57,19 @@ def kitty_controls():
           "kitty_shared_memory_checks_range_pixels_and_unlink ... FAILED")
 
 
+def file_drop_controls():
+    probe("a drop breaks out of POSIX quoting", "test", "src/input.rs",
+          replace_once(r'''out.extend_from_slice(b"'\\''");''', "out.push(byte);"),
+          "test input::tests::file_drop_quotes_posix_paths_without_replacing_bytes ... FAILED")
+    probe("a drop accepts a remote file URI", "test", "src/app/directory.rs",
+          replace_once("|| authority.eq_ignore_ascii_case(host)",
+                       "|| (authority != b\"user@localhost\" && !host.is_empty())"),
+          "test app::directory::tests::file_drop_uri_list_accepts_only_local_file_paths ... FAILED")
+    probe("a drop ignores bracketed paste", "test", "src/pane.rs",
+          replace_once("self.terminal.encode_paste_bytes(bytes)?", "bytes"),
+          "test app::tabs::tests::confirm::file_drop_pastes_once_into_its_original_pane ... FAILED")
+
+
 def input_controls():
     probe("legacy Shift+Enter sends CSI 27", "test", BUILD, without_key_patch("install_plain_enter", 1),
           "test tests::keys::modified_enter_is_cr_until_a_mode_asks_for_more ... FAILED")
@@ -87,6 +100,7 @@ def input_controls():
     shortcut_controls()
     # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
     if sys.platform.startswith("linux"):
+        file_drop_controls()
         probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
               replace_once("window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));",
                            'window.read_clipboard(pane.text_recipient.expect("focused text recipient"));'),

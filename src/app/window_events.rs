@@ -226,7 +226,7 @@ pub(super) enum Confirmation {
     Window,
     Tab(u64),
     Pane(u64),
-    Paste { text: String, generation: u64 },
+    Paste { event: Event, generation: u64 },
 }
 
 impl Confirmation {
@@ -311,6 +311,17 @@ impl Session {
             return self.answer_confirmation(event, window);
         }
         let banner = banner || self.has_paste_notice();
+        #[cfg(target_os = "linux")]
+        let event = match event {
+            Event::FileUriList { data, generation } => Event::FilePaste {
+                bytes: crate::input::quote_paths(super::directory::uri_list_paths(
+                    &data,
+                    self.host.as_bytes(),
+                )),
+                generation,
+            },
+            event => event,
+        };
         if let Some(action) = self.input(event, window, banner, Some(config.language()))? {
             self.apply(action, window, config)?;
         }
@@ -351,13 +362,8 @@ impl Session {
         }
         match self.dismiss_confirmation().expect("pending confirmation") {
             Confirmation::Window => return Ok(true),
-            Confirmation::Paste { text, generation } => {
-                self.input(
-                    Event::ClipboardText { text, generation },
-                    window,
-                    false,
-                    None,
-                )?;
+            Confirmation::Paste { event, .. } => {
+                self.input(event, window, false, None)?;
             }
             close @ (Confirmation::Tab(id) | Confirmation::Pane(id)) => {
                 if let Some(index) = self

@@ -117,6 +117,11 @@ impl LocalPane {
         });
     }
 
+    fn enqueue_paste(&mut self, bytes: &[u8]) -> Result<PaneEffect> {
+        self.pty.enqueue_input(bytes)?;
+        self.follow_input()
+    }
+
     fn follow_input(&mut self) -> Result<PaneEffect> {
         if self.terminal.at_bottom()? {
             return Ok(PaneEffect::None);
@@ -209,8 +214,10 @@ impl Pane for LocalPane {
             }
             PaneCommand::Text(_) => (),
             PaneCommand::Paste(text) => {
-                self.pty.enqueue_input(&self.terminal.encode_paste(text)?)?;
-                return self.follow_input();
+                return self.enqueue_paste(&self.terminal.encode_paste(text)?);
+            }
+            PaneCommand::PasteBytes(bytes) => {
+                return self.enqueue_paste(&self.terminal.encode_paste_bytes(bytes)?);
             }
             PaneCommand::Copy(range) => {
                 return Ok(PaneEffect::Copied(self.terminal.selection_text(range)?));

@@ -76,6 +76,7 @@ pub(super) fn convert(native: Native) -> Option<(Event, Option<u32>)> {
             })
         }
         Native::ClipboardText { text, generation } => Event::ClipboardText { text, generation },
+        Native::FileUriList { data, generation } => Event::FileUriList { data, generation },
         Native::ImePreedit {
             text,
             cursor,

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use sumie_core::mouse::{Button, MouseEvent, MousePhase, SelectStep};
 use sumie_core::{
     FontZoom, KeyAction, KeyModifiers, Pane, PaneAction, PaneCommand, PaneEffect, PhysicalKey,
@@ -208,6 +210,36 @@ impl Routing {
     }
 }
 
+pub(crate) fn quote_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for path in paths {
+        let bytes = path.as_os_str().as_encoded_bytes();
+        // Refuse names that the paste path cannot insert without changing them.
+        if bytes.utf8_chunks().any(|chunk| {
+            chunk
+                .valid()
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\r' | '\n'))
+        }) {
+            return Vec::new();
+        }
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.reserve(bytes.len() + 2);
+        out.push(b'\'');
+        for &byte in bytes {
+            if byte == b'\'' {
+                out.extend_from_slice(b"'\\''");
+            } else {
+                out.push(byte);
+            }
+        }
+        out.push(b'\'');
+    }
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     Single,
@@ -227,6 +259,7 @@ pub(crate) fn route(
         &event,
         Event::ImePreedit { generation, .. }
             | Event::ImeCommit { recipient: generation, .. }
+            | Event::FilePaste { generation, .. }
             | Event::ClipboardText { generation, .. }
             if *generation != recipient
     ) {
@@ -241,6 +274,7 @@ pub(crate) fn route(
         }
         Event::ImeCommit { ref text, .. } => PaneCommand::Text(text.as_bytes()),
         Event::ClipboardText { text, .. } => PaneCommand::Paste(text),
+        Event::FilePaste { bytes, .. } if !bytes.is_empty() => PaneCommand::PasteBytes(bytes),
         Event::Key {
             physical,
             logical,
@@ -321,7 +355,7 @@ fn send_input(
         _ => None,
     };
     let rejected = match command {
-        PaneCommand::Paste(_) => Effect::PasteRejected,
+        PaneCommand::Paste(_) | PaneCommand::PasteBytes(_) => Effect::PasteRejected,
         PaneCommand::Key { .. } | PaneCommand::Text(_) => Effect::InputBell,
         _ => Effect::None,
     };
@@ -468,6 +502,7 @@ fn send(
 ) -> Result<Option<PaneEffect>> {
     let paste_len = match &command {
         PaneCommand::Paste(text) => Some(text.len()),
+        PaneCommand::PasteBytes(bytes) => Some(bytes.len()),
         _ => None,
     };
     match pane.command(command) {

@@ -290,6 +290,7 @@ impl Session {
             return Some((index, id, self.routing.generation));
         }
         if let Event::ClipboardText { generation, .. }
+        | Event::FilePaste { generation, .. }
         | Event::ImeCommit {
             recipient: generation,
             ..

@@ -160,6 +160,20 @@ impl Pointer {
     }
 }
 
+fn multiline_paste(event: &Event, searching: bool) -> Option<u64> {
+    match event {
+        Event::ClipboardText { text, generation } if !searching && text.contains(['\n', '\r']) => {
+            Some(*generation)
+        }
+        Event::FilePaste { bytes, generation }
+            if bytes.iter().any(|b| matches!(b, b'\n' | b'\r')) =>
+        {
+            Some(*generation)
+        }
+        _ => None,
+    }
+}
+
 impl Session {
     pub(super) fn input(
         &mut self,
@@ -210,18 +224,14 @@ impl Session {
             window.reset_blink(id);
         }
         let searching = pane.search.is_some();
-        let event = match (event, confirm_paste) {
-            (Event::ClipboardText { text, generation }, Some(language))
-                if !searching
-                    && !pane.input_closed()
-                    && text.contains(['\n', '\r'])
-                    && !pane.pane.terminal.bracketed_paste()? =>
-            {
-                self.ask(Confirmation::Paste { text, generation }, language);
-                return Ok(None);
-            }
-            (event, _) => event,
-        };
+        if let Some(language) = confirm_paste
+            && !pane.input_closed()
+            && let Some(generation) = multiline_paste(&event, searching)
+            && !pane.pane.terminal.bracketed_paste()?
+        {
+            self.ask(Confirmation::Paste { event, generation }, language);
+            return Ok(None);
+        }
         let scope = pane.scope(&event, has_splits)?;
         match input::route(
             (id, recipient),

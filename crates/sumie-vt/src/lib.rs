@@ -222,42 +222,6 @@ impl Terminal {
         self.mode(ffi::MODE_GRAPHEME_CLUSTERING)
     }
 
-    /// Encode a single paste for atomic admission to the PTY queue.
-    ///
-    /// # Errors
-    /// Returns an error if Ghostty cannot query mode 2004 or encode the text.
-    pub fn encode_paste(&self, mut text: String) -> Result<Vec<u8>, Error> {
-        const END: &str = "\x1b[201~";
-        if text.is_empty() {
-            return Ok(Vec::new());
-        }
-        let bracketed = self.bracketed_paste()?;
-        if bracketed && text.contains(END) {
-            text = text.replace(END, "");
-        }
-        text.retain(|ch| matches!(ch, '\t' | '\n' | '\r') || !ch.is_control());
-        if text.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut data = text.into_bytes();
-        let mut out = Vec::with_capacity(data.len() + if bracketed { 2 * END.len() } else { 0 });
-        let mut written = 0;
-        // SAFETY: The input is writable, and out has room for the payload and both
-        // markers. On success the encoder initialized exactly `written` bytes.
-        unsafe {
-            check(ffi::ghostty_paste_encode(
-                data.as_mut_ptr(),
-                data.len(),
-                bracketed,
-                out.as_mut_ptr(),
-                out.capacity(),
-                &raw mut written,
-            ))?;
-            out.set_len(written);
-        }
-        Ok(out)
-    }
-
     /// The focus report for a window focus change, empty unless mode 1004 is set.
     ///
     /// # Errors

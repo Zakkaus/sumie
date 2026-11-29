@@ -8,6 +8,18 @@ use crate::{
     platform::{Event, LogicalKey, Modifiers},
 };
 
+#[test]
+fn file_drop_quotes_posix_paths_without_replacing_bytes() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt as _, path::PathBuf};
+
+    let paths = [b"/a b".as_slice(), b"/c'd\t\ne\xff"].map(|p| PathBuf::from(OsStr::from_bytes(p)));
+    assert_eq!(super::quote_paths(paths), b"'/a b' '/c'\\''d\t\ne\xff'");
+    assert_eq!(
+        super::quote_paths(["/ok".into(), "/bad\x1b[201~".into()]),
+        b""
+    );
+}
+
 /// Records what reaches the PTY; `reports` answers presses like Kitty's event mode.
 #[derive(Default)]
 struct Recorder {

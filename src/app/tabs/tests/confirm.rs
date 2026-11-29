@@ -247,6 +247,61 @@ fn multiline_paste_waits_unless_bracketed() {
     assert!(session.active().pane.pty.input_fd().is_some());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn file_drop_pastes_once_into_its_original_pane() {
+    for (bracketed, expected) in [
+        (
+            true,
+            "1b5b3230307e272f6120622720272f63275c2727640a65ff271b5b3230317e21",
+        ),
+        (false, "272f6120622720272f63275c2727640d65ff2721"),
+    ] {
+        let config = sumie_config::Config::default();
+        let mut window = TestWindow::default();
+        let mut session = session(&mut window, &config);
+        let capture = format!(
+            "stty raw -echo; printf 'READY\\r\\n'; dd bs=1 count={} 2>/dev/null | \
+             od -An -v -tx1 | tr -d ' \\n'; printf '\\r\\n'; read -r _",
+            expected.len() / 2
+        );
+        let pane = &mut session.active_mut().pane;
+        *pane = crate::tests::ready_pane(&capture, &std::collections::BTreeMap::new());
+        if bracketed {
+            pane.terminal.write(b"\x1b[?2004h");
+        }
+        let generation = session.active().text_recipient.unwrap();
+        let original = session.active().id;
+        session
+            .apply(Action::Key(TabAction::Open), &mut window, &config)
+            .unwrap();
+
+        let drop = Event::FileUriList {
+            data: b"file:///a%20b\r\nfile://localhost/c%27d%0Ae%ff\r\n".to_vec(),
+            generation,
+        };
+        session
+            .dispatch_input(drop, &mut window, false, &config)
+            .unwrap();
+        assert!(session.active().pane.pty.input_fd().is_none());
+        if !bracketed {
+            let pane = &mut session.tabs.as_mut_slice()[0].get_mut(original).pane;
+            assert!(pane.pty.input_fd().is_none());
+            session.confirmation_presented = true;
+            let confirm = confirmation_key(KeyCode::Enter, LogicalKey::Enter);
+            session
+                .dispatch_input(confirm, &mut window, true, &config)
+                .unwrap();
+        }
+        let pane = &mut session.tabs.as_mut_slice()[0].get_mut(original).pane;
+        pane.terminal.resize(80, 10).unwrap();
+        assert!(pane.pty.input_fd().is_some());
+        pane.command(PaneCommand::Text(b"!")).unwrap();
+        assert!(pane.pty.flush_input().unwrap());
+        crate::tests::wait_for_line(pane, expected);
+    }
+}
+
 #[test]
 fn rejected_paste_shows_a_localized_banner_without_the_clipboard_payload() {
     let mut window = TestWindow::default();

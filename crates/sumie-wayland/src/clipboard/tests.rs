@@ -4,15 +4,28 @@ use super::{Event, PasteQueue, VecDeque, clipboard_text, text_mime};
 fn paste_results_keep_request_order_after_failure() {
     let mut queue = PasteQueue::default();
     let mut events = VecDeque::new();
-    let [first, failed, last] = [0, 1, 2].map(|generation| {
+    let [first, failed, last] = [(); 3].map(|()| {
         let sequence = queue.next_sequence();
-        queue.push(generation, ());
+        queue.push(());
         sequence
     });
-
-    queue.finish(last, Some("last".into()), &mut events);
+    queue.finish(
+        last,
+        Some(Event::FileUriList {
+            data: b"file:///third".to_vec(),
+            generation: 2,
+        }),
+        &mut events,
+    );
     assert!(events.is_empty());
-    queue.finish(first, Some("first".into()), &mut events);
+    queue.finish(
+        first,
+        Some(Event::ClipboardText {
+            text: "first".into(),
+            generation: 0,
+        }),
+        &mut events,
+    );
     assert!(matches!(
         events.pop_front(),
         Some(Event::ClipboardText { text, generation: 0 }) if text == "first"
@@ -21,7 +34,7 @@ fn paste_results_keep_request_order_after_failure() {
     queue.finish(failed, None, &mut events);
     assert!(matches!(
         events.pop_front(),
-        Some(Event::ClipboardText { text, generation: 2 }) if text == "last"
+        Some(Event::FileUriList { data, generation: 2 }) if data == b"file:///third"
     ));
     assert!(events.is_empty());
 }

@@ -42,6 +42,7 @@ pub enum Event {
     Moved,
     RedrawRequested,
     CloseRequested,
+    DroppedFile(std::path::PathBuf),
     /// The run loop is about to sleep, in any mode: the end of one batch of events.
     AboutToWait,
     /// The readiness bridge has reports; take them with [`Readiness::take`].

@@ -104,6 +104,15 @@ pub(crate) enum Event {
         text: String,
         generation: u64,
     },
+    #[cfg(target_os = "linux")]
+    FileUriList {
+        data: Vec<u8>,
+        generation: u64,
+    },
+    FilePaste {
+        bytes: Vec<u8>,
+        generation: u64,
+    },
     Key {
         physical: PhysicalKey,
         logical: LogicalKey,

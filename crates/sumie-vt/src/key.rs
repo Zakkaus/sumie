@@ -3,6 +3,56 @@ use std::ptr::{null, null_mut};
 
 use crate::{Error, Terminal, check, ffi};
 
+const PASTE_END: &str = "\x1b[201~";
+
+impl Terminal {
+    /// Filter and encode a text paste for atomic admission to the PTY queue.
+    ///
+    /// # Errors
+    /// Returns an error if Ghostty cannot query mode 2004 or encode the text.
+    pub fn encode_paste(&self, mut text: String) -> Result<Vec<u8>, Error> {
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let bracketed = self.bracketed_paste()?;
+        if bracketed && text.contains(PASTE_END) {
+            text = text.replace(PASTE_END, "");
+        }
+        text.retain(|ch| matches!(ch, '\t' | '\n' | '\r') || !ch.is_control());
+        encode_paste(text.into_bytes(), bracketed)
+    }
+
+    /// Encode a file drop without requiring its filename bytes to be UTF-8.
+    ///
+    /// # Errors
+    /// Returns an error if Ghostty cannot query mode 2004 or encode the bytes.
+    pub fn encode_paste_bytes(&self, bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
+        encode_paste(bytes, self.bracketed_paste()?)
+    }
+}
+
+fn encode_paste(mut data: Vec<u8>, bracketed: bool) -> Result<Vec<u8>, Error> {
+    if data.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(data.len() + if bracketed { 2 * PASTE_END.len() } else { 0 });
+    let mut written = 0;
+    // SAFETY: The input is writable, and out has room for the payload and both
+    // markers. On success the encoder initialized exactly `written` bytes.
+    unsafe {
+        check(ffi::ghostty_paste_encode(
+            data.as_mut_ptr(),
+            data.len(),
+            bracketed,
+            out.as_mut_ptr(),
+            out.capacity(),
+            &raw mut written,
+        ))?;
+        out.set_len(written);
+    }
+    Ok(out)
+}
+
 #[derive(Clone, Copy)]
 #[repr(i32)]
 pub enum KeyAction {
