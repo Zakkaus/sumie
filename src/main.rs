@@ -142,7 +142,7 @@ fn run_link_opener(raw: &std::ffi::OsStr) -> Result<()> {
         .ok_or("invalid link URI")?;
     let uri = CString::new(uri.as_str())?;
     let argv = [c"xdg-open", uri.as_c_str()];
-    close_link_opener_fds()?;
+    close_inherited_fds()?;
 
     // execvp can run a shell for an executable without a recognized format.
     let path = std::env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
@@ -160,14 +160,14 @@ fn run_link_opener(raw: &std::ffi::OsStr) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn close_link_opener_fds() -> Result<()> {
+fn close_inherited_fds() -> Result<()> {
     use std::os::fd::{AsRawFd, RawFd};
 
     use nix::dir::Dir;
     use nix::fcntl::OFlag;
     use nix::sys::stat::Mode;
 
-    // Only the freshly exec'd opener mode calls this, before it starts threads.
+    // Called only by freshly exec'd helpers before starting threads.
     let mut dir = Dir::open(
         c"/proc/self/fd",
         OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,

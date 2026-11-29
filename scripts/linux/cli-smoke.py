@@ -139,12 +139,12 @@ class Case:
             os.close(fd)
         self.pids.clear()
 
-    def create(self, name):
+    def create(self, name, pass_fds=()):
         env = dict(self.env, FIXTURE=name, DBUS_SESSION_BUS_ADDRESS='unix:path=/requester-bus',
                    SSH_AUTH_SOCK='/requester-agent', RAW=os.fsdecode(b'\xff'), CANARY=self.env_canary.decode(),
                    SUMIE_PANE='old', SUMIE_RUNTIME='stale', SUMIE_SOCKET='/old', TERM='wrong')
         p = subprocess.run([self.binary, '--internal-session-create', self.root/'p'], cwd=self.root/'cwd',
-                           env=env, stdout=subprocess.PIPE, stderr=self.log, timeout=6)
+                           env=env, pass_fds=pass_fds, stdout=subprocess.PIPE, stderr=self.log, timeout=6)
         require(not p.returncode, 'private create failed')
         pane = p.stdout.strip()
         until(lambda: (self.root/(name+'.pid')).exists(), 'requester-env')
@@ -199,8 +199,12 @@ class Case:
             answer = until(lambda: (self.root/'dsr').exists() and (self.root/'dsr').read_bytes(), 'sibling DSR starved')
             require(answer.startswith(b'\x1b[') and answer.endswith(b'R'), 'sibling DSR invalid')
             partial.sendall(frame(DATA, large[65536:])[:-1])
-        require(not self.cli(large).returncode, 'large send failed')
-        self.observed(large)
+        signal.pidfd_send_signal(self.pids[0], signal.SIGSTOP)
+        try:
+            require(not self.cli(large).returncode and not self.cli(b'z').returncode, 'queued send failed')
+        finally:
+            signal.pidfd_send_signal(self.pids[0], signal.SIGCONT)
+        self.observed(large + b'z')
         for path, packet in [(self.public, frame(SEND)[:2]), (self.public, struct.pack('!IBB', 65537, 1, DATA)),
                              (self.private, struct.pack('!IBB', 2*MIB+1, 1, CREATE))]:
             with connect(path) as s:
@@ -266,6 +270,9 @@ class Case:
                         if kind == END: break
                     require(receive(backend) == (END, b''), 'mutation did not commit')
                     incoming.sendall(frame(END)[:3])
+                # A retransmission may be waiting for a reply on a second connection.
+                until(lambda: cli.poll() is not None or select.select([server], [], [], 0)[0], 'CLI did not finish')
+                require(not select.select([server], [], [], 0)[0], 'resend-after-unknown')
                 require(cli.wait(timeout=5) != 0, 'ambiguous success')
                 message = cli.stderr.read(); self.log.write(message)
                 require(b'unknown-result' in message, 'unknown-result missing')
@@ -291,32 +298,56 @@ class Case:
         self.logs()
         require((self.root/'target.input').read_bytes() == self.expected, 'access-revoked')
         require(all(not select.select([fd], [], [], 0)[0] for fd in self.pids), 'original shell lost')
+        self.public.write_text('occupied')
+        self.config.write_text('[cli]\naccess="full"\n')
+        until(lambda: b'could not publish resident socket' in (self.root/'diagnostics').read_bytes(), 'rebind')
+        require(self.public.read_text() == 'occupied', 'rebind replaced foreign file')
+        with connect(self.private) as s:
+            s.sendall(frame(HELLO)); require(receive(s)[0] == POLICY, 'private listener lost')
+        self.public.unlink()
+        self.config.write_text('[cli]\naccess="full"\n')
+        until(self.public.is_socket, 'rebind not retried')
+        require(not self.cli(b'back').returncode, 'pane lost across rebind')
+        self.observed(b'back')
+
+
+def cold_start(case):
+    reader, writer = os.pipe()
+    with os.fdopen(reader, 'rb', buffering=0) as eof:
+        with os.fdopen(writer, 'wb'):
+            case.create('cold', (writer,))
+        require(select.select([eof], [], [], 1)[0] and not eof.read(1), 'inherited requester fd')
+    with connect(case.private) as s:
+        pid, _, _ = struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        env = Path(f'/proc/{pid}/environ').read_bytes()
+        require(case.env_canary not in env and b'SSH_AUTH_SOCK=' not in env, 'inherited requester env')
+    case.config.write_text('[cli]\naccess = "invalid"\n')
+    until(lambda: b'invalid resident settings' in (case.root/'diagnostics').read_bytes(), 'cold owner stderr')
+    case.logs()
+    case.cleanup_children()
+    until(lambda: not case.private.exists(), 'cold owner not reaped', 7)
 
 
 def scenario(binary, root, stack):
     case = Case(binary, root, stack)
-    with connect(case.public) as slow:
+    # Both channels must release a handshaken, idle requester at the total deadline.
+    with connect(case.public) as slow, connect(case.private) as idle:
         case.begin(slow, 100)
+        idle.sendall(frame(HELLO)); receive(idle)
         start = time.monotonic()
-        # Each complete chunk meets the frame deadline, but cannot extend the total deadline.
-        import threading
-        def trickle():
-            try:
-                while not stop.wait(1):
-                    slow.sendall(frame(DATA, b'.'))
-            except OSError:
-                pass
-        stop = threading.Event()
-        writer = threading.Thread(target=trickle); writer.start()
-        try:
-            case.delivery()
-            slow.settimeout(max(1, start + 34 - time.monotonic()))
-            require(not slow.recv(1) and 28 <= time.monotonic()-start <= 34, 'public total deadline')
-        finally:
-            stop.set(); writer.join()
+        case.delivery()
+        while not select.select([slow], [], [], 1)[0]:
+            require(time.monotonic() - start < 34, 'public total deadline')
+            slow.sendall(frame(DATA, b'.'))
+        for sock in (slow, idle):
+            sock.settimeout(max(1, start + 34 - time.monotonic()))
+            require(not sock.recv(1) and 28 <= time.monotonic()-start <= 34, 'request deadline')
     case.access()
+    start = time.monotonic()
     case.cleanup_children()
     require(case.owner.wait(timeout=6) == 0 and not case.private.exists(), 'owner not reaped')
+    require(time.monotonic() - start >= 4.5, 'empty owner skipped grace period')
+    cold_start(case)
 
 
 if __name__ == '__main__':

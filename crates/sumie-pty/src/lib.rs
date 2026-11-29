@@ -10,6 +10,7 @@ mod reader;
 mod spawn;
 mod wake;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -216,31 +217,10 @@ impl Pty {
     /// Enqueue a complete message without writing to or waiting for the PTY.
     ///
     /// # Errors
-    /// Returns `WouldBlock` without accepting any bytes if the FIFO would exceed
-    /// 1 MiB, or `BrokenPipe` after close.
+    /// Returns `WouldBlock` if the FIFO would exceed 1 MiB or 1024 segments,
+    /// or `BrokenPipe` after close. Neither error accepts any bytes.
     pub fn enqueue_input(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.reserve_input(bytes.len())?;
-        if !bytes.is_empty() {
-            if let Some(tail) = self.pending.back_mut()
-                && (tail.is_empty()
-                    || bytes.len() <= tail.capacity() - tail.len()
-                    || tail.len() + bytes.len() <= 4096)
-            {
-                tail.extend_from_slice(bytes);
-            } else {
-                self.pending.push_back(bytes.to_vec());
-            }
-        }
-        Ok(())
-    }
-
-    /// Upper bound for input storage after one more owned admission, including the
-    /// consumed prefix of the first segment and spare capacity in borrowed segments.
-    /// Allow two doublings of the descriptor table: one at admission, one for trailing
-    /// VT replies. Borrowed-only runs coalesce up to 4096 bytes (at most 1024 slots).
-    #[must_use]
-    pub fn input_reservation(&self) -> usize {
-        4 * INPUT_LIMIT + 4 * self.pending.capacity().max(1024) * size_of::<Vec<u8>>()
+        self.enqueue(Cow::Borrowed(bytes))
     }
 
     /// Move a complete request into the same FIFO without copying its payload.
@@ -248,20 +228,32 @@ impl Pty {
     /// # Errors
     /// Returns the same admission errors as [`Self::enqueue_input`].
     pub fn enqueue_owned(&mut self, bytes: Vec<u8>) -> io::Result<()> {
-        self.reserve_input(bytes.len())?;
-        if !bytes.is_empty() {
-            if self.pending.front().is_some_and(Vec::is_empty) {
-                self.pending.pop_front();
-            }
-            self.pending.push_back(bytes);
-        }
-        Ok(())
+        self.enqueue(Cow::Owned(bytes))
     }
 
-    fn reserve_input(&mut self, len: usize) -> io::Result<()> {
+    fn enqueue(&mut self, bytes: Cow<'_, [u8]>) -> io::Result<()> {
+        let len = bytes.len();
         self.master()?;
         if len > INPUT_LIMIT - self.pending_len {
             return Err(io::ErrorKind::WouldBlock.into());
+        }
+        if len == 0 {
+            return Ok(());
+        }
+        if matches!(bytes, Cow::Borrowed(_))
+            && let Some(tail) = self.pending.back_mut()
+            && tail.len() + len <= 4096
+        {
+            tail.extend_from_slice(&bytes);
+        } else {
+            if self.pending.front().is_some_and(Vec::is_empty) {
+                self.pending.pop_front();
+            }
+            // Bound descriptor storage independently of payload bytes.
+            if self.pending.len() >= 1024 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.pending.push_back(bytes.into_owned());
         }
         self.pending_len += len;
         Ok(())
@@ -299,9 +291,6 @@ impl Pty {
                         front.clear();
                     } else {
                         self.pending.pop_front();
-                    }
-                    if self.pending_len == 0 && self.pending.capacity() > 1024 {
-                        self.pending = VecDeque::new();
                     }
                 }
             }

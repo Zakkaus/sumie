@@ -44,9 +44,8 @@ impl Kind {
         if !self.valid(length) {
             return Err(io::Error::other(INVALID));
         }
-        let [a, b, c, d] = u32::try_from(length)
-            .map_err(io::Error::other)?
-            .to_be_bytes();
+        #[allow(clippy::cast_possible_truncation)] // valid lengths are at most CONTROL
+        let [a, b, c, d] = (length as u32).to_be_bytes();
         Ok([a, b, c, d, 1, self as u8])
     }
 }

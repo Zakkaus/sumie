@@ -30,7 +30,7 @@ pub(super) struct Peer {
     sent: usize,
     finishing: bool,
     frame_due: Option<Instant>,
-    total_due: Option<Instant>,
+    total_due: Instant,
 }
 
 impl Peer {
@@ -48,12 +48,12 @@ impl Peer {
             sent: 0,
             finishing: false,
             frame_due: Some(now + FRAME_TIME),
-            total_due: public.then_some(now + REQUEST_TIME),
+            total_due: now + REQUEST_TIME,
         }
     }
 
-    pub fn deadline(&self) -> Option<Instant> {
-        self.frame_due.into_iter().chain(self.total_due).min()
+    pub fn deadline(&self) -> Instant {
+        self.frame_due.unwrap_or(self.total_due).min(self.total_due)
     }
 
     pub fn memory(&self) -> usize {
@@ -172,6 +172,6 @@ impl Peer {
         self.frame = None;
         self.used = 0;
         self.frame_due = None;
-        Ok(Some((kind, std::mem::take(&mut self.body))))
+        Ok((kind != Kind::Data).then(|| (kind, std::mem::take(&mut self.body))))
     }
 }

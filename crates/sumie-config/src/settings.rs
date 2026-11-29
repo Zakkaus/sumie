@@ -110,24 +110,13 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
 /// Field names of `table` (`""` for the top level) in declaration order, or `None` if it is
 /// not a table.
 pub(crate) fn fields(table: &str) -> Option<Vec<&'static str>> {
-    // The loader accepts CLI policy before the editor exposes its schema.
-    if table == "cli" {
-        return Some(vec!["access"]);
-    }
     let root = &SCHEMA.as_value()["properties"];
     let properties = if table.is_empty() {
         root
     } else {
         &root[table]["properties"]
     };
-    Some(
-        table
-            .is_empty()
-            .then_some("cli")
-            .into_iter()
-            .chain(properties.as_object()?.keys().map(String::as_str))
-            .collect(),
-    )
+    Some(properties.as_object()?.keys().map(String::as_str).collect())
 }
 
 /// Generate the JSON Schema for the main file and its includes.

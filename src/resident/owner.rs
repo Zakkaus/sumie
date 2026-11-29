@@ -14,6 +14,7 @@ use super::{
     peer::{Peer, State},
 };
 use crate::{Result, pane::LocalPane};
+use nix::libc::{EBADF, EINVAL, EMFILE, ENFILE, ENOBUFS, ENOMEM, ENOTSOCK};
 use rustix::event::{PollFd, PollFlags as F, poll};
 use sumie_config::{Access, Config, Watch};
 use sumie_ipc::{BULK, FRAME_TIME, Kind};
@@ -57,7 +58,8 @@ pub(super) struct Owner {
     next: u64,
     cursor: u64,
     // Release the lock after both socket paths have been retired.
-    lock: File,
+    _lock: File,
+    accept_after: Option<Instant>,
 }
 
 impl Owner {
@@ -78,12 +80,13 @@ impl Owner {
             .trim_end()
             .to_owned();
         let mut owner = Self {
-            private: Endpoint::bind(&dir.join("gui.sock"), &lock)?,
+            private: Endpoint::bind(&dir.join("gui.sock"))?,
             public: None,
             path,
             runtime: format!("{}:{}:1", runtime.dev(), runtime.ino()),
             identity,
-            lock,
+            _lock: lock,
+            accept_after: None,
             watch: Some(Watch::new(
                 sumie_config::user_config_path().ok_or("missing config path")?,
             )?),
@@ -96,27 +99,25 @@ impl Owner {
             next: 0,
             cursor: 0,
         };
-        owner.reload(true)?;
+        owner.reload(true);
         Ok(Some(owner))
     }
 
-    fn reload(&mut self, first: bool) -> Result<()> {
-        let Some(watch) = &mut self.watch else {
-            return Ok(());
-        };
-        let result = match watch.changed() {
-            Ok(false) if !first => return Ok(()),
-            Ok(_) => watch.load(),
-            Err(e) => Err(e),
-        };
+    fn reload(&mut self, first: bool) {
+        // Only called on open, or when this watch appeared in the poll set.
+        let watch = self.watch.as_mut().expect("registered settings watch");
+        let result = watch
+            .changed()
+            .and_then(|changed| (first || changed).then(|| watch.load()).transpose());
         self.access = match result {
-            Ok(Ok(config)) => {
+            Ok(None) => return,
+            Ok(Some(Ok(config))) => {
                 self.config = config;
                 self.config.cli_access()
             }
-            Ok(Err(_)) => {
+            Ok(Some(Err(_))) => {
                 tracing::warn!("invalid resident settings; retaining access policy");
-                return Ok(());
+                return;
             }
             Err(_) => {
                 tracing::error!("resident settings watcher failed; disabling public access");
@@ -124,19 +125,21 @@ impl Owner {
                 Access::Off
             }
         };
-        self.publish_access()
+        self.publish_access();
     }
 
-    fn publish_access(&mut self) -> Result<()> {
+    fn publish_access(&mut self) {
         if self.access != Access::Full {
             self.peers.retain(|_, peer| !peer.public);
         }
         if self.access == Access::Off {
             self.public = None;
         } else if self.public.is_none() {
-            self.public = Some(Endpoint::bind(&self.path, &self.lock)?);
+            self.public = Endpoint::bind(&self.path).ok();
+            if self.public.is_none() {
+                tracing::warn!("could not publish resident socket");
+            }
         }
-        Ok(())
     }
 
     fn id(&mut self) -> u64 {
@@ -159,16 +162,15 @@ impl Owner {
                 let id = self.id();
                 self.peers.insert(id, Peer::new(socket, public));
             }
-            Err(e)
-                if !matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::PermissionDenied
-                        | io::ErrorKind::ConnectionAborted
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                return Err(e.into());
+            Err(e) if matches!(e.raw_os_error(), Some(EBADF | EINVAL | ENOTSOCK)) => {
+                if !public {
+                    return Err(e.into());
+                }
+                self.public = None;
+                tracing::warn!("public listener failed");
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(EMFILE | ENFILE | ENOBUFS | ENOMEM)) => {
+                self.accept_after = Some(Instant::now() + std::time::Duration::from_millis(100));
             }
             _ => (),
         }
@@ -179,19 +181,21 @@ impl Owner {
         let mut fds = Vec::new();
         let mut keys = Vec::new();
         let mut add = |key, fd, flags| {
-            keys.push(key);
+            keys.push((key, F::empty()));
             fds.push(PollFd::from_borrowed_fd(fd, flags));
         };
         if let Some(watch) = &self.watch {
             add(Source::Config, watch.as_fd(), F::IN);
         }
-        add(
-            Source::Listener(false),
-            self.private.listener.as_fd(),
-            F::IN,
-        );
-        if let Some(endpoint) = &self.public {
-            add(Source::Listener(true), endpoint.listener.as_fd(), F::IN);
+        if self.accept_after.is_none() {
+            add(
+                Source::Listener(false),
+                self.private.listener.as_fd(),
+                F::IN,
+            );
+            if let Some(endpoint) = &self.public {
+                add(Source::Listener(true), endpoint.listener.as_fd(), F::IN);
+            }
         }
         for (&id, peer) in self
             .peers
@@ -227,40 +231,49 @@ impl Owner {
         {
             return Err(err.into());
         }
-        Ok(keys
-            .into_iter()
-            .zip(fds.iter().map(PollFd::revents))
-            .filter(|(_, flags)| !flags.is_empty())
-            .collect())
+        for ((_, flags), fd) in keys.iter_mut().zip(fds) {
+            *flags = fd.revents();
+        }
+        keys.retain(|(_, flags)| !flags.is_empty());
+        Ok(keys)
     }
 
     pub fn serve(&mut self) -> Result<()> {
-        let reserve = Instant::now() + FRAME_TIME;
+        let mut empty_since = None;
         loop {
             let now = Instant::now();
             let empty = self.panes.is_empty()
                 && self.peers.is_empty()
                 && self.worker.is_none()
                 && self.closing.is_empty();
-            if empty && now >= reserve {
+            let idle_due = if empty {
+                Some(*empty_since.get_or_insert(now) + FRAME_TIME)
+            } else {
+                empty_since = None;
+                None
+            };
+            if idle_due.is_some_and(|due| now >= due) {
                 return Ok(());
+            }
+            if self.accept_after.is_some_and(|due| now >= due) {
+                self.accept_after = None;
             }
             let due = self
                 .peers
                 .values()
-                .filter_map(Peer::deadline)
+                .map(Peer::deadline)
                 .chain(self.closing.iter().filter_map(Pty::close_deadline))
-                .chain(empty.then_some(reserve))
+                .chain(idle_due)
+                .chain(self.accept_after)
                 .min();
             let events = self.events(due)?;
             if events
                 .iter()
                 .any(|(source, _)| matches!(source, Source::Config))
             {
-                self.reload(false)?;
+                self.reload(false);
             }
-            self.peers
-                .retain(|_, p| p.deadline().is_none_or(|d| d > Instant::now()));
+            self.peers.retain(|_, p| p.deadline() > Instant::now());
             for &(source, flags) in &events {
                 if let Source::Peer(id) = source
                     && flags.intersects(DISCONNECT)
@@ -271,10 +284,14 @@ impl Owner {
             for &(source, _) in &events {
                 self.service(source)?;
             }
-            for pty in &mut self.closing {
-                pty.service_child()?;
-            }
-            self.closing.retain(|pty| pty.exit_fd().is_some());
+            self.closing.retain_mut(|pty| {
+                if pty.service_child().is_ok() {
+                    pty.exit_fd().is_some()
+                } else {
+                    tracing::warn!("failed to reap closing pane; handing off cleanup");
+                    false
+                }
+            });
             let mut budget = BULK;
             let until = Instant::now() + std::time::Duration::from_millis(2);
             for (source, flags) in events {
@@ -293,24 +310,29 @@ impl Owner {
     fn service(&mut self, source: Source) -> Result<()> {
         match source {
             Source::Listener(public) => self.accept(public)?,
-            Source::Spawn => self.complete()?,
-            Source::Output(id) => {
-                if let Some((pane, eof)) = self.panes.get_mut(&id) {
-                    *eof = pane.drain_output()?.1;
-                    pane.terminal.drain_events().for_each(drop);
-                }
-            }
-            Source::Input(id) => {
-                if let Some((pane, _)) = self.panes.get_mut(&id) {
-                    pane.pty.flush_input()?;
-                }
-            }
-            Source::Exit(id) if id != 0 => {
-                if let Some((pane, _)) = self.panes.get_mut(&id) {
-                    pane.pty.service_child()?;
-                    if pane.pty.exit_fd().is_none() {
-                        self.panes.remove(&id);
-                    }
+            Source::Spawn => self.complete(),
+            Source::Output(id) | Source::Input(id) | Source::Exit(id) => {
+                let Some((pane, eof)) = self.panes.get_mut(&id) else {
+                    return Ok(());
+                };
+                let keep = match source {
+                    Source::Output(_) => pane.drain_output().map(|(_, ended)| {
+                        *eof = ended;
+                        pane.terminal.drain_events().for_each(drop);
+                        true
+                    }),
+                    Source::Input(_) => pane.pty.flush_input().map_err(Into::into),
+                    _ => pane
+                        .pty
+                        .service_child()
+                        .map(|_| pane.pty.exit_fd().is_some())
+                        .map_err(Into::into),
+                };
+                if !keep.unwrap_or_else(|_| {
+                    tracing::warn!("resident pane I/O failed; closing pane");
+                    false
+                }) {
+                    self.panes.remove(&id);
                 }
             }
             _ => (),
@@ -389,7 +411,6 @@ impl Owner {
                     valid: 0,
                 };
             }
-            Kind::Data => (), // Already validated and staged incrementally by Peer::read.
             Kind::End => {
                 let State::Text {
                     pane,
@@ -406,9 +427,6 @@ impl Owner {
                 if self.access != Access::Full {
                     return Err(DENIED);
                 }
-                if !self.has_room(false) {
-                    return Err(BUSY);
-                }
                 let (pane, false) = self.panes.get_mut(&pane).ok_or(GONE)? else {
                     return Err(GONE);
                 };
@@ -423,20 +441,14 @@ impl Owner {
         Ok(())
     }
 
-    fn has_room(&self, creating: bool) -> bool {
-        // Reserve the reader channel and FIFO even when idle: VT replies do not
-        // pass through public admission. One private decode/exec owns the scratch.
-        let live: usize = self
-            .panes
-            .values()
-            .map(|(pane, _)| INPUT_LIMIT + pane.pty.input_reservation())
-            .sum();
-        let opening = usize::from(creating || self.worker.is_some()) * 6 * INPUT_LIMIT;
-        PARTIAL + (64 << 20) + live + opening <= 256 << 20
+    fn has_spawn_room(&self) -> bool {
+        // Six MiB per pane covers its reader, FIFO segments and spawn scratch.
+        PARTIAL + (64 << 20) + (self.panes.len() + self.closing.len() + 1) * 6 * INPUT_LIMIT
+            <= 256 << 20
     }
 
     fn launch(&mut self, peer: u64, bytes: Vec<u8>) -> Result<(), u8> {
-        if self.worker.is_some() || !self.has_room(true) {
+        if self.worker.is_some() || !self.has_spawn_room() {
             return Err(BUSY);
         }
         let pane = self.id();
@@ -462,27 +474,33 @@ impl Owner {
         Ok(())
     }
 
-    fn complete(&mut self) -> Result<()> {
+    fn complete(&mut self) {
         let job = self.worker.take().expect("spawn wake");
         let result = job.result.try_recv().ok().flatten();
         let Some(peer) = self.peers.get_mut(&job.peer) else {
             if let Some((mut pty, _)) = result {
-                pty.close()?;
-                self.closing.push(pty);
+                if pty.close().is_ok() {
+                    self.closing.push(pty);
+                } else {
+                    tracing::warn!("could not close cancelled pane; handing off cleanup");
+                }
             }
-            return Ok(());
+            return;
         };
         let Some((pty, term)) = result else {
             peer.reply(Kind::Error, &[INVALID]);
-            return Ok(());
+            return;
         };
-        let pane = LocalPane::build(SIZE, Some(&term), [8, 16], &self.config, || Ok(pty))?;
+        let Ok(pane) = LocalPane::build(SIZE, Some(&term), [8, 16], &self.config, || Ok(pty))
+        else {
+            peer.reply(Kind::Error, &[INVALID]);
+            return;
+        };
         self.panes.insert(job.pane, (pane, false));
         peer.state = State::Create;
         peer.reply(
             Kind::Created,
             format!("{}:{}", self.identity, job.pane).as_bytes(),
         );
-        Ok(())
     }
 }

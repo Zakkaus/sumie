@@ -138,6 +138,10 @@ pub(crate) fn audit(document: &DeTable<'_>) -> Vec<(usize, Problem)> {
 fn walk(table: &str, entries: &DeTable<'_>, problems: &mut Vec<(usize, Problem)>) {
     let names = settings::fields(table).unwrap_or_default();
     for (key, value) in entries {
+        // CLI policy has no editor schema yet; serde validates the whole table.
+        if table.is_empty() && key.get_ref() == "cli" {
+            continue;
+        }
         let path = if table.is_empty() {
             key.get_ref().to_string()
         } else {

@@ -113,7 +113,7 @@ pub(super) struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn bind(path: &Path, _owner_lock: &File) -> Result<Self> {
+    pub fn bind(path: &Path) -> Result<Self> {
         let parent = parent(path)?;
         mkdir(parent)?;
         let dir = directory(parent)?;
@@ -156,11 +156,16 @@ impl Endpoint {
     // TODO(Darwin): register the fork-lock wake before trying a nonblocking accept.
     pub fn accept(&self) -> io::Result<UnixStream> {
         let fd = accept_with(&self.listener, SocketFlags::NONBLOCK | SocketFlags::CLOEXEC)?;
-        if socket_peercred(&fd)?.uid != getuid() {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        check_peer(socket_peercred(&fd)?.uid)?;
         Ok(UnixStream::from(fd))
     }
+}
+
+fn check_peer(uid: rustix::process::Uid) -> io::Result<()> {
+    if uid != getuid() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
 }
 
 impl Drop for Endpoint {
@@ -174,5 +179,19 @@ impl Drop for Endpoint {
         {
             let _ = fs::remove_file(&self.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_foreign_peer_uid() {
+        let other = rustix::process::Uid::from_raw(getuid().as_raw() ^ 1);
+        assert_eq!(
+            check_peer(other).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

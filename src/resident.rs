@@ -49,6 +49,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     if command == CREATE {
         return create(&dir);
     }
+    crate::close_inherited_fds()?;
     rustix::process::setsid()?;
     crate::log_to_stderr();
     let mut reply = Client::new(
@@ -139,9 +140,15 @@ fn start(dir: &Path) -> Result<()> {
     let mut cmd = Command::new("/proc/self/exe");
     cmd.arg(OWNER)
         .arg(dir)
+        .env_clear()
         .stdin(Stdio::from(OwnedFd::from(remote)))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::null());
+    // Config lookup, the public socket and the GUI's stderr tracing level.
+    for key in ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "RUST_LOG"] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
     let _owner = sumie_pty::spawn(&mut cmd)?;
     let mut client = Client::new(local, deadline);
     client.receive(&[Kind::Ready, Kind::Running])?;

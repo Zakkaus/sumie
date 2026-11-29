@@ -46,6 +46,30 @@ fn fifo_include_is_rejected_without_a_writer() {
 }
 
 #[test]
+fn only_the_main_file_can_grant_cli_access() {
+    let scratch = Scratch::new("cli-policy");
+    let main = scratch.0.join("sumie.toml");
+    let shared = scratch.0.join("shared.toml");
+    assert_eq!(load(&main).unwrap().cli_access(), Access::Full);
+    fs::write(&shared, "[shell]\nintegration = false").unwrap();
+    for (value, expected) in [
+        ("full", Access::Full),
+        ("read-only", Access::ReadOnly),
+        ("off", Access::Off),
+    ] {
+        fs::write(
+            &main,
+            format!("include = ['shared.toml']\n[cli]\naccess = '{value}'"),
+        )
+        .unwrap();
+        assert_eq!(load(&main).unwrap().cli_access(), expected);
+    }
+    fs::write(&main, "include = ['shared.toml']\n[cli]\naccess = 'full'").unwrap();
+    fs::write(&shared, "[cli]\naccess = 'full'").unwrap();
+    assert_eq!(load(&main).unwrap().cli_access(), Access::Off);
+}
+
+#[test]
 fn wheel_lines_override_and_reject_zero() {
     let scratch = Scratch::new("wheel-lines");
     let main = scratch.0.join("sumie.toml");

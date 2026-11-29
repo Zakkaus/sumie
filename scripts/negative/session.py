@@ -11,5 +11,16 @@ def cli_controls():
         ('access-revoked', 'src/resident/owner.rs', 'self.config.cli_access()', 'Access::Full'),
         ('payload-in-log', 'src/resident/owner.rs', 'pane.pty.enqueue_owned(bytes)',
          'tracing::trace!("{}", String::from_utf8_lossy(&bytes));\n                pane.pty.enqueue_owned(bytes)'),
+        ('resend-after-unknown', 'src/resident.rs', '_ => Err("unknown-result".into()),',
+         '''_ => {
+            let mut retry = Client::new(endpoint::connect(&path)?, deadline);
+            retry.send(Kind::Send, &target)?;
+            for chunk in data.chunks(BULK) { retry.send(Kind::Data, chunk)?; }
+            retry.send(Kind::End, &[])?;
+            Err("unknown-result".into())
+        }'''),
     ):
         probe(name, 'cli-smoke', path, replace_once(anchor, replacement), f'FAIL: {name}')
+    probe('peer-uid', 'test', 'src/resident/endpoint.rs',
+          replace_once('if uid != getuid()', 'if uid != getuid() && false'),
+          'reject_foreign_peer_uid ... FAILED')

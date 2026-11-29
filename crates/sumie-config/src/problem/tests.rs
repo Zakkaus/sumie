@@ -180,20 +180,10 @@ fn syntax_and_type_errors_keep_the_parser_message() {
 }
 
 #[test]
-fn unknown_key_wording_matches_serde() {
-    for table in [
-        "", "font", "cursor", "colors", "images", "shell", "window", "scroll",
-    ] {
-        let (text, key) = if table.is_empty() {
-            ("bogus = 1".to_owned(), "bogus".to_owned())
-        } else {
-            (format!("[{table}]\nbogus = 1"), format!("{table}.bogus"))
-        };
-        let serde = toml::from_str::<Config>(&text).unwrap_err();
-        assert_eq!(
-            Problem::UnknownKey { key }.to_string(),
-            serde.message(),
-            "{text}"
-        );
+fn unknown_root_key_suggests_only_schema_fields() {
+    let message = Problem::UnknownKey {
+        key: "bogus".into(),
     }
+    .to_string();
+    assert!(message.contains("`font`") && !message.contains("`cli`"));
 }

@@ -191,8 +191,12 @@ fn load_document(
             .collect());
     }
     let font_source = font_source(document.get_ref(), path, text);
+    let included_cli = !active.is_empty() && document.get_ref().contains_key("cli");
     let mut file = Config::deserialize(Deserializer::from(document)).map_err(syntax)?;
     file.font_source = font_source;
+    if included_cli {
+        file.cli.access = crate::Access::Off;
+    }
     let include = std::mem::take(&mut file.include);
     if include.is_empty() {
         return Ok(file);

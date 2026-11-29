@@ -203,8 +203,10 @@ impl Config {
     }
 
     fn overlay(&mut self, file: Self) {
-        // Until the CLI settings catalog handles include precedence, fail closed.
-        self.cli.access = Access::Off;
+        // An included CLI policy stays closed until include precedence is defined.
+        if self.cli.access != Access::Off {
+            self.cli = file.cli;
+        }
         self.language = file.language.or(self.language);
         self.font.overlay(file.font);
         self.font_source = file.font_source.or(self.font_source.take());
