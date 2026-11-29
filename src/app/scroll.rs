@@ -7,8 +7,6 @@ use sumie_core::{mouse::MousePhase, scroll::Motion};
 
 use super::{PaneState, Result, Session};
 
-/// Rows one wheel notch scrolls, as in the stepped mode.
-const ROWS_PER_NOTCH: f64 = 3.0;
 const VALUE120_PER_NOTCH: f64 = 120.0;
 /// One logical pixel of finger movement in `Touch` units.
 const VALUE120_PER_LOGICAL_PX: f64 = 12.0;
@@ -63,6 +61,7 @@ impl PaneScroll {
         phase: MousePhase,
         scale: u32,
         cell: u32,
+        lines: u8,
         now: Duration,
         smooth: impl FnOnce() -> bool,
     ) -> bool {
@@ -78,7 +77,7 @@ impl PaneScroll {
         }
         match phase {
             MousePhase::Wheel(value) => {
-                let px = value / VALUE120_PER_NOTCH * ROWS_PER_NOTCH * f64::from(cell);
+                let px = value / VALUE120_PER_NOTCH * f64::from(lines) * f64::from(cell);
                 self.motion.wheel(px);
             }
             MousePhase::Touch(value) => {
@@ -258,10 +257,19 @@ mod tests {
     fn reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting() {
         let mut scroll = PaneScroll::default();
         let event = MousePhase::Wheel(120.0);
-        assert!(scroll.wheel(event, 120, 16, Duration::ZERO, || true));
+        assert!(scroll.wheel(event, 120, 16, 3, Duration::ZERO, || true));
         assert!(scroll.pending());
-        assert!(!scroll.wheel(event, 120, 16, Duration::ZERO, || false));
+        assert!(!scroll.wheel(event, 120, 16, 3, Duration::ZERO, || false));
         assert!(!scroll.pending());
+    }
+
+    #[test]
+    fn a_smooth_notch_glides_the_configured_lines() {
+        let mut scroll = PaneScroll::default();
+        let notch = MousePhase::Wheel(120.0);
+        assert!(scroll.wheel(notch, 120, 16, 5, Duration::ZERO, || true));
+        let moved: f64 = (0..100).map(|_| scroll.motion.step(0.05)).sum();
+        assert!((moved - 80.0).abs() < 0.5, "{moved}");
     }
 
     #[cfg(target_os = "linux")]
@@ -278,7 +286,7 @@ mod tests {
             pane.terminal.write(b"\r\n");
         }
         let event = MousePhase::Wheel(-120.0);
-        assert!(!PaneScroll::default().wheel(event, 120, 24, Duration::ZERO, || false));
+        assert!(!PaneScroll::default().wheel(event, 120, 24, 3, Duration::ZERO, || false));
         let mouse = input::mouse_event(
             event,
             KeyModifiers::default(),

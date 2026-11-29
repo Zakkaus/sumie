@@ -90,6 +90,8 @@
 "setting.window.background-blur.help" = "半透明ウインドウの背後をぼかすよう Wayland コンポジターに要求します。"
 "setting.scroll.smooth.label" = "滑らかなスクロール"
 "setting.scroll.smooth.help" = "トラックパッドでピクセル単位の慣性スクロールを使います。オフでは行単位でスクロールします。"
+"setting.scroll.wheel-lines.label" = "ホイールの行数"
+"setting.scroll.wheel-lines.help" = "マウスホイール 1 目盛りで履歴をスクロールする行数、または `less` などのプログラムに送る矢印キーの数です。"
 "setting.settings-vim-keys.label" = "設定の Vim キー"
 "setting.settings-vim-keys.help" = "設定エディタで矢印キーに加えて h、j、k、l を使います。"
 

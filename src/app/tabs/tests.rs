@@ -356,6 +356,7 @@ fn pointer_hits_use_the_old_scroll_offset_until_presented() {
         MousePhase::Touch(24.0),
         120,
         pane.cell[1],
+        3,
         Duration::ZERO,
         || true,
     );
