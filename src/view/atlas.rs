@@ -1,6 +1,20 @@
 use sumie_font::FontSystem;
 use sumie_render::{AtlasRect, AtlasUpload};
 
+use super::View;
+
+impl View {
+    /// Cap the glyph atlas at the device's `max_texture_dimension_2d`.
+    pub(crate) fn set_atlas_limit(&mut self, limit: u32) {
+        self.font.set_atlas_limit(limit);
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn atlas_resets(&self) -> u64 {
+        self.font.atlas_resets()
+    }
+}
+
 pub(super) fn collect_dirty(font: &FontSystem, out: &mut [Vec<AtlasRect>; 2]) {
     for (atlas, out) in [font.atlas(), font.color_atlas()].into_iter().zip(out) {
         out.clear();

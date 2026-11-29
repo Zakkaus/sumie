@@ -465,6 +465,23 @@ impl FontSystem {
         &self.color_atlas
     }
 
+    #[must_use]
+    pub const fn atlas_limit(&self) -> u32 {
+        self.atlas.limit()
+    }
+
+    /// Cap both atlases at the device's `max_texture_dimension_2d`.
+    pub fn set_atlas_limit(&mut self, limit: u32) {
+        self.atlas.set_limit(limit);
+        self.color_atlas.set_limit(limit);
+    }
+
+    /// Changes whenever an atlas starts over, so glyphs placed before it must be rasterized again.
+    #[must_use]
+    pub const fn atlas_resets(&self) -> u64 {
+        self.atlas.resets() + self.color_atlas.resets()
+    }
+
     /// Acknowledge all dirty regions after their bytes have been consumed.
     pub fn clear_dirty_regions(&mut self) {
         self.atlas.clear_dirty_regions();

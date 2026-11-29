@@ -22,9 +22,15 @@ pub struct AtlasGlyph {
     pub top: i32,
 }
 
-/// Tightly packed R8 coverage or premultiplied sRGB RGBA8. Rectangles survive growth.
+/// wgpu's WebGL2 downlevel texture limit, which every device sumie requests meets.
+const DEFAULT_LIMIT: u32 = 2048;
+
+/// Tightly packed R8 coverage or premultiplied sRGB RGBA8. Rectangles survive growth; a full
+/// atlas at its limit starts over empty, which invalidates every rectangle it handed out.
 pub struct Atlas {
     side: u32,
+    limit: u32,
+    resets: u64,
     channels: usize,
     pixels: Vec<u8>,
     entries: HashMap<GlyphKey, AtlasGlyph>,
@@ -39,6 +45,8 @@ impl Atlas {
     pub(crate) fn new(side: u32, channels: usize) -> Self {
         Self {
             side,
+            limit: DEFAULT_LIMIT,
+            resets: 0,
             channels,
             pixels: vec![0; (side as usize).pow(2) * channels],
             entries: HashMap::new(),
@@ -73,9 +81,24 @@ impl Atlas {
         &self.dirty
     }
 
+    /// Counts the times the atlas started over empty.
+    #[must_use]
+    pub const fn resets(&self) -> u64 {
+        self.resets
+    }
+
     #[must_use]
     pub fn get(&self, key: GlyphKey) -> Option<AtlasGlyph> {
         self.entries.get(&key).copied()
+    }
+
+    pub(crate) const fn limit(&self) -> u32 {
+        self.limit
+    }
+
+    /// Set the largest side, normally the device's `max_texture_dimension_2d`.
+    pub(crate) fn set_limit(&mut self, limit: u32) {
+        self.limit = limit;
     }
 
     pub(crate) fn clear_dirty_regions(&mut self) {
@@ -124,6 +147,18 @@ impl Atlas {
             (0, self.y + self.shelf_height, 0)
         };
         let required = width.max(y.checked_add(height).ok_or(FontError::AtlasFull)?);
+        if required > self.limit {
+            // An empty atlas cannot hold it either.
+            if y == 0 {
+                return Err(FontError::AtlasFull);
+            }
+            *self = Self {
+                limit: self.limit,
+                resets: self.resets + 1,
+                ..Self::new(self.side, self.channels)
+            };
+            return self.insert(key, placement, draw);
+        }
         if required > self.side {
             self.grow(required)?;
         }
@@ -151,7 +186,7 @@ impl Atlas {
     fn grow(&mut self, required: u32) -> Result<(), FontError> {
         let side = required
             .checked_next_power_of_two()
-            .ok_or(FontError::AtlasFull)?;
+            .map_or(self.limit, |side| side.min(self.limit));
         let stride = (side as usize)
             .checked_mul(self.channels)
             .ok_or(FontError::AtlasFull)?;
@@ -183,5 +218,43 @@ impl Atlas {
         });
         self.resized = true;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use skrifa::GlyphId;
+    use zeno::Placement;
+
+    use super::Atlas;
+    use crate::{FaceId, FontError, GlyphKey};
+
+    #[test]
+    fn full_atlas_starts_over_at_its_limit() {
+        let mut atlas = Atlas::new(8, 1);
+        atlas.set_limit(8);
+        let key = |glyph| GlyphKey::new(FaceId(0), GlyphId::new(glyph), 30.0);
+        let quarter = Placement {
+            width: 4,
+            height: 4,
+            ..Placement::default()
+        };
+        for glyph in 1..=4 {
+            atlas.insert(key(glyph), quarter, |_, _| {}).unwrap();
+        }
+        assert_eq!((atlas.dimensions(), atlas.resets()), ([8, 8], 0));
+        let fifth = atlas.insert(key(5), quarter, |_, _| {}).unwrap();
+        assert_eq!((atlas.dimensions(), atlas.resets()), ([8, 8], 1));
+        assert_eq!(fifth.rect.y, 0);
+        assert_eq!(atlas.get(key(1)), None);
+        assert_eq!(atlas.dirty_regions().len(), 1);
+        let huge = Placement {
+            width: 9,
+            ..quarter
+        };
+        assert!(matches!(
+            atlas.insert(key(6), huge, |_, _| {}),
+            Err(FontError::AtlasFull)
+        ));
     }
 }
