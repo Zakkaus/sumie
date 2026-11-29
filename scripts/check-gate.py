@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -500,7 +501,10 @@ def main():
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     os.environ["CARGO_TERM_COLOR"] = "never"
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    os.environ.setdefault("CARGO_TARGET_DIR", str(cache / "sumie" / "target"))
+    # One target per worktree: Cargo does not tell two checkouts' workspace members apart,
+    # so a shared directory reuses another branch's artifacts.
+    tree = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
+    os.environ.setdefault("CARGO_TARGET_DIR", str(cache / "sumie" / "target" / tree))
     print(f"== {gate}: {ROOT}", flush=True)
     try:
         if gate == "macos-quit":

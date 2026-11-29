@@ -286,7 +286,7 @@ SCTK and calloop supply window, seat, and XKB dispatch and key repeat. `wayland-
 
 ## Gates
 
-Run `scripts/check-all.sh` from the repository root. It runs the read-only checks, then the negative controls. Use `--fast` to run only the read-only checks. Negative controls temporarily edit files and restore their bytes. They also compare Git porcelain status before and after. Do not edit the worktree while they run. Cargo uses `$CARGO_TARGET_DIR` if set, otherwise a `sumie/target` directory under the user's cache.
+Run `scripts/check-all.sh` from the repository root. It runs the read-only checks, then the negative controls. Use `--fast` to run only the read-only checks. Negative controls temporarily edit files and restore their bytes. They also compare Git porcelain status before and after. Do not edit the worktree while they run. Cargo uses `$CARGO_TARGET_DIR` if set, otherwise a `sumie/target/<worktree hash>` directory under the user's cache, one per worktree.
 
 - Dependencies: inspect declarations in `cargo metadata`, including renamed, build, dev, and target-specific dependencies, regardless of the current platform.
 - Workspace membership: every immediate directory under `crates/` must be a workspace member, and every member other than the root package belongs directly under `crates/`.
