@@ -82,6 +82,7 @@ pub(crate) struct View {
     frame_serial: u64,
     repaint_all: bool,
     active_pane: Option<usize>,
+    foreground: Vec<Fill>,
     fills: Vec<Fill>,
     frame_background: Rgba,
     background_alpha: u8,
@@ -164,6 +165,7 @@ impl View {
             frame_serial: 0,
             repaint_all: false,
             active_pane: None,
+            foreground: Vec::new(),
             fills: Vec::new(),
             frame_background: [0, 0, 0, 255],
             background_alpha: 255,
@@ -294,10 +296,11 @@ impl View {
         self.frame_serial += 1;
         self.font.begin_atlas_pass();
         self.active_pane = None;
+        self.foreground.clear();
         self.fills.clear();
         self.frame_background = rgba(background);
         self.frame_background[3] = self.background_alpha;
-        self.palette = palette_for_background(background);
+        self.palette = attributes::palette_for_background(background);
         self.fills.extend(dividers.into_iter().map(|rect| Fill {
             rect: pixel_rect(rect),
             color: self.palette.rule,
@@ -434,6 +437,7 @@ impl View {
                     viewer: pane.viewer.as_ref().map(|viewer| viewer.draw(backdrop)),
                 }
             }),
+            foreground: &self.foreground,
             fills: &self.fills,
             chrome: self.tabs.layer(),
         }
@@ -568,11 +572,6 @@ fn pixel_rect(rect: Rect) -> PixelRect {
         origin: [rect.x.cast_signed(), rect.y.cast_signed()],
         size: [rect.width, rect.height],
     }
-}
-
-fn palette_for_background(background: Rgb) -> Palette {
-    let c = clear_color(background);
-    Palette::for_luminance(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
 }
 
 fn rgba([r, g, b]: Rgb) -> Rgba {

@@ -201,7 +201,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           replace_once("        if !smooth() {\n", "        if !smooth() && false {\n"),
           "test app::scroll::tests::reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting ... FAILED")
     probe("scrolling has no painted scrollbar", "test", "src/app.rs",
-          replace_once("                    pane.scroll.scrollbar,", "                    None,"),
+          replace_once("focus.scroll, pane.scroll.scrollbar);", "focus.scroll, None);"),
           "test app::tabs::tests::scroll::scrollbar_readback_shows_motion_only_on_the_primary_screen ... FAILED")
     probe("the scrollbar fades with reduced motion", "test", "src/app/scroll.rs",
           replace_once("now >= end || reduce_motion()", "now >= end || (reduce_motion() && false)"),

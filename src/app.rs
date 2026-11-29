@@ -329,12 +329,7 @@ impl Session {
                     scroll: pane.scroll.offset(),
                 };
                 let snapshot = pane.snapshot.as_ref().expect("visible pane snapshot");
-                view.draw_scrollbar(
-                    rect,
-                    snapshot.rows.len(),
-                    focus.scroll,
-                    pane.scroll.scrollbar,
-                );
+                view.draw_scrollbar(rect, snapshot, focus.scroll, pane.scroll.scrollbar);
                 view.build_pane(
                     rect,
                     snapshot,

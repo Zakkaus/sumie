@@ -179,6 +179,8 @@ pub struct FrameDraw<'a, P> {
     /// Color outside pane rectangles. On translucent frames its alpha also applies to the gutters.
     pub background: Rgba,
     pub panes: P,
+    /// Source-over rectangles above panes and below tints, even on translucent frames.
+    pub foreground: &'a [Fill],
     /// Divider and dim tints, drawn after panes and before chrome. A translucent frame preserves
     /// the alpha already present under each tint.
     pub fills: &'a [Fill],

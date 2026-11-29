@@ -1,9 +1,15 @@
 use sumie_core::{CellRange, SelectionPoint};
 use sumie_font::{AtlasGlyph, Decoration, FontStyle};
 use sumie_render::{AtlasRect, GlyphQuad, PixelRect, Rgba};
+use sumie_ui::Palette;
 use sumie_vt::{Cell, CellStyle, Rgb, Underline};
 
 use super::paint::PanePainter;
+
+pub(super) fn palette_for_background(background: Rgb) -> Palette {
+    let c = super::clear_color(background);
+    Palette::for_luminance(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Ink {

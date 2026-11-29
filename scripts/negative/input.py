@@ -104,6 +104,16 @@ def input_controls():
           replace_once("if !matches!(frame, SurfaceFrame::Presented { .. }) {",
                        "if !matches!(frame, SurfaceFrame::Presented { .. } | SurfaceFrame::Timeout) {"),
           "test app::tabs::tests::scroll::pointer_hits_use_the_old_scroll_offset_until_presented ... FAILED")
+    probe("transparent padding hides the scrollbar", "test", "src/view/edge.rs",
+          replace_once("        self.foreground.push(Fill {", "        self.fills.push(Fill {"),
+          "scrollback thumb over transparent pane padding")
+    probe("the scrollbar uses the focused pane's palette", "test", "src/view/edge.rs",
+          replace_once("super::attributes::palette_for_background(snapshot.background).label",
+                       "self.palette.label"),
+          "a dark thumb must contrast with the inactive light pane")
+    probe("a scrollbar fade does not request a redraw", "test", "src/app/scroll.rs",
+          replace_once("scroll.pending() || scroll.scrollbar_dirty", "scroll.pending()"),
+          "scrollbar did not redraw at 600 ms")
     probe("an unzoomed but unpresented pane suppresses notifications", "test", "src/app/tabs.rs",
           replace_once("window_visible && self.pane_pointer.visible_panes.contains(&pane.id)",
                        "window_visible && index == active_index "

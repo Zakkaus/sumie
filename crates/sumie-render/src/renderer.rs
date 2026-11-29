@@ -51,6 +51,7 @@ struct PaneBatch {
 #[derive(Default)]
 struct Batches {
     grid: u32,
+    foreground: u32,
     fills: u32,
     chrome: u32,
     images: u32,
@@ -60,7 +61,8 @@ struct Batches {
 
 impl Batches {
     fn image_offset(&self) -> u64 {
-        FRAME_SIZE + u64::from(self.grid + self.fills + self.chrome) * INSTANCE_SIZE
+        FRAME_SIZE
+            + u64::from(self.grid + self.foreground + self.fills + self.chrome) * INSTANCE_SIZE
     }
 }
 
@@ -241,6 +243,7 @@ impl Renderer {
                 viewer: None,
                 thumbnails: None,
             }),
+            foreground: &[],
             fills: &[],
             chrome: list.chrome,
         };
@@ -341,7 +344,7 @@ impl Renderer {
                 bound = self.draw_grid_pane(pass, pane, alpha, bound);
             }
         }
-        if batches.fills == 0 && batches.chrome == 0 {
+        if batches.foreground == 0 && batches.fills == 0 && batches.chrome == 0 {
             return;
         }
         if last != full {
@@ -357,16 +360,24 @@ impl Renderer {
         alpha: Option<&AlphaPipelines>,
         mut bound: bool,
     ) {
-        let chrome_start = batches.grid + batches.fills;
-        if batches.fills != 0 {
-            if let Some(alpha) = alpha {
-                self.bind_grid(pass, &alpha.tint);
-                bound = false;
-            } else if !bound {
+        let tint_start = batches.grid + batches.foreground;
+        let chrome_start = tint_start + batches.fills;
+        let solid_end = if alpha.is_some() {
+            tint_start
+        } else {
+            chrome_start
+        };
+        if batches.grid != solid_end {
+            if !bound {
                 self.bind_grid(pass, &self.pipeline);
                 bound = true;
             }
-            pass.draw(0..4, batches.grid..chrome_start);
+            pass.draw(0..4, batches.grid..solid_end);
+        }
+        if let Some(alpha) = alpha.filter(|_| batches.fills != 0) {
+            self.bind_grid(pass, &alpha.tint);
+            pass.draw(0..4, tint_start..chrome_start);
+            bound = false;
         }
         if batches.chrome != 0 {
             if !bound {
@@ -387,6 +398,7 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
     ) -> Batches {
         let mut batches = Batches {
+            foreground: u32::try_from(frame.foreground.len()).expect("too many foreground fills"),
             fills: u32::try_from(frame.fills.len()).expect("too many fills"),
             chrome: self.prepare_chrome(frame.chrome.as_ref()),
             exclusions: 1,
@@ -434,7 +446,8 @@ impl Renderer {
         }
         let grid_limit = batches
             .grid
-            .checked_add(batches.fills)
+            .checked_add(batches.foreground)
+            .and_then(|n| n.checked_add(batches.fills))
             .and_then(|n| n.checked_add(batches.chrome))
             .expect("too many frame instances");
         if self.images.begin_frame() {
@@ -512,6 +525,8 @@ impl Renderer {
                 pane.draw.write_instances(bytes);
             }
         }
+        let (foreground, instances) = instances.split_at(batches.foreground as usize * stride);
+        write_fills(foreground, frame.foreground);
         let (fills, rest) = instances.split_at(batches.fills as usize * stride);
         write_fills(fills, frame.fills);
         let (chrome, images) = rest.split_at(batches.chrome as usize * stride);

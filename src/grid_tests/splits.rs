@@ -96,6 +96,7 @@ fn gpu_viewers_precede_terminal_images_at_texture_cap() {
             &FrameDraw {
                 background: BLACK,
                 panes: panes.into_iter(),
+                foreground: &[],
                 fills: &[],
                 chrome: None,
             },
@@ -175,6 +176,7 @@ fn check(backend: wgpu::Backends) {
             &FrameDraw {
                 background: CLEAR,
                 panes: panes.into_iter(),
+                foreground: &[],
                 fills: &fills,
                 chrome: Some(TEST_STRIP),
             },
@@ -217,6 +219,7 @@ fn assert_viewer(
         &FrameDraw {
             background: CLEAR,
             panes: panes.iter().copied(),
+            foreground: &[],
             fills: &[],
             chrome: None,
         },
@@ -268,6 +271,7 @@ fn assert_thumbnail_chrome(
         &FrameDraw {
             background: CLEAR,
             panes: std::iter::once(pane),
+            foreground: &[],
             fills: &[],
             chrome: None,
         },

@@ -177,6 +177,7 @@ mod tests {
         let frame = FrameDraw {
             background: [16, 32, 48, 128],
             panes: std::iter::once(pane),
+            foreground: &[],
             fills: &[Fill {
                 rect: PixelRect {
                     origin: [3, 0],

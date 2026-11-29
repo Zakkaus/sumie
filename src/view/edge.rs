@@ -12,7 +12,7 @@ impl View {
     pub(crate) fn draw_scrollbar(
         &mut self,
         rect: Rect,
-        rows: usize,
+        snapshot: &Snapshot,
         offset: u32,
         bar: Option<([u64; 2], u8)>,
     ) {
@@ -24,15 +24,15 @@ impl View {
         let width = width.max(1).min(rect.width);
         let height = u64::from(rect.height);
         let history = above + below;
-        let rows = rows as u64;
+        let rows = snapshot.rows.len() as u64;
         let thumb = (height * rows / (history + rows)).max(u64::from(min_height).min(height));
         let cell = u64::from(self.cell[1]);
         let shift = (above * cell + u64::from(offset)) * (height - thumb) / (history * cell);
-        let mut color = self.palette.label;
+        let mut color = super::attributes::palette_for_background(snapshot.background).label;
         color[3] = alpha;
         let x = rect.x + rect.width - width;
         let y = rect.y + u32::try_from(shift).unwrap();
-        self.fills.push(Fill {
+        self.foreground.push(Fill {
             rect: PixelRect {
                 origin: [x.cast_signed(), y.cast_signed()],
                 size: [width, u32::try_from(thumb).unwrap()],
