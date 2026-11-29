@@ -452,10 +452,12 @@ fn apply_pane_effect(
 }
 
 impl PaneState {
-    /// Settings panes that report key events record chords instead of routing shortcuts.
+    /// Settings panes that report key events record chords instead of routing shortcuts,
+    /// until their child exits, even if it left the flags set.
     fn scope(&self, event: &Event, has_splits: bool) -> Result<input::Scope> {
         Ok(
             if self.launch == super::Launch::Settings
+                && !self.exited
                 && matches!(event, Event::Key { .. })
                 && self.pane.terminal.reports_key_events()?
             {
