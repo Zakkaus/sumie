@@ -116,7 +116,7 @@ and after each write. A loaded host can preempt the writer between the two, so a
 frame counts for a line only if it took its snapshot after the first stamp, and
 each wait is measured from the second; the run reports how many writes spanned
 more than 10 ms. `--panes N` splits the window into N panes with injected
-Ctrl+Shift+E/O and Ctrl+Alt+Arrow chords (default 1). The interval starts 1 s
+Ctrl+Shift+E/O and Ctrl+Shift+Arrow chords (default 1). The interval starts 1 s
 after the last pane's writer started. `--refresh-hz HZ` adds and selects a
 custom mode on the virtual output first; the default output runs at 60 Hz.
 

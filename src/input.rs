@@ -259,7 +259,7 @@ pub(crate) fn route(
                     symbol,
                     modifiers,
                     action,
-                    scope == Scope::Split,
+                    (scope == Scope::Split, search_owns_key),
                     || pane.primary_screen(),
                 )?
             };

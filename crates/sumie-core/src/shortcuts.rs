@@ -80,8 +80,8 @@ impl Shortcuts {
 
     /// Match before encoding. A captured press owns its repeats and release even
     /// if the user releases a modifier first or the layout changes.
-    /// Directional pane bindings are reserved only in tabs with splits, and Shift+PageUp and
-    /// Shift+PageDown only on the primary screen; the alternate screen has no history.
+    /// Linux's default pane focus chords are reserved even in a single-pane tab but yield
+    /// to search. Other directional pane bindings need splits. The page keys need history.
     /// On macOS every Command chord is consumed, matched or not, and so are the Command keys
     /// and the repeats a key held before Command makes while Command is down.
     ///
@@ -94,7 +94,7 @@ impl Shortcuts {
         symbol: Option<char>,
         modifiers: KeyModifiers,
         action: KeyAction,
-        has_splits: bool,
+        (has_splits, searching): (bool, bool),
         primary_screen: impl FnOnce() -> Result<bool, E>,
     ) -> Result<Option<Shortcut>, E> {
         if let Some(index) = self.consumed.iter().position(|&held| held == physical) {
@@ -110,7 +110,7 @@ impl Shortcuts {
                 .command_repeat(modifiers, action)
                 .then_some(Shortcut::Consume));
         }
-        let shortcut = self.configured_shortcut(physical, symbol, modifiers, has_splits);
+        let shortcut = self.configured_shortcut(physical, symbol, modifiers, has_splits, searching);
         let shortcut = match shortcut {
             Some(Shortcut::ScrollPage { up }) if primary_screen()? => Shortcut::ScrollPage { up },
             Some(Shortcut::ScrollPage { .. }) | None
@@ -119,6 +119,7 @@ impl Shortcuts {
                 Shortcut::Consume
             }
             Some(Shortcut::ScrollPage { .. }) | None => return Ok(None),
+            Some(Shortcut::Pane(PaneAction::Focus(_))) if !has_splits => Shortcut::Consume,
             Some(shortcut) => shortcut,
         };
         self.consumed.push(physical);
@@ -151,16 +152,15 @@ fn linux_shortcut(
 ) -> Option<Shortcut> {
     match (modifiers.control, modifiers.alt, modifiers.shift) {
         (true, false, shift) => control_shortcut(physical, symbol, shift),
-        (true, true, shift) if has_splits => directional_shortcut(physical, shift),
+        (true, true, true) if has_splits => directional_shortcut(physical, true),
         (false, true, false) => alt_tab_shortcut(physical, symbol).map(Shortcut::Tab),
         (false, false, true) => page_shortcut(physical),
         _ => None,
     }
 }
 
-/// The chords macOS shares with Linux without Command: tab cycling and moving, pane focus
-/// and resizing, and the history page keys. Option alone is never a shortcut, so right
-/// Option keeps its characters.
+/// Without Command, macOS binds tab cycling and moving, Ctrl+Option+Arrow for pane focus
+/// (add Shift to resize), and the history page keys. Option alone keeps its characters.
 fn macos_shortcut(
     physical: PhysicalKey,
     modifiers: KeyModifiers,
@@ -314,10 +314,11 @@ fn control_shortcut(physical: PhysicalKey, symbol: Option<char>, shift: bool) ->
             _ => None,
         },
     };
-    match key?.to_ascii_lowercase() {
+    let letter = key.and_then(|key| match key.to_ascii_lowercase() {
         'z' => Some(Shortcut::Pane(PaneAction::Zoom)),
         letter => letter_shortcut(letter),
-    }
+    });
+    letter.or_else(|| directional_shortcut(physical, false))
 }
 
 /// Ctrl+Tab and Ctrl+`PageDown` select the next tab, Ctrl+Shift+Tab and Ctrl+`PageUp` the

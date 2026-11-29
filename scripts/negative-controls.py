@@ -1,3 +1,4 @@
+import argparse
 import os
 import re
 import shutil
@@ -8,8 +9,8 @@ import sys
 # Importing the control modules must not leave bytecode in the worktree: the controls compare
 # its status before and after.
 sys.dont_write_bytecode = True
-from negative.input import input_controls  # noqa: E402
-from negative.macos import macos_controls  # noqa: E402
+from negative.input import input_controls, shortcut_controls  # noqa: E402
+from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
 CORE = "crates/sumie-core/src/lib.rs"
@@ -495,16 +496,18 @@ def linux_clipboard_controls():
           "FAIL: tracked middle click did not reach the program")
 
 
-def pane_controls():
+def pane_controls(writer_only=False):
+    probe("one writer never prints", "panes", "scripts/perf/stall.py",
+          replace_once("        if os.path.exists(stop):\n", "        if os.path.exists(stop) or index == 7:\n"),
+          "FAIL: 19 of 20 panes advanced")
+    if writer_only:
+        return
     probe("150 ms busy wait in Session::draw", "panes", "src/app.rs",
           replace_once("    ) -> Result<bool> {\n        self.frame_retry = None;\n",
                        "    ) -> Result<bool> {\n        let busy = Instant::now();\n"
                        "        while busy.elapsed() < Duration::from_millis(150) {}\n"
                        "        self.frame_retry = None;\n"),
           "(stall gap over 100 ms)")
-    probe("one writer never prints", "panes", "scripts/perf/stall.py",
-          replace_once("        if os.path.exists(stop):\n", "        if os.path.exists(stop) or index == 7:\n"),
-          "FAIL: 19 of 20 panes advanced")
     probe("only the first ten visible panes refresh", "panes", "src/app/pane_layout.rs",
           replace_once("            pane.rebuild_snapshot()?;\n",
                        "            if i < 10 || pane.snapshot.is_none() {\n"
@@ -555,16 +558,18 @@ def interrupted(_signum, _frame):
 
 def main():
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
-    if sys.argv[1:] == ["macos-quit"]:
-        evidence = os.environ.get("SUMIE_SPIKE_EVIDENCE")
-        if not evidence:
-            print("macos-quit: set SUMIE_SPIKE_EVIDENCE to an evidence directory", file=sys.stderr)
-            return 2
-        for case in ("synchronous", "nested-queued", "system-cancel"):
-            status = subprocess.call(["bash", ROOT / "scripts/macos-spike/quit.sh", evidence, case])
-            if status:
-                return 1 if status == 1 else 2
-        return 0
+    groups = {
+        "all": controls,
+        "linux-clipboard": linux_clipboard_controls,
+        "settings": settings_controls,
+        "input": input_controls,
+        "shortcuts": shortcut_controls,
+        "pane-writer": lambda: pane_controls(writer_only=True),
+    }
+    parser = argparse.ArgumentParser(description="Run sumie's negative controls")
+    parser.add_argument("group", nargs="?", choices=(*groups, "macos-quit"), default="all")
+    if (group := parser.parse_args().group) == "macos-quit":
+        return macos_quit_controls()
     # Restoring a probed file can keep its old mtime, so Cargo would reuse the probe's
     # artifacts in the next normal run. Probes build in their own target directory.
     target = os.environ.get("CARGO_TARGET_DIR") or str(ROOT / "target")
@@ -577,12 +582,7 @@ def main():
         lock = ROOT / "Cargo.lock"
         lock_before = lock.read_bytes()
         try:
-            if sys.argv[1:] == ["linux-clipboard"]:
-                linux_clipboard_controls()
-            elif sys.argv[1:] == ["settings"]:
-                settings_controls()
-            else:
-                controls()
+            groups[group]()
         finally:
             if git_status() != before or lock.read_bytes() != lock_before:
                 raise RuntimeError("Git porcelain status or Cargo.lock changed during probes")

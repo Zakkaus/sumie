@@ -25,7 +25,6 @@ fn super_never_matches_a_shortcut() {
         shift: true,
         ..ctrl
     };
-    let ctrl_alt = KeyModifiers { alt: true, ..ctrl };
     let alt = KeyModifiers {
         alt: true,
         ..KeyModifiers::default()
@@ -43,21 +42,20 @@ fn super_never_matches_a_shortcut() {
         (K::Tab, None, ctrl),
         (K::Equal, Some('='), ctrl),
         (K::Digit1, Some('1'), alt),
-        (K::ArrowLeft, None, ctrl_alt),
+        (K::ArrowLeft, None, ctrl_shift),
         (K::PageUp, None, shift),
     ] {
-        let physical = PhysicalKey::Code(code);
         let held = KeyModifiers {
             super_key: true,
             ..modifiers
         };
         let mut shortcuts = Shortcuts::new(Platform::Linux);
-        let primary = || Ok::<_, ()>(true);
-        let matched = shortcuts.match_key(physical, symbol, held, KeyAction::Press, true, primary);
-        assert!(matches!(matched, Ok(None)), "Super matched {code:?}");
-        let matched =
-            shortcuts.match_key(physical, symbol, modifiers, KeyAction::Press, true, primary);
-        assert!(matches!(matched, Ok(Some(_))), "{code:?} did not match");
+        assert_eq!(
+            press(&mut shortcuts, code, symbol, held, true),
+            None,
+            "{code:?}"
+        );
+        assert!(press(&mut shortcuts, code, symbol, modifiers, true).is_some());
     }
 }
 
@@ -81,6 +79,21 @@ fn a_super_override_on_linux_keeps_the_default() {
     assert_eq!(label(ignored), "none");
 }
 
+#[test]
+fn linux_layout_shortcut_wins_on_a_remapped_arrow() {
+    let ctrl_shift = KeyModifiers {
+        control: true,
+        shift: true,
+        ..KeyModifiers::default()
+    };
+    let arrow = K::ArrowLeft;
+    for has_splits in [false, true] {
+        let mut shortcuts = Shortcuts::new(Platform::Linux);
+        let matched = press(&mut shortcuts, arrow, Some('C'), ctrl_shift, has_splits);
+        assert_eq!(matched, Some(Shortcut::Copy));
+    }
+}
+
 fn press(
     shortcuts: &mut Shortcuts,
     code: K,
@@ -96,7 +109,7 @@ fn press(
             symbol,
             modifiers,
             KeyAction::Press,
-            has_splits,
+            (has_splits, false),
             primary,
         )
         .unwrap()
@@ -203,7 +216,8 @@ fn a_matched_command_chord_consumes_its_press_repeat_and_release() {
         (KeyAction::Release, KeyModifiers::default(), "consume"),
         (KeyAction::Press, KeyModifiers::default(), "none"),
     ] {
-        let matched = shortcuts.match_key(key, Some('c'), modifiers, action, false, primary);
+        let matched =
+            shortcuts.match_key(key, Some('c'), modifiers, action, (false, false), primary);
         assert_eq!(label(matched.unwrap()), expected);
     }
 }
@@ -239,7 +253,8 @@ fn a_key_held_into_command_repeats_only_without_it() {
     .enumerate()
     {
         let mut shortcuts = Shortcuts::new(platform);
-        let matched = shortcuts.match_key(key, Some('a'), modifiers, action, false, primary);
+        let matched =
+            shortcuts.match_key(key, Some('a'), modifiers, action, (false, false), primary);
         assert_eq!(label(matched.unwrap()), expected, "step {step}");
     }
 }

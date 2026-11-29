@@ -137,34 +137,61 @@ fn rerouted_release_requires_a_reported_press() {
 }
 
 #[test]
-fn unavailable_directional_chords_reach_the_pty() {
-    let mut pane = ready_pane("printf 'READY\\n'; exec cat", &request_environment());
+fn single_pane_focus_chord_never_reaches_the_pty() {
+    use KeyAction::{Press, Release, Repeat};
+    use input::Scope::{Single, Split};
+
+    let mut pane = ready_pane(
+        "printf '\\033[>11uREADY\\n'; exec cat",
+        &request_environment(),
+    );
     let mut routing = input::Routing::default();
-    for shift in [false, true] {
-        let modifiers = Modifiers {
-            control: true,
-            alt: true,
-            shift,
-            ..Modifiers::default()
-        };
-        for action in [KeyAction::Press, KeyAction::Repeat, KeyAction::Release] {
+    let plain = Modifiers::default();
+    let ctrl = Modifiers {
+        control: true,
+        ..plain
+    };
+    let ctrl_shift = Modifiers {
+        shift: true,
+        ..ctrl
+    };
+    let ctrl_alt = Modifiers { alt: true, ..ctrl };
+    let resize = Modifiers {
+        shift: true,
+        ..ctrl_alt
+    };
+    for (scope, modifiers, reaches_pty) in [
+        (Single, ctrl_shift, false),
+        (Single, ctrl_alt, true),
+        (Split, ctrl_alt, true),
+        (Single, resize, true),
+    ] {
+        for (action, modifiers) in [(Press, modifiers), (Repeat, modifiers), (Release, plain)] {
             let event = key_event(K::ArrowLeft, L::Left, action, modifiers);
-            let effect = input::route(
-                (0, 0),
-                &mut pane,
-                &mut routing,
-                false,
-                event,
-                input::Scope::Single,
-            )
-            .unwrap();
+            let effect =
+                input::route((0, 0), &mut pane, &mut routing, false, event, scope).unwrap();
             assert_eq!(effect, input::Effect::None);
-            if !matches!(action, KeyAction::Release) {
-                assert!(pane.pty.input_fd().is_some());
-            }
+            assert_eq!(pane.pty.input_fd().is_some(), reaches_pty, "{modifiers:?}");
             pane.pty.flush_input().unwrap();
         }
     }
+    close(pane);
+}
+
+#[test]
+fn default_focus_chord_moves_the_search_caret() {
+    use input::{Effect, Scope, SearchAction};
+
+    let mut pane = ready_pane("printf 'READY\\n'; exec cat", &request_environment());
+    let mut routing = input::Routing::default();
+    let mods = Modifiers {
+        control: true,
+        shift: true,
+        ..Modifiers::default()
+    };
+    let event = key_event(K::ArrowLeft, L::Left, KeyAction::Press, mods);
+    let effect = input::route((0, 0), &mut pane, &mut routing, true, event, Scope::Split).unwrap();
+    assert_eq!(effect, Effect::Search(SearchAction::Move { right: false }));
     close(pane);
 }
 
@@ -174,7 +201,7 @@ pub(super) fn window_shortcuts_never_reach_the_pty(
 ) {
     use KeyAction::{Press, Release, Repeat};
     use input::Effect;
-    use sumie_core::FontZoom;
+    use sumie_core::{FontZoom, PaneAction};
 
     let plain = Modifiers::default();
     let ctrl = Modifiers {
@@ -202,31 +229,15 @@ pub(super) fn window_shortcuts_never_reach_the_pty(
         ),
     ];
     let zoom = [
-        (
-            K::Minus,
-            L::Character('='),
-            ctrl,
-            Effect::Zoom(FontZoom::Increase),
-        ),
-        (
-            K::Digit9,
-            L::Character('+'),
-            ctrl_shift,
-            Effect::Zoom(FontZoom::Increase),
-        ),
-        (
-            K::Digit6,
-            L::Character('-'),
-            ctrl,
-            Effect::Zoom(FontZoom::Decrease),
-        ),
-        (
-            K::Digit0,
-            L::Character('0'),
-            ctrl_shift,
-            Effect::Zoom(FontZoom::Reset),
-        ),
-    ];
+        (K::Minus, L::Character('='), ctrl, FontZoom::Increase),
+        (K::Digit9, L::Character('+'), ctrl_shift, FontZoom::Increase),
+        (K::Digit6, L::Character('-'), ctrl, FontZoom::Decrease),
+        (K::Digit0, L::Character('0'), ctrl_shift, FontZoom::Reset),
+    ]
+    .into_iter()
+    .map(|(physical, symbol, modifiers, action)| {
+        (physical, symbol, modifiers, Effect::Zoom(action))
+    });
     let tabs =
         chords
             .into_iter()
@@ -234,9 +245,12 @@ pub(super) fn window_shortcuts_never_reach_the_pty(
             .map(|(physical, symbol, modifiers, action)| {
                 (physical, symbol, modifiers, Effect::Tab(action))
             });
-    let panes = pane_chords(ctrl, ctrl_shift);
+    let panes = pane_chords(ctrl_shift);
     for (physical, symbol, modifiers, effect) in tabs.chain(zoom).chain(panes) {
         for searching in [false, true] {
+            if searching && matches!(effect, Effect::Pane(PaneAction::Focus(_))) {
+                continue;
+            }
             for (action, modifiers, expected) in [
                 (Press, modifiers, &effect),
                 (Repeat, plain, &Effect::None),
@@ -282,10 +296,7 @@ fn digit_chords(alt: Modifiers) -> impl Iterator<Item = (K, L, Modifiers, TabAct
     })
 }
 
-fn pane_chords(
-    ctrl: Modifiers,
-    ctrl_shift: Modifiers,
-) -> impl Iterator<Item = (K, L, Modifiers, input::Effect)> {
+fn pane_chords(ctrl_shift: Modifiers) -> impl Iterator<Item = (K, L, Modifiers, input::Effect)> {
     use input::Effect::Pane;
     use sumie_core::{
         PaneAction::{Focus, Resize, Split, Zoom},
@@ -295,7 +306,6 @@ fn pane_chords(
         },
     };
 
-    let focus = Modifiers { alt: true, ..ctrl };
     let resize = Modifiers {
         alt: true,
         ..ctrl_shift
@@ -314,10 +324,10 @@ fn pane_chords(
             Pane(Split(Vertical)),
         ),
         (K::KeyW, L::Character('Z'), ctrl_shift, Pane(Zoom)), // AZERTY
-        (K::ArrowLeft, L::Left, focus, Pane(Focus(Left))),
-        (K::ArrowRight, L::Right, focus, Pane(Focus(Right))),
-        (K::ArrowUp, L::Other(None), focus, Pane(Focus(Up))),
-        (K::ArrowDown, L::Other(None), focus, Pane(Focus(Down))),
+        (K::ArrowLeft, L::Left, ctrl_shift, Pane(Focus(Left))),
+        (K::ArrowRight, L::Right, ctrl_shift, Pane(Focus(Right))),
+        (K::ArrowUp, L::Other(None), ctrl_shift, Pane(Focus(Up))),
+        (K::ArrowDown, L::Other(None), ctrl_shift, Pane(Focus(Down))),
         (K::ArrowLeft, L::Left, resize, Pane(Resize(Left))),
         (K::ArrowRight, L::Right, resize, Pane(Resize(Right))),
         (K::ArrowUp, L::Other(None), resize, Pane(Resize(Up))),

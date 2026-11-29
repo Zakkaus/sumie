@@ -109,9 +109,14 @@ window-padding-x = 4
         ..KeyModifiers::default()
     };
     let key = PhysicalKey::Code(KeyCode::KeyK);
-    let matched = shortcuts.match_key(key, Some('k'), ctrl, KeyAction::Press, false, || {
-        Ok::<_, ()>(true)
-    });
+    let matched = shortcuts.match_key(
+        key,
+        Some('k'),
+        ctrl,
+        KeyAction::Press,
+        (false, false),
+        || Ok::<_, ()>(true),
+    );
     assert_eq!(matched, Ok(Some(Shortcut::Copy)));
 }
 

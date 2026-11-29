@@ -1,9 +1,10 @@
 """The negative controls that need macOS: the window gates and the macos-ci build."""
 import os
+import subprocess
 import sys
 from unittest.mock import patch
 
-from negative.probe import append, probe, replace_once
+from negative.probe import ROOT, append, probe, replace_once
 
 # A default-mode-only performSelector wake. objc2 marks performSelector unsafe, so the
 # probe also lifts sumie-macos's unsafe forbid; only this temporary build sees either.
@@ -42,6 +43,18 @@ objc2::define_class!(
     }
 );
 """
+
+
+def macos_quit_controls():
+    evidence = os.environ.get("SUMIE_SPIKE_EVIDENCE")
+    if not evidence:
+        print("macos-quit: set SUMIE_SPIKE_EVIDENCE to an evidence directory", file=sys.stderr)
+        return 2
+    for case in ("synchronous", "nested-queued", "system-cancel"):
+        status = subprocess.call(["bash", ROOT / "scripts/macos-spike/quit.sh", evidence, case])
+        if status:
+            return 1 if status == 1 else 2
+    return 0
 
 
 def ime_controls():

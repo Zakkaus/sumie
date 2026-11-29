@@ -91,15 +91,15 @@ def layout_steps(panes):
     """Chords that build a grid of PANES panes in pane ID order, one list per split."""
     columns = max(1, round(math.sqrt(panes)))
     steps = []
-    focus = grow(columns, 'ctrl+alt+left', 'ctrl+alt+right', SPLIT_RIGHT, steps)
-    pending = ['ctrl+alt+left'] * focus
+    focus = grow(columns, 'ctrl+shift+left', 'ctrl+shift+right', SPLIT_RIGHT, steps)
+    pending = ['ctrl+shift+left'] * focus
     for column in range(columns):
         if column:
             # Only the unsplit column lies to the right of the previous column's panes.
-            pending.append('ctrl+alt+right')
+            pending.append('ctrl+shift+right')
         rows = panes // columns + (column < panes % columns)
         first = len(steps)
-        grow(rows, 'ctrl+alt+up', 'ctrl+alt+down', SPLIT_DOWN, steps)
+        grow(rows, 'ctrl+shift+up', 'ctrl+shift+down', SPLIT_DOWN, steps)
         if len(steps) > first:
             steps[first] = pending + steps[first]
             pending = []
