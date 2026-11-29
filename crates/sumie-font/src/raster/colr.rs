@@ -3,7 +3,7 @@ use skrifa::raw::types::{BoundingBox, Matrix};
 use skrifa::{Font, GlyphId, ScalerFont};
 use zeno::{Command, Mask, Point, Transform};
 
-use super::{Path, Rasterizer};
+use super::Rasterizer;
 use crate::{Atlas, AtlasGlyph, FontError, GlyphKey};
 
 const MAX_SCRATCH: u32 = 4 * 1024 * 1024;
@@ -30,7 +30,6 @@ pub(crate) fn pixel_budget(font: &Font, glyph: &ColorGlyph<'_>) -> u32 {
     }
 }
 
-// Reject unsupported paints before shaping chooses the color atlas and cell origin.
 struct SolidCheck {
     entries: usize,
     supported: bool,
@@ -104,7 +103,7 @@ pub(super) fn draw(
     let glyph = font
         .color_glyphs()
         .get(key.glyph)
-        .ok_or(FontError::ColorGlyph)?;
+        .expect("eligible COLR glyph");
     let ink = glyph.extents().map_err(|_| FontError::ColorGlyph)?;
     if ink.width <= 0.0 || ink.height <= 0.0 {
         return Ok(atlas.insert_blank(key));
@@ -122,7 +121,7 @@ pub(super) fn draw(
     let colors = font
         .palettes()
         .get(0)
-        .ok_or(FontError::ColorGlyph)?
+        .expect("eligible COLR palette")
         .colors();
     let mut painter = Painter {
         rasterizer,
@@ -284,7 +283,7 @@ impl PaintSink for Painter<'_, '_> {
 
     fn push_clip_box(&mut self, b: BoundingBox<f32>) {
         use skrifa::PathSink as _;
-        let path: &mut Path = &mut self.rasterizer.path;
+        let path = &mut self.rasterizer.path;
         path.0.clear();
         path.move_to(b.x_min, b.y_min);
         path.line_to(b.x_max, b.y_min);
@@ -354,11 +353,9 @@ fn safe_command(command: Command) -> bool {
 }
 
 fn clear_plane<T: Copy + Default>(data: &mut Vec<T>, plane: std::ops::Range<usize>) -> &mut [T] {
-    let reused = plane.start..plane.end.min(data.len());
-    if !reused.is_empty() {
-        data[reused].fill(T::default());
-    }
-    if data.len() < plane.end {
+    let end = plane.end.min(data.len());
+    data[plane.start..end].fill(T::default());
+    if end < plane.end {
         data.resize(plane.end, T::default());
     }
     &mut data[plane]
@@ -443,34 +440,37 @@ mod tests {
         fonts
     }
 
-    fn pixels<'a>(fonts: &'a mut FontSystem, text: &str) -> impl Fn(u32, u32) -> [u8; 4] + 'a {
-        let key = fonts.shape(text, &[2]).unwrap().glyphs[0].key;
-        let rect = fonts.rasterize(key).unwrap().rect;
-        assert!(key.is_color(), "{text} did not reach the RGBA atlas");
-        assert_eq!([rect.width, rect.height], [16, 16]);
-        let atlas = fonts.color_atlas();
-        let [stride, _] = atlas.dimensions();
-        move |x, y| {
-            let i = ((rect.y + y) * stride + rect.x + x) as usize * 4;
-            atlas.pixels()[i..i + 4].try_into().unwrap()
+    #[test]
+    fn solid_paints_reach_the_rgba_atlas() {
+        let cases: &[(_, &[_])] = &[
+            (
+                "A",
+                &[((2, 4), [187, 0, 188, 255]), ((13, 4), [255, 0, 0, 255])],
+            ),
+            (
+                "B",
+                &[
+                    ((13, 2), [64, 0, 0, 64]),
+                    ((13, 13), [0, 0, 64, 64]),
+                    ((2, 2), [0, 0, 64, 64]),
+                ],
+            ),
+            ("D", &[((2, 4), [255, 0, 0, 255]), ((2, 12), [0; 4])]),
+            ("E", &[((8, 8), [0, 0, 128, 128])]),
+        ];
+        let mut fonts = fixture();
+        for &(text, points) in cases {
+            let key = fonts.shape(text, &[2]).unwrap().glyphs[0].key;
+            let rect = fonts.rasterize(key).unwrap().rect;
+            assert!(key.is_color(), "{text} did not reach the RGBA atlas");
+            assert_eq!([rect.width, rect.height], [16, 16], "{text}");
+            let atlas = fonts.color_atlas();
+            let [stride, _] = atlas.dimensions();
+            for &((x, y), expected) in points {
+                let i = ((rect.y + y) * stride + rect.x + x) as usize * 4;
+                assert_eq!(atlas.pixels()[i..i + 4], expected, "{text} at ({x}, {y})");
+            }
         }
-    }
-
-    #[test]
-    fn colrv0_layers_reach_the_rgba_atlas() {
-        let mut fonts = fixture();
-        let pixel = pixels(&mut fonts, "A");
-        assert_eq!(pixel(2, 4), [187, 0, 188, 255]);
-        assert_eq!(pixel(13, 4), [255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn colrv1_solid_layers_transform_clip_and_composite() {
-        let mut fonts = fixture();
-        let pixel = pixels(&mut fonts, "B");
-        assert_eq!(pixel(13, 2), [64, 0, 0, 64]);
-        assert_eq!(pixel(13, 13), [0, 0, 64, 64]);
-        assert_eq!(pixel(2, 2), [0, 0, 64, 64]);
     }
 
     #[test]
@@ -481,20 +481,6 @@ mod tests {
         let rect = fonts.rasterize(key).unwrap().rect;
         assert!(rect.width > 0 && rect.height > 0);
         assert!(fonts.atlas().pixels().contains(&255));
-    }
-
-    #[test]
-    fn colrv1_rotates_a_nested_translation() {
-        let mut fonts = fixture();
-        let pixel = pixels(&mut fonts, "D");
-        assert_eq!(pixel(2, 4), [255, 0, 0, 255]);
-        assert_eq!(pixel(2, 12), [0; 4]);
-    }
-
-    #[test]
-    fn colrv1_clamps_alpha_before_applying_cpal_opacity() {
-        let mut fonts = fixture();
-        assert_eq!(pixels(&mut fonts, "E")(8, 8), [0, 0, 128, 128]);
     }
 
     #[test]
@@ -509,24 +495,17 @@ mod tests {
     }
 
     #[test]
-    fn colrv1_over_budget_layers_keep_the_outline() {
-        assert_budget_outline("B", 256);
-    }
-
-    #[test]
-    fn colrv0_over_budget_fills_keep_the_outline() {
-        assert_budget_outline("G", 384);
-    }
-
-    fn assert_budget_outline(text: &str, height: u32) {
-        let mut fonts = fixture();
-        assert!(fonts.shape(text, &[2]).unwrap().glyphs[0].key.is_color());
-        fonts.metrics.width = 128;
-        fonts.metrics.height = height;
-        assert!(fonts.shape("A", &[2]).unwrap().glyphs[0].key.is_color());
-        let key = fonts.shape(text, &[2]).unwrap().glyphs[0].key;
-        assert!(!key.is_color());
-        assert!(fonts.rasterize(key).unwrap().rect.width > 0);
-        assert!(fonts.atlas().pixels().contains(&255));
+    fn over_budget_paints_keep_the_outline() {
+        for (text, height) in [("B", 256), ("G", 384)] {
+            let mut fonts = fixture();
+            assert!(fonts.shape(text, &[2]).unwrap().glyphs[0].key.is_color());
+            fonts.metrics.width = 128;
+            fonts.metrics.height = height;
+            assert!(fonts.shape("A", &[2]).unwrap().glyphs[0].key.is_color());
+            let key = fonts.shape(text, &[2]).unwrap().glyphs[0].key;
+            assert!(!key.is_color(), "{text} at height {height}");
+            assert!(fonts.rasterize(key).unwrap().rect.width > 0);
+            assert!(fonts.atlas().pixels().contains(&255));
+        }
     }
 }
