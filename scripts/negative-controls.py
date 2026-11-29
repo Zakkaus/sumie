@@ -81,6 +81,8 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("sumie-core -> wayland-client", "structure", CORE_MANIFEST,
           append('''[target.'cfg(target_os = "freebsd")'.dependencies]\nwayland-client = "0.31"\n'''),
           "dependencies: sumie-core external dependency wayland-client is not allowlisted")
+    probe("license allowlists diverge", "structure", "deny.toml", replace_once('"Zlib"]', '"Zlib", "MPL-2.0"]'),
+          "licenses: deny.toml allow differs from third_party/about.toml accepted: ['MPL-2.0']")
     probe("missing unsafe forbid", "structure", CORE,
           replace_once("#![forbid(unsafe_code)]", "#![deny(unsafe_code)]"),
           f"unsafe: {CORE}: missing crate-level #![forbid(unsafe_code)]")
