@@ -97,17 +97,20 @@ fn truncated_tab_tooltip_shows_after_delay_and_hides_on_leave() {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
-    let ascii = "A long title with several words. ".repeat(5);
-    let ascii_alt = ascii.clone() + &"A long title with several sword. ".repeat(5);
-    let ascii = ascii.repeat(2);
-    let cjk = "編譯器建置記錄：京都、日本語、繁體中文。 ".repeat(5);
-    let cjk_alt = cjk.clone() + &"編譯器建置記錄：東京、日語本、中文繁體。 ".repeat(5);
-    let cjk = cjk.repeat(2);
-    for (name, bg, titles) in [
-        ("dark", [27, 24, 34], (&*ascii, &*ascii_alt)),
-        ("light", [236, 231, 228], (&*ascii, &*ascii_alt)),
-        ("cjk", [27, 24, 34], (&*cjk, &*cjk_alt)),
+    let ascii = [
+        "A long title with several words. ",
+        "A long title with several sword. ",
+    ];
+    let cjk = [
+        "編譯器建置記錄：京都、日本語、繁體中文。 ",
+        "編譯器建置記錄：東京、日語本、中文繁體。 ",
+    ];
+    for (name, bg, [line, alt]) in [
+        ("dark", [27, 24, 34], ascii),
+        ("light", [236, 231, 228], ascii),
+        ("cjk", [27, 24, 34], cjk),
     ] {
+        let titles = (&*line.repeat(10), &*(line.repeat(5) + &alt.repeat(5)));
         check_tooltip(&mut renderer, &device, &queue, name, bg, titles);
     }
 }

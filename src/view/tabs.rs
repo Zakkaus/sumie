@@ -12,13 +12,9 @@ use sumie_ui::{
 use sumie_vt::Snapshot;
 use unicode_segmentation::UnicodeSegmentation;
 
+use self::tooltip::tab_ink;
 use super::{
-    FontErrors, Glyphs, View,
-    attributes::glyph_quad,
-    collect_dirty,
-    edge::{draw_tab_tooltip, tab_ink},
-    overlays::Mask,
-    rgba, upload,
+    FontErrors, Glyphs, View, attributes::glyph_quad, collect_dirty, overlays::Mask, rgba, upload,
 };
 use crate::{Result, platform::Position};
 
@@ -231,8 +227,7 @@ impl View {
     pub(crate) fn truncated_tab_hit(&self, position: Position) -> Option<TabHit> {
         let shown = self.tabs.presented.as_ref()?;
         let hit = shown.layout.hit(self.window_pixel(position));
-        let index = tab_index(hit)?;
-        hit.filter(|_| shown.layout.title_is_truncated(index))
+        hit.filter(|_| tab_index(hit).is_some_and(|i| shown.layout.title_is_truncated(i)))
     }
 
     /// Call after composing the terminal panes, before presenting. Labels, activity flags and progress
@@ -368,7 +363,26 @@ impl TabPaint {
         // A reset invalidates every cached quad, including ink emitted earlier in this frame.
         for _ in 0..2 {
             let generation = self.font.atlas_resets();
-            self.draw_chrome(&placement, palette, theme, errors);
+            self.digits.prepare(&mut self.font, errors);
+            self.glyphs.quads.clear();
+            self.fills.clear();
+            placement
+                .layout
+                .fills(palette, placement.hover, &mut self.fills);
+            for index in placement.layout.visible() {
+                self.draw_label(index, &placement, palette, errors);
+            }
+            let first = self.glyphs.quads.len();
+            self.overlay_text = placement.tooltip.and_then(|index| {
+                let fill = self.draw_tooltip(
+                    index,
+                    placement.layout.tooltip_bounds(index),
+                    theme,
+                    errors,
+                )?;
+                self.fills.push(fill);
+                Some((first, fill.color))
+            });
             if generation == self.font.atlas_resets() {
                 break;
             }
@@ -383,38 +397,6 @@ impl TabPaint {
         }
         collect_dirty(&self.font, &mut self.dirty);
         self.frame = Some((placement, palette));
-    }
-
-    fn draw_chrome(
-        &mut self,
-        placement: &TabPlacement,
-        palette: TabPalette,
-        theme: Palette,
-        errors: &mut FontErrors,
-    ) {
-        self.digits.prepare(&mut self.font, errors);
-        self.glyphs.quads.clear();
-        self.fills.clear();
-        placement
-            .layout
-            .fills(palette, placement.hover, &mut self.fills);
-        for index in placement.layout.visible() {
-            self.draw_label(index, placement, palette, errors);
-        }
-        let first = self.glyphs.quads.len();
-        self.overlay_text = placement.tooltip.and_then(|index| {
-            let fill = draw_tab_tooltip(
-                &mut self.font,
-                errors,
-                &mut self.glyphs,
-                &self.labels[index].run,
-                &self.ellipsis,
-                placement.layout.tooltip_bounds(index),
-                theme,
-            )?;
-            self.fills.push(fill);
-            Some((first, fill.color))
-        });
     }
 
     fn draw_label(
@@ -596,3 +578,4 @@ fn place_ink(target: &mut Glyphs, ink: &[GlyphQuad], [x, y]: [i32; 2], color: Rg
 
 #[cfg(test)]
 mod tests;
+mod tooltip;

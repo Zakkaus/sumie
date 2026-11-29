@@ -59,18 +59,16 @@ impl BarPointer {
                     return Continue(());
                 }
                 let captured = std::mem::take(&mut self.captured[button as usize]);
-                if !captured && !over {
-                    return Continue(());
+                if captured
+                    && button == Button::Right
+                    && let Some(TabHit::Tab(i) | TabHit::Close(i)) = hit
+                {
+                    Break(Some(Action::CopyTitle(i)))
+                } else if captured || over {
+                    Break(None)
+                } else {
+                    Continue(())
                 }
-                let action = match hit {
-                    Some(TabHit::Tab(i) | TabHit::Close(i))
-                        if captured && button == Button::Right =>
-                    {
-                        Some(Action::CopyTitle(i))
-                    }
-                    _ => None,
-                };
-                Break(action)
             }
             Phase::Press(button, _) if over => {
                 self.captured[button as usize] = true;
