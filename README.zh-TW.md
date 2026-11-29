@@ -38,6 +38,8 @@ macOS 版終端機使用 Metal，並讀取與 Linux 版相同路徑的 `sumie.to
 
 在 macOS 開啟系統的「減少動態效果」後，歷史記錄會逐行捲動，不再滑行。在 Wayland 上，若合成器支援，輸入法可在游標處組字，也可使用非整數比例縮放。
 
+終端機會為組字中的文字加上底線。輸入法若選取其中一段，該段改用反白顯示。只有確認送出的文字才會交給終端機內的程式。
+
 首次啟動時，sumie 使用 ncurses 的 `tic` 將 `xterm-sumie` 安裝到 `$XDG_DATA_HOME/sumie/terminfo`（預設為 `~/.local/share/sumie/terminfo`）。項目遺失或內附的原始碼有變更時，sumie 會重新編譯；若無法安裝，則以 `TERM=xterm-256color` 啟動 shell。
 
 登入 shell 為 bash、zsh 或 fish 時，sumie 會將整合指令稿安裝到 `$XDG_DATA_HOME/sumie/shell-integration`，不會修改既有的啟動檔。指令稿會標記提示字元與指令（OSC 133），並回報工作目錄（OSC 7）。整合後的 `ssh` 只在連線時使用 `TERM=xterm-256color`，並要求轉送 `COLORTERM` 與 `TERM_PROGRAM`；伺服器必須透過 `AcceptEnv` 允許這兩個變數。在 `[shell]` 設定 `integration = false` 可停用整合，不改變 `ssh` 的行為。子行程也會取得 `FORCE_HYPERLINK=1`（已自行設定時不覆寫），讓 Claude Code 這類依終端機名稱判斷是否支援超連結的工具送出 OSC 8 連結。

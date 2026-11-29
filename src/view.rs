@@ -90,7 +90,7 @@ pub(crate) struct View {
     selection_background: Option<Rgb>,
     atlas_dirty: [Vec<AtlasRect>; 2],
     line: Line,
-    composition: Line,
+    composition: [Line; 3],
 }
 
 #[derive(Default)]
@@ -172,7 +172,7 @@ impl View {
             selection_background: colors.selection_background(),
             atlas_dirty: Default::default(),
             line: Line::default(),
-            composition: Line::default(),
+            composition: Default::default(),
         })
     }
 

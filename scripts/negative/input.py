@@ -75,6 +75,9 @@ def input_controls():
                            ".and(None::<(usize, usize)>)"),
               "test linux::events::tests::preedit_keeps_only_valid_utf8_cursor_offsets ... FAILED")
         probe("old Wayland IME recipients never expire without done", "test", "crates/sumie-wayland/src/ime.rs",
+    probe("skip reverse video for the selected preedit clause", "test", "src/view/paint.rs",
+          replace_once("let selected = run == 1 && cells > 0;", "let selected = false;"),
+          "test view::tests::preedit::preedit_reverses_only_the_selected_clause ... FAILED")
               replace_once("        if self.previous_recipients.len() == 4 {\n"
                            "            self.previous_recipients.pop_front();\n        }\n", ""),
               "test ime::tests::old_done_keeps_only_the_last_four_recipients ... FAILED")

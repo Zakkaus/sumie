@@ -1,10 +1,11 @@
 use sumie_render::{CursorShape, PixelRect};
 use sumie_vt::Terminal;
 
+use super::super::rgba;
 use super::{LinkHighlight, focus, view};
 
 #[test]
-fn the_preedit_underline_spans_the_selected_clause() {
+fn preedit_reverses_only_the_selected_clause() {
     let mut view = view();
     let rect = view.content_rect();
     let size = view.pane_size(rect);
@@ -29,28 +30,30 @@ fn the_preedit_underline_spans_the_selected_clause() {
         view.end_frame(false);
         let mut frame = view.frame(false, |_| None);
         let draw = frame.panes.next().unwrap().draw;
-        let PixelRect { origin, size } = draw.cursor.unwrap().rect;
-        (origin[0], size, draw.glyphs.len())
+        let cursor = draw.cursor.map(|c| (c.rect.origin[0], c.rect.size));
+        (cursor, draw.glyphs.len())
     };
-    let (start, whole, glyphs) = underline(None);
-    assert_eq!(whole, [5 * cell[0], 2]);
+    let (whole, glyphs) = underline(None);
+    let (start, size) = whole.unwrap();
+    assert_eq!(size, [5 * cell[0], 2]);
     let offset = cell[0].cast_signed();
     // A collapsed caret moves through the preedit, which keeps one underline mark per cell.
     let caret = [cell[0].min(2), cell[1]];
     for (byte, column) in [(0, 0), (3, 2), (6, 4), (7, 5)] {
         assert_eq!(
             underline(Some((byte, byte))),
-            (start + column * offset, caret, glyphs + 5),
+            (Some((start + column * offset, caret)), glyphs + 5),
             "caret at byte {byte}"
         );
     }
-    assert_eq!(
-        underline(Some((3, 6))),
-        (start + 2 * offset, [2 * cell[0], 2], glyphs)
-    );
-    assert_eq!(
-        underline(Some((6, 7))),
-        (start + 4 * offset, [cell[0], 2], glyphs)
+    assert_eq!(underline(Some((6, 3))), (None, glyphs + 3));
+    let draw = view.draw_list(false);
+    let [ink, paper] = [rgba(snapshot.foreground), rgba(snapshot.background)];
+    assert_eq!(draw.backgrounds[..5], [paper, paper, ink, ink, paper]);
+    assert!(
+        draw.glyphs
+            .iter()
+            .any(|glyph| glyph.cell == [2, 0] && glyph.color == paper)
     );
 }
 
@@ -96,8 +99,8 @@ fn terminal_preedit_fits_the_whole_emoji_in_grapheme_mode() {
     vt.write(format!("\x1b[1;{}H", size.cols - 2).as_bytes());
     view.preedit = "👩‍💻a".into();
     view.preedit_cursor = Some((11, 12));
-    let first = view.pane_grid(rect).x + u32::from(size.cols - 3) * view.cell[0];
-    for (mode, width) in [(b"\x1b[?2027l", 0), (b"\x1b[?2027h", 1)] {
+    let last = usize::from(size.cols) - 1;
+    for (mode, selected) in [(b"\x1b[?2027l", false), (b"\x1b[?2027h", true)] {
         vt.write(mode);
         let snapshot = vt.render_snapshot().unwrap();
         view.preedit_graphemes = vt.grapheme_clustering().unwrap();
@@ -111,42 +114,38 @@ fn terminal_preedit_fits_the_whole_emoji_in_grapheme_mode() {
             focus(1, true),
         );
         view.end_frame(false);
-        let underline = view.draw_list(false).cursor.unwrap().rect;
+        let draw = view.draw_list(false);
+        assert_eq!(draw.backgrounds[last - 1], rgba(snapshot.background));
         assert_eq!(
-            underline.origin[0],
-            (first + 2 * view.cell[0]).cast_signed()
+            draw.backgrounds[last] == rgba(snapshot.foreground),
+            selected
         );
-        assert_eq!(underline.size, [width * view.cell[0], 2]);
     }
 }
 
 #[test]
-fn preedit_selection_inside_a_grapheme_underlines_only_that_cluster() {
+fn preedit_selection_inside_a_grapheme_reverses_only_that_cluster() {
     let mut view = view();
-    let rect = view.content_rect();
-    let size = view.pane_size(rect);
+    let size = view.pane_size(view.content_rect());
     let mut vt = Terminal::new(size.cols, size.rows).unwrap();
-    vt.write(b"\x1b[?2027h");
-    let snapshot = vt.render_snapshot().unwrap();
-    view.preedit_graphemes = vt.grapheme_clustering().unwrap();
     view.preedit = "xe\u{301}y".into();
     view.preedit_cursor = Some((2, 4));
-    view.begin_frame([], snapshot.background);
-    view.build_pane(
-        rect,
-        &snapshot,
-        None,
-        LinkHighlight::default(),
-        None,
-        focus(1, true),
-    );
-    view.end_frame(false);
-    let underline = view.draw_list(false).cursor.unwrap().rect;
-    assert_eq!(
-        underline.origin[0],
-        (view.pane_grid(rect).x + view.cell[0]).cast_signed()
-    );
-    assert_eq!(underline.size, [view.cell[0], 2]);
+    for mode in [b"\x1b[?2027l", b"\x1b[?2027h"] {
+        vt.write(mode);
+        let snapshot = vt.render_snapshot().unwrap();
+        view.preedit_graphemes = vt.grapheme_clustering().unwrap();
+        view.build(&snapshot, None, &[], None, true);
+        let draw = view.draw_list(false);
+        let bg = rgba(snapshot.background);
+        assert_eq!(draw.backgrounds[..3], [bg, rgba(snapshot.foreground), bg]);
+        assert_eq!(
+            draw.image_exclusions[1],
+            Some(PixelRect {
+                origin: [draw.origin[0] + view.cell[0].cast_signed(), draw.origin[1]],
+                size: view.cell,
+            }),
+        );
+    }
 }
 
 #[test]
