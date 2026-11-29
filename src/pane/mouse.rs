@@ -104,6 +104,10 @@ impl LocalPane {
         self.mouse.state.set_click_interval(millis);
     }
 
+    pub(crate) fn set_wheel_lines(&mut self, lines: u8) {
+        self.mouse.state.set_wheel_lines(lines);
+    }
+
     pub(crate) fn pointer_modifiers_changed(&mut self, modifiers: sumie_core::KeyModifiers) {
         self.mouse.state.modifiers_changed(modifiers);
     }

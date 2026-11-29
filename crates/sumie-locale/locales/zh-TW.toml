@@ -92,6 +92,8 @@
 "setting.window.confirm-close.help" = "程式執行中，關閉時先確認。"
 "setting.scroll.smooth.label" = "平滑捲動"
 "setting.scroll.smooth.help" = "使用觸控板時，依像素和慣性捲動。關閉後會按列捲動。"
+"setting.scroll.wheel-lines.label" = "滾輪行數"
+"setting.scroll.wheel-lines.help" = "滑鼠滾輪每格捲動歷史記錄的行數，或在 `less` 這類程式中送出的方向鍵數。"
 "setting.settings-vim-keys.label" = "設定編輯器的 Vim 按鍵"
 "setting.settings-vim-keys.help" = "除了方向鍵，也可在設定編輯器使用 h、j、k、l。"
 

@@ -46,6 +46,17 @@ fn fifo_include_is_rejected_without_a_writer() {
 }
 
 #[test]
+fn wheel_lines_override_and_reject_zero() {
+    let scratch = Scratch::new("wheel-lines");
+    let main = scratch.0.join("sumie.toml");
+    fs::write(scratch.0.join("shared.toml"), "[scroll]\nwheel-lines = 5\n").unwrap();
+    fs::write(&main, "include = ['shared.toml']\n").unwrap();
+    assert_eq!(load(&main).unwrap().scroll.wheel_lines(), 5);
+    fs::write(&main, "[scroll]\nwheel-lines = 0\n").unwrap();
+    assert!(load(&main).is_err());
+}
+
+#[test]
 fn oversized_font_sizes_are_rejected() {
     let scratch = Scratch::new("font-size");
     let main = scratch.0.join("sumie.toml");
@@ -190,6 +201,7 @@ fn assert_background(config: &Config) {
 
 fn assert_scroll(config: &Config) {
     assert!(config.scroll.smooth());
+    assert_eq!(config.scroll.wheel_lines(), 3);
 }
 
 fn assert_defaults(config: Config) {

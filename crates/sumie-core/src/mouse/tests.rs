@@ -421,6 +421,32 @@ fn accumulates_value120() {
         (Report, 81., 0),
         (Report, 159., 2),
     ] {
-        assert_eq!(wheel.steps(delta, route), expected);
+        assert_eq!(wheel.steps(delta, route, 3), expected);
+    }
+}
+
+#[test]
+fn a_notch_scrolls_the_configured_lines_unless_reported() {
+    let mut state = MouseState::new(Platform::Linux);
+    state.set_wheel_lines(5);
+    let notch = MouseEvent {
+        phase: MousePhase::Wheel(120.0),
+        cell: CellPosition { row: 0, column: 0 },
+        pixel: [0.0; 2],
+        over_grid: true,
+        modifiers: KeyModifiers::default(),
+        link: false,
+    };
+    for (tracking, alternate, route, steps) in [
+        (false, false, WheelRoute::History, 5),
+        (false, true, WheelRoute::Arrows, 5),
+        (true, false, WheelRoute::Report, 1),
+    ] {
+        let modes = MouseModes {
+            tracking,
+            alternate,
+            alternate_scroll: true,
+        };
+        assert_eq!(state.dispatch(notch, modes), Dispatch::Wheel(route, steps));
     }
 }

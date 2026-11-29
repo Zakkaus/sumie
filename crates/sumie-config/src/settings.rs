@@ -277,7 +277,7 @@ mod tests {
     fn every_leaf_has_title_and_category() {
         let settings = settings();
         let paths: Vec<_> = settings.iter().map(|info| info.path.as_str()).collect();
-        assert_eq!(paths.len(), 25 + sumie_core::BINDINGS.len(), "{paths:?}");
+        assert_eq!(paths.len(), 26 + sumie_core::BINDINGS.len(), "{paths:?}");
         assert_eq!(
             paths[..9],
             [
@@ -311,7 +311,7 @@ mod tests {
                 .count()
         };
         let counts = Category::ALL.map(count);
-        assert_eq!(counts, [7, 4, 7, 7, sumie_core::BINDINGS.len(), 0, 0]);
+        assert_eq!(counts, [7, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
     }
 
     #[test]
@@ -353,5 +353,23 @@ mod tests {
             .collect();
         assert_eq!(values, ["auto", "en", "zh-TW", "zh-CN", "ja"]);
         assert_eq!(find("language").default, Some("auto".into()));
+    }
+
+    #[test]
+    fn wheel_lines_is_a_positive_behavior_integer() {
+        let settings = settings();
+        let info = settings
+            .iter()
+            .find(|info| info.path == "scroll.wheel-lines")
+            .unwrap();
+        assert_eq!(info.category, Category::Behavior);
+        assert_eq!(
+            info.kind,
+            Kind::Integer {
+                min: Some(1),
+                max: Some(255)
+            }
+        );
+        assert_eq!(info.default, Some(3.into()));
     }
 }

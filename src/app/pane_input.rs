@@ -322,7 +322,8 @@ impl Session {
                     let now = self.clock.elapsed();
                     let smooth = || pane.pane.wheel_scrolls_history() && !window.reduce_motion();
                     let scroll = &mut pane.scroll;
-                    if scroll.wheel(event.phase, self.view.scale(), pane.cell[1], now, smooth) {
+                    let (scale, cell) = (self.view.scale(), pane.cell[1]);
+                    if scroll.wheel(event.phase, scale, cell, self.wheel_lines, now, smooth) {
                         return Ok(());
                     }
                 }

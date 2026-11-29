@@ -96,7 +96,7 @@ struct Wheel {
 }
 
 impl Wheel {
-    fn steps(&mut self, delta: f64, route: WheelRoute) -> i32 {
+    fn steps(&mut self, delta: f64, route: WheelRoute, lines: u8) -> i32 {
         if self.route != Some(route) {
             self.route = Some(route);
             self.remainder = 0.0;
@@ -104,7 +104,7 @@ impl Wheel {
         let unit = if route == WheelRoute::Report {
             120.0
         } else {
-            40.0
+            120.0 / f64::from(lines)
         };
         let total = self.remainder + delta;
         self.remainder = total % unit;
@@ -127,6 +127,7 @@ pub struct MouseState {
     // Only buttons whose press was routed to the application belong in motion reports.
     held: [Option<Button>; 3],
     wheel: Wheel,
+    wheel_lines: u8,
 }
 
 impl MouseState {
@@ -142,11 +143,17 @@ impl MouseState {
             click_interval: 500,
             held: [None; 3],
             wheel: Wheel::default(),
+            wheel_lines: 3,
         }
     }
 
     pub fn set_click_interval(&mut self, millis: u32) {
         self.click_interval = millis;
+    }
+
+    /// Lines or arrow keys one wheel notch scrolls when the program does not take the wheel.
+    pub fn set_wheel_lines(&mut self, lines: u8) {
+        self.wheel_lines = lines;
     }
 
     /// Enable Linux middle-click paste when the compositor offers primary selection.
@@ -225,7 +232,7 @@ impl MouseState {
                 } else {
                     WheelRoute::History
                 };
-                let steps = self.wheel.steps(delta, route);
+                let steps = self.wheel.steps(delta, route, self.wheel_lines);
                 if steps == 0 {
                     Dispatch::Ignore
                 } else {

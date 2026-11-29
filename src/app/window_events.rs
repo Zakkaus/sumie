@@ -51,6 +51,7 @@ impl App {
                 session.resize_grid()?;
             }
             for tab in session.all_panes_mut() {
+                tab.pane.set_wheel_lines(next.scroll.wheel_lines());
                 if changes.scrollback_limit {
                     tab.pane
                         .terminal
@@ -76,6 +77,7 @@ impl App {
                 }
             }
             session.set_smooth_scroll(next.scroll.smooth());
+            session.wheel_lines = next.scroll.wheel_lines();
             session.routing.set_bindings(&next.keybinds);
             if changes.selection_colors {
                 session.view.set_selection_colors(&next.colors);

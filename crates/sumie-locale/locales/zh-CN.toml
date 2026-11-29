@@ -90,6 +90,8 @@
 "setting.window.background-blur.help" = "请求 Wayland 合成器模糊半透明窗口后面的内容。"
 "setting.scroll.smooth.label" = "平滑滚动"
 "setting.scroll.smooth.help" = "触控板以像素为单位惯性滚动历史记录。关闭后按整行滚动。"
+"setting.scroll.wheel-lines.label" = "滚轮行数"
+"setting.scroll.wheel-lines.help" = "鼠标滚轮每格滚动历史记录的行数，或在 `less` 等程序中发送的方向键数。"
 "setting.settings-vim-keys.label" = "设置中的 Vim 键"
 "setting.settings-vim-keys.help" = "在设置编辑器中，除了方向键还可使用 h、j、k、l。"
 
