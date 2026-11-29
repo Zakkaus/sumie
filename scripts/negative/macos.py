@@ -182,6 +182,13 @@ def macos_controls():
               "crates/sumie-font/src/discovery/core_text/primary.rs",
               replace_once("(fixed_pitch(), true)", "(named, true)"),
               "test discovery::core_text::tests::a_missing_family_falls_back_to_a_monospaced_face ... FAILED")
+        probe("sans-serif uses the system UI font and its unloadable CJK cascade", "font-test",
+              "crates/sumie-font/src/discovery/core_text/primary.rs",
+              replace_once('    let family = if family.eq_ignore_ascii_case("sans-serif") {',
+                           '    if family.eq_ignore_ascii_case("sans-serif") {\n'
+                           '        return (system(CTFontUIFontType::System).unwrap(), false);\n'
+                           '    }\n    let family = if false {'),
+              "test discovery::core_text::tests::sans_serif_finds_cjk_without_the_system_wide_step ... FAILED")
         probe("Core Text system-wide fallback runs for undrawable characters", "font-test",
               "crates/sumie-font/src/discovery/core_text.rs",
               replace_once("        if !drawable(ch) {\n", "        if !drawable(ch) && false {\n"),

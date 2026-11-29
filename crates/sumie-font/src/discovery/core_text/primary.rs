@@ -16,10 +16,13 @@ pub(super) fn resolve(family: &str) -> (CFRetained<CTFont>, bool) {
     if family.eq_ignore_ascii_case("monospace") {
         return (fixed_pitch(), false);
     }
-    if family.eq_ignore_ascii_case("sans-serif") {
-        let font = system(CTFontUIFontType::System).unwrap_or_else(fixed_pitch);
-        return (font, false);
-    }
+    // Not the system UI font: its cascade names private CJK faces that discovery cannot load,
+    // so CJK labels would wait on the system-wide lookup and draw as missing until it answers.
+    let family = if family.eq_ignore_ascii_case("sans-serif") {
+        "Helvetica"
+    } else {
+        family
+    };
     let named = named_font(family);
     if names(&named).any(|name| name.eq_ignore_ascii_case(family)) {
         (named, false)

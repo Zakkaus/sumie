@@ -55,6 +55,16 @@ fn undrawable_misses_skip_the_system_wide_step() {
 }
 
 #[test]
+fn sans_serif_finds_cjk_without_the_system_wide_step() {
+    let mut discovery = Discovery::new("sans-serif", None).unwrap();
+    // Counted only: a miss before the system-wide step fails instead of waiting for the worker.
+    discovery.system_wide_counted_only = true;
+    let found = discovery.find(Some('中'), FontStyle::default());
+    assert!(found.is_ok(), "{:?}", found.err());
+    assert_eq!(discovery.system_wide_lookups, 0);
+}
+
+#[test]
 fn installed_font_supplies_private_use_icons() {
     let mut discovery = Discovery::new("Menlo", None).unwrap();
     let fonts = installed_character_sets();
@@ -173,22 +183,20 @@ fn a_missing_family_falls_back_to_a_monospaced_face() {
 fn installed_and_generic_families_are_not_substituted() {
     use objc2_core_text::{CTFont, CTFontUIFontType};
 
-    // SAFETY: both roles are standard UI fonts, with default size and language.
-    let system_family = |role| unsafe {
-        CTFont::new_ui_font_for_language(role, 0.0, None)
+    // SAFETY: a standard UI font role, with default size and language.
+    let mono = unsafe {
+        CTFont::new_ui_font_for_language(CTFontUIFontType::UserFixedPitch, 0.0, None)
             .unwrap()
             .family_name()
             .to_string()
     };
-    let mono = system_family(CTFontUIFontType::UserFixedPitch);
-    let sans = system_family(CTFontUIFontType::System);
     for (family, matched, monospaced) in [
         ("Menlo", "Menlo", true),
         ("menlo", "Menlo", true),
         ("Menlo-Bold", "Menlo", true),
         ("Helvetica", "Helvetica", false),
         ("monospace", mono.as_str(), true),
-        ("sans-serif", sans.as_str(), false),
+        ("sans-serif", "Helvetica", false),
     ] {
         let fonts = FontSystem::new(family, 20.0, 1.0, FontOptions::default()).unwrap();
         assert!(!fonts.substituted(), "{family}");
