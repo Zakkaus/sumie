@@ -1,4 +1,4 @@
-use sumie_render::PixelRect;
+use sumie_render::{CursorShape, PixelRect};
 use sumie_vt::Terminal;
 
 use super::{LinkHighlight, focus, view};
@@ -184,4 +184,25 @@ fn the_search_caret_follows_a_collapsed_input_method_caret() {
     assert_eq!(caret(Some((0, 0))), end - 3 * cell);
     // A selected clause leaves the caret after the preedit.
     assert_eq!(caret(Some((0, 3))), end);
+}
+
+#[test]
+fn a_block_cursor_on_either_half_of_a_wide_glyph_covers_both_cells() {
+    let mut view = view();
+    let size = view.size();
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    vt.write("a中".as_bytes());
+    // Column 3 is the glyph's trailing spacer cell.
+    for column in [3, 2] {
+        vt.write(format!("\x1b[{column}G").as_bytes());
+        view.build(&vt.render_snapshot().unwrap(), None, &[], None, true);
+        let shape = view.draw_list(false).cursor.unwrap().shape;
+        assert_eq!(
+            shape,
+            CursorShape::Block {
+                cell: [1, 0],
+                columns: 2
+            }
+        );
+    }
 }
