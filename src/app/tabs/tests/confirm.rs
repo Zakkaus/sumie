@@ -190,9 +190,12 @@ fn shell_exit_retires_busy_pane_without_confirmation() {
     assert!(pane.pty.flush_input().unwrap());
     wait_ready(pane.pty.exit_fd().unwrap());
     window.ready.exit = true;
+    // The reader may not have seen EOF yet when the child is reaped; the drain deadline ends it.
+    let now = Instant::now();
+    session.service_pty(now, true, &mut window).unwrap();
     assert!(
         session
-            .service_pty(Instant::now(), true, &mut window)
+            .service_pty(now + EXIT_DRAIN, true, &mut window)
             .unwrap()
     );
     assert!(session.close_exited(&mut window).unwrap());
