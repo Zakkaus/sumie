@@ -497,3 +497,91 @@ unsafe extern "C" {
         written: *mut usize,
     ) -> c_int;
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    /// Header spellings of the constants named differently here.
+    const RENAMED: [(&str, &str); 5] = [
+        ("PROGRESS_", "TERMINAL_PROGRESS_STATE_"),
+        ("CLIPBOARD_WRITE_", "CLIPBOARD_WRITE_RESULT_"),
+        ("CLIPBOARD_READ_", "CLIPBOARD_READ_RESULT_"),
+        ("STYLE_", "STYLE_FLAG_"),
+        ("MODE_GRAPHEME_CLUSTERING", "MODE_GRAPHEME_CLUSTER"),
+    ];
+
+    /// An integer, `1 << n`, or the mode number of `ghostty_mode_new(n, false)`.
+    fn value(text: &str) -> Option<i64> {
+        let text = text.split("/*").next()?.trim().trim_end_matches(',');
+        let digits = |tail: &str| -> Option<i64> {
+            tail.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse()
+                .ok()
+        };
+        if let Some((_, tail)) = text.split_once("ghostty_mode_new(") {
+            digits(tail)
+        } else if let Some((_, tail)) = text.split_once("<< ") {
+            Some(1 << digits(tail)?)
+        } else {
+            text.parse().ok()
+        }
+    }
+
+    fn header_values(dir: &Path, values: &mut BTreeMap<String, i64>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                header_values(&path, values);
+                continue;
+            }
+            for line in std::fs::read_to_string(&path).unwrap().lines() {
+                let line = line.trim().trim_start_matches("#define ");
+                let Some(name) = line
+                    .split([' ', '='])
+                    .next()
+                    .filter(|n| n.starts_with("GHOSTTY_"))
+                else {
+                    continue;
+                };
+                let rest = line[name.len()..].trim_start().trim_start_matches("= ");
+                if let Some(value) = value(rest) {
+                    values.entry(name.to_owned()).or_insert(value);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn constants_match_the_pinned_headers() {
+        let mut headers = BTreeMap::new();
+        let include = Path::new(env!("SUMIE_GHOSTTY_SOURCE")).join("include/ghostty");
+        header_values(&include, &mut headers);
+        let mut checked = 0;
+        for line in include_str!("ffi.rs").lines() {
+            let Some((name, rest)) = line
+                .strip_prefix("pub const ")
+                .and_then(|l| l.split_once(':'))
+            else {
+                continue;
+            };
+            let expr = rest.split_once(" = ").unwrap().1.trim_end_matches(';');
+            let ours = value(expr).unwrap_or_else(|| panic!("{name}: cannot read {expr}"));
+            let renamed = RENAMED
+                .iter()
+                .filter_map(|(from, to)| name.strip_prefix(from).map(|tail| format!("{to}{tail}")));
+            let theirs = std::iter::once(name.to_owned())
+                .chain(renamed)
+                .find_map(|candidate| headers.get(&format!("GHOSTTY_{candidate}")));
+            assert_eq!(
+                theirs,
+                Some(&ours),
+                "{name} is not the vt-1.0.1 header value"
+            );
+            checked += 1;
+        }
+        assert!(checked > 80, "read only {checked} constants");
+    }
+}
