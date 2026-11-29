@@ -327,6 +327,21 @@ def check_patches():
     return errors
 
 
+def check_license_lists():
+    """cargo-deny in CI and cargo-about at release each read their own allowlist."""
+    try:
+        with (ROOT / "deny.toml").open("rb") as deny, (ROOT / "third_party/about.toml").open("rb") as about:
+            allowed = set(tomllib.load(deny).get("licenses", {}).get("allow", []))
+            accepted = set(tomllib.load(about).get("accepted", []))
+    except (OSError, ValueError) as error:
+        raise CannotCheck(f"licenses: {error}") from error
+    print(f"licenses: compared {len(allowed)} deny.toml and {len(accepted)} about.toml licenses")
+    if allowed != accepted:
+        return [f"licenses: deny.toml allow differs from third_party/about.toml accepted: "
+                f"{sorted(allowed ^ accepted)}"]
+    return []
+
+
 def reserved_name(name):
     return name.replace("_", "-").removeprefix("sumie-") in FORBIDDEN_NAMES
 
@@ -341,6 +356,7 @@ def check_structure():
     errors.extend(check_members(packages))
     errors.extend(check_clippy_configs())
     errors.extend(check_patches())
+    errors.extend(check_license_lists())
     roots = set()
     safe_roots = set()
     crate_names = set()

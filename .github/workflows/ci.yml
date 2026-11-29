@@ -141,6 +141,10 @@ jobs:
         run: |
           cargo install --locked --version 0.9.2 --root "$RUNNER_TEMP/tools" cargo-machete
           "$RUNNER_TEMP/tools/bin/cargo-machete"
+      - name: Check advisories, duplicate crates, licenses and sources
+        run: |
+          cargo install --locked --version 0.20.2 --root "$RUNNER_TEMP/tools" cargo-deny
+          "$RUNNER_TEMP/tools/bin/cargo-deny" --locked check
 
   # Native Quit through the pinned winit fork: nine cases, then the three controls.
   macos-quit:

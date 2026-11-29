@@ -1,0 +1,22 @@
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+exclude-dev = true
+
+[licenses]
+# The structure gate keeps this equal to accepted in third_party/about.toml.
+allow = ["MIT", "Apache-2.0", "AGPL-3.0-or-later", "ISC", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "deny"
+# Older copies that the winit 0.30 fork, png, gpu-allocator and some proc macros still use.
+skip = [
+    "bitflags@1.3.2", "block2@0.5.1", "calloop@0.13.0", "hashbrown@0.16.1",
+    "linux-raw-sys@0.4.15", "miniz_oxide@0.8.9", "objc2@0.5.3", "objc2-app-kit@0.2.2",
+    "objc2-foundation@0.2.2", "rustix@0.38.44", "syn@2.0.119", "thiserror@1.0.69",
+    "thiserror-impl@1.0.69",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/Zakkaus/wgpu", "https://github.com/Zakkaus/winit"]
