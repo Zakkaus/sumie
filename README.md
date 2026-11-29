@@ -33,6 +33,8 @@ Dragging selects without copying; Cmd+click opens a link. When the program track
 
 On macOS, the system's Reduce Motion setting switches history scrolling to whole lines without coasting. On Wayland, in-place input method composition and fractional scaling are available when the compositor supports them.
 
+Uncommitted terminal input has an underline. If the input method selects a clause, sumie swaps that clause's foreground and background colors instead. Only committed text reaches the terminal program.
+
 On first launch, sumie uses ncurses `tic` to install `xterm-sumie` under `$XDG_DATA_HOME/sumie/terminfo` (default: `~/.local/share/sumie/terminfo`). It recompiles the entry if it is missing or the bundled source changes. If it cannot install the entry, it starts the shell with `TERM=xterm-256color` instead.
 
 For bash, zsh and fish login shells, sumie installs scripts under `$XDG_DATA_HOME/sumie/shell-integration` without editing your startup files. They mark prompts and commands (OSC 133) and report the working directory (OSC 7). The `ssh` wrapper sets `TERM=xterm-256color` for SSH only and requests `COLORTERM` and `TERM_PROGRAM` forwarding. The server must allow these variables through `AcceptEnv`. Set `integration = false` in `[shell]` to skip injection and leave `ssh` unchanged. Child processes also get `FORCE_HYPERLINK=1` unless it is already set, so tools that detect hyperlink support by terminal name, such as Claude Code, emit OSC 8 links.

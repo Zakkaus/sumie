@@ -100,9 +100,9 @@ def ime_controls():
     probe("commit kept after an input-source change", "test", ime,
           replace_once(".is_some_and(|(_, _, owner)| *owner != source)", ".is_some_and(|_| false)"),
           "test ime::tests::a_commit_from_another_input_source_is_dropped ... FAILED")
-    probe("underline the whole preedit despite its selected clause", "test", "src/view/paint.rs",
-          replace_once(".filter(|(begin, end)| begin != end)", ".filter(|_| false)"),
-          "test view::tests::preedit::the_preedit_underline_spans_the_selected_clause ... FAILED")
+    probe("underline the whole preedit", "test", "src/view/paint.rs",
+          replace_once("if !selected && self.preedit_cursor.is_some() {", "if self.preedit_cursor.is_some() {"),
+          "test view::tests::preedit::preedit_reverses_only_the_selected_clause ... FAILED")
     probe("search caret pinned to the preedit's end", "test", "src/view/overlays.rs",
           replace_once("if start == end && start < self.preedit.len() =>", "if false =>"),
           "test view::tests::preedit::the_search_caret_follows_a_collapsed_input_method_caret ... FAILED")
