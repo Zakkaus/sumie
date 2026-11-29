@@ -138,3 +138,29 @@ def input_controls():
         probe("a focusing click reaches the pane", "test", "src/app/pane_input.rs",
               replace_once("        !(button == Button::Left && moved_focus)\n", "        true\n"),
               "test app::pane_input::tests::a_left_click_that_moves_focus_stays_out_of_the_pane ... FAILED")
+
+
+def scheme_controls():
+    model = "crates/sumie-settings/src/model.rs"
+    value = "crates/sumie-settings/src/value.rs"
+    save = "save_keys(main, source, &changes).map(|_| ())"
+    for label, path, old, new, test in (
+        ("both arrows cycle in the same direction", model,
+         "Key::Left => self.step(false),", "Key::Left => self.step(true),",
+         "tests::color_schemes_cycle_both_ways"),
+        ("not written back", value, save, "Ok::<(), WriteError>(())",
+         "tests::color_schemes_write_colors_to_their_defining_files"),
+        ("writes one key at a time", value, save,
+         "changes.into_iter().try_for_each(|(key, value)| sumie_config::save(main, source, key, value).map(|_| ()))",
+         "tests::color_schemes_do_not_partially_edit_a_file_on_refusal"),
+        ("blocks the terminal", value, "thread::Builder::new().spawn(save)?;", "save();",
+         "terminal::tests::scheme_save_leaves_terminal_responsive"),
+        ("ignores conflicts on unwritten colors", model,
+         "Ok(()) if self.scheme.as_ref().and_then(Value::as_str) != Some(tag.as_str()) => {",
+         "Ok(()) if !tag.is_empty() && false => {", "tests::scheme_reports_a_change_to_an_unwritten_color"),
+        ("hides partial saves", value, "(index != 0).then(|| source.path.clone())",
+         "(index == usize::MAX).then(|| source.path.clone())", "tests::scheme_names_the_file_that_refused_a_partial_save"),
+        ("keeps the cursor override on reset", value, "&& tag == DEFAULT_SCHEME",
+         "&& tag.is_empty()", "tests::scheme_reset_restores_cursor_inheritance_unless_shadowed"),
+    ):
+        probe(f"color scheme {label}", "settings-test", path, replace_once(old, new), f"test {test} ... FAILED")

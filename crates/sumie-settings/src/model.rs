@@ -1,15 +1,15 @@
-use std::{borrow::Cow, path::PathBuf};
+use std::{borrow::Cow, os::unix::net::UnixStream, path::PathBuf, sync::Arc};
 
-use sumie_config::{
-    Category, EditValues, Error, Kind, Problem, Snapshot, Value, WriteError, load, save, save_keys,
-    settings,
-};
+use sumie_config::{Category, EditValues, Error, Kind, Problem, Value, WriteError, save, settings};
 use sumie_core::{Chord, Platform, binding_conflict};
 use sumie_locale::Locale;
 
 use crate::{
     input::{Key, Line},
-    value::{DEFAULT_SCHEME, OptionInfo, PRESETS, SCHEME, SCHEME_KEYS, same, same_color},
+    value::{
+        DEFAULT_SCHEME, OptionInfo, PRESETS, SCHEME, SCHEME_KEYS, SchemeSave, preset_colors,
+        read_config, same, same_color,
+    },
 };
 
 pub(crate) struct Tab {
@@ -43,11 +43,13 @@ enum Notice {
     Message(&'static str),
     Allowed(usize),
     BindingConflict { chord: Chord, option: usize },
+    PartialScheme(PathBuf),
 }
 
 pub(crate) struct Model {
     main: PathBuf,
-    values: EditValues,
+    values: Arc<EditValues>,
+    scheme_save: Option<SchemeSave>,
     scheme: Option<Value>,
     color_options: [usize; SCHEME_KEYS.len()],
     invalid_config: bool,
@@ -91,7 +93,8 @@ impl Model {
             .collect();
         let mut model = Self {
             main,
-            values: EditValues::default(),
+            values: Arc::default(),
+            scheme_save: None,
             scheme: None,
             color_options,
             invalid_config: false,
@@ -111,7 +114,13 @@ impl Model {
     }
 
     fn reload(&mut self) {
-        self.values = EditValues::read(&self.main);
+        let (values, invalid) = read_config(&self.main);
+        self.apply_config(values, invalid);
+    }
+
+    fn apply_config(&mut self, values: EditValues, invalid: bool) {
+        self.values = Arc::new(values);
+        self.invalid_config = invalid;
         self.scheme = self.current_scheme().map(|tag| Value::String(tag.into()));
         let language = self
             .values
@@ -120,7 +129,6 @@ impl Model {
             .and_then(|value| value.try_into().ok())
             .unwrap_or_default();
         self.locale = Locale::from_language(language);
-        self.invalid_config = load(&self.main).is_err();
         let vim_keys = self
             .options
             .iter()
@@ -148,37 +156,49 @@ impl Model {
     }
 
     fn scheme_colors(&self, tag: &str) -> [&Value; SCHEME_KEYS.len()] {
-        if tag == DEFAULT_SCHEME {
-            self.color_options.map(|index| {
-                self.options[index]
-                    .default
-                    .as_ref()
-                    .expect("scheme colors have defaults")
-            })
-        } else {
-            let (_, colors) = PRESETS
-                .iter()
-                .find(|(name, _)| *name == tag)
-                .expect("preset");
-            std::array::from_fn(|index| &colors[index])
-        }
+        preset_colors(tag).map_or_else(
+            || self.color_options.map(|index| self.color_default(index)),
+            <[Value; 6]>::each_ref,
+        )
+    }
+
+    fn color_default(&self, index: usize) -> &Value {
+        self.options[index]
+            .default
+            .as_ref()
+            .expect("scheme colors have defaults")
     }
 
     pub(crate) fn notice(&self) -> Option<Cow<'static, str>> {
         let locale = self.locale;
-        match self.error {
+        if self.scheme_save.is_some() {
+            return Some(locale.text("ui.saving-colors").into());
+        }
+        match &self.error {
             Some(Notice::Message(key)) => Some(locale.text(key).into()),
             Some(Notice::Allowed(index)) => Some(
                 locale
                     .text("ui.expected")
-                    .replace("{value}", &self.options[index].allowed(locale))
+                    .replace("{value}", &self.options[*index].allowed(locale))
                     .into(),
             ),
             Some(Notice::BindingConflict { chord, option }) => Some(
                 locale
                     .text("ui.binding-conflict")
                     .replace("{chord}", &chord.display(Platform::current()))
-                    .replace("{action}", self.options[option].label(locale))
+                    .replace("{action}", self.options[*option].label(locale))
+                    .into(),
+            ),
+            Some(Notice::PartialScheme(path)) => Some(
+                locale
+                    .text("ui.partial-colors")
+                    .replace(
+                        "{file}",
+                        &path
+                            .file_name()
+                            .unwrap_or(path.as_os_str())
+                            .to_string_lossy(),
+                    )
                     .into(),
             ),
             None => self
@@ -254,6 +274,9 @@ impl Model {
     }
 
     fn begin_edit(&mut self) {
+        if self.scheme_save.is_some() {
+            return;
+        }
         let option = &self.options[self.visible()[self.selected]];
         self.mode = if matches!(option.info.kind, Kind::Binding(_)) {
             Mode::Record
@@ -424,70 +447,72 @@ impl Model {
     }
 
     fn step(&mut self, right: bool) {
+        if self.scheme_save.is_some() {
+            return;
+        }
         let index = self.visible()[self.selected];
         let option = &self.options[index];
         let current = self.value(option);
         if let Some(value) = option.step(current, right) {
             if option.info.path == SCHEME {
-                self.apply_scheme(index, value.as_str().expect("scheme choice"));
+                let Value::String(tag) = value else {
+                    unreachable!("scheme choice is a string");
+                };
+                self.apply_scheme(index, tag);
             } else {
                 self.write(index, &value);
             }
         }
     }
 
-    fn apply_scheme(&mut self, index: usize, tag: &str) {
+    fn apply_scheme(&mut self, index: usize, tag: String) {
+        self.error = None;
         if self.values.source(SCHEME).is_none() {
             self.error = Some(Notice::Message("ui.config-blocked"));
             return;
         }
-        let result = self.write_scheme(tag);
-        self.reload();
-        self.error = result.err().map(|error| self.write_error(index, &error));
+        let defaults = self
+            .color_options
+            .map(|index| self.color_default(index).clone());
+        match SchemeSave::start(&self.main, &self.values, index, tag, defaults) {
+            Ok(save) => self.scheme_save = Some(save),
+            Err(_) => self.error = Some(Notice::Message("ui.save-error")),
+        }
     }
 
-    fn write_scheme(&self, tag: &str) -> Result<(), WriteError> {
-        let colors = self.scheme_colors(tag);
-        let mut files: Vec<(&Snapshot, Vec<_>)> = Vec::new();
-        for (index, target) in self.color_options.into_iter().zip(colors) {
-            let option = &self.options[index];
-            let key = option.info.path.as_str();
-            // An unset cursor follows the foreground this edit is about to write.
-            let default = if option.info.default_from.is_some() {
-                Some(colors[0])
-            } else {
-                option.default.as_ref()
-            };
-            if self
-                .values
-                .get(key)
-                .or(default)
-                .is_some_and(|value| same_color(value, target))
-            {
-                continue;
+    pub(crate) fn scheme_ready(&self) -> Option<&UnixStream> {
+        self.scheme_save.as_ref().map(|save| &save.ready)
+    }
+
+    // While the terminal is active, call only after EOF: the worker publishes first.
+    pub(crate) fn finish_scheme(&mut self) {
+        let Some(save) = self.scheme_save.take() else {
+            return;
+        };
+        let Ok((values, invalid, tag, result)) = save.result.recv() else {
+            self.error = Some(Notice::Message("ui.save-error"));
+            return;
+        };
+        self.apply_config(values, invalid);
+        self.error = match result {
+            Err((Some(file), _)) => Some(Notice::PartialScheme(file)),
+            Err((None, error)) => Some(self.write_error(save.index, &error)),
+            Ok(()) if self.scheme.as_ref().and_then(Value::as_str) != Some(tag.as_str()) => {
+                Some(Notice::Message("ui.save-conflict"))
             }
-            let source = self.values.source(key).expect("main snapshot is available");
-            let change = (key, Some(target));
-            if let Some((_, changes)) = files
-                .iter_mut()
-                .find(|(file, _)| file.real_path == source.real_path)
-            {
-                changes.push(change);
-            } else {
-                files.push((source, vec![change]));
-            }
-        }
-        files
-            .into_iter()
-            .try_for_each(|(source, changes)| save_keys(&self.main, source, &changes).map(|_| ()))
+            Ok(()) => None,
+        };
     }
 
     fn reset(&mut self) {
+        if self.scheme_save.is_some() {
+            return;
+        }
         let index = self.visible()[self.selected];
         let option = &self.options[index];
         let key = &option.info.path;
         if key == SCHEME {
-            self.apply_scheme(index, DEFAULT_SCHEME);
+            self.apply_scheme(index, DEFAULT_SCHEME.into());
             return;
         }
         if self.values.get(key).is_some()

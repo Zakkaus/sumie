@@ -1,15 +1,26 @@
-use std::{borrow::Cow, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    io,
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, mpsc},
+    thread,
+};
 
-use sumie_config::{Category, Choice, Kind, SettingInfo, Value, format_list, parse_list};
+use sumie_config::{
+    Category, Choice, EditValues, Kind, SettingInfo, Snapshot, Value, WriteError, format_list,
+    load, parse_list, save_keys,
+};
 use sumie_core::{Chord, Platform};
 use sumie_locale::Locale;
 
 pub(crate) const SCHEME: &str = "colors.scheme";
 pub(crate) const DEFAULT_SCHEME: &str = "default";
+const CURSOR: &str = "colors.cursor";
 pub(crate) const SCHEME_KEYS: [&str; 6] = [
     "colors.foreground",
     "colors.background",
-    "colors.cursor",
+    CURSOR,
     "colors.selection-foreground",
     "colors.selection-background",
     "colors.palette",
@@ -43,6 +54,13 @@ pub(crate) static PRESETS: LazyLock<[(&str, [Value; 6]); 2]> = LazyLock::new(|| 
     ]
 });
 
+pub(crate) fn preset_colors(tag: &str) -> Option<&'static [Value; 6]> {
+    PRESETS
+        .iter()
+        .find(|(name, _)| *name == tag)
+        .map(|(_, colors)| colors)
+}
+
 fn preset([fg, bg, cursor, ink, fill]: [&str; 5], ansi: [&str; 16]) -> [Value; 6] {
     let color = |text: &str| Value::String(text.into());
     [
@@ -63,6 +81,86 @@ pub(crate) fn same_color(value: &Value, target: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+type SchemeResult = Result<(), (Option<PathBuf>, WriteError)>;
+
+pub(crate) struct SchemeSave {
+    pub(crate) ready: UnixStream,
+    pub(crate) result: mpsc::Receiver<(EditValues, bool, String, SchemeResult)>,
+    pub(crate) index: usize,
+}
+
+impl SchemeSave {
+    pub(crate) fn start(
+        main: &Path,
+        values: &Arc<EditValues>,
+        index: usize,
+        tag: String,
+        defaults: [Value; 6],
+    ) -> io::Result<Self> {
+        let (ready, wake) = UnixStream::pair()?;
+        let (send, result) = mpsc::channel();
+        let main = main.to_owned();
+        let values = Arc::clone(values);
+        let save = move || {
+            let saved = write_scheme(&main, &values, &tag, &defaults);
+            let (values, invalid) = read_config(&main);
+            let _ = send.send((values, invalid, tag, saved));
+            drop(wake);
+        };
+        thread::Builder::new().spawn(save)?;
+        Ok(Self {
+            ready,
+            result,
+            index,
+        })
+    }
+}
+
+pub(crate) fn read_config(main: &Path) -> (EditValues, bool) {
+    (EditValues::read(main), load(main).is_err())
+}
+
+fn write_scheme(
+    main: &Path,
+    values: &EditValues,
+    tag: &str,
+    defaults: &[Value; 6],
+) -> SchemeResult {
+    let colors = preset_colors(tag).unwrap_or(defaults);
+    let mut files: Vec<(&Snapshot, Vec<_>)> = Vec::new();
+    for ((key, target), default) in SCHEME_KEYS.into_iter().zip(colors).zip(defaults) {
+        let current = values.get(key);
+        let change = if key == CURSOR
+            && tag == DEFAULT_SCHEME
+            && current.is_some()
+            && same_color(values.shadowed(key).as_ref().unwrap_or(&colors[0]), target)
+        {
+            (key, None)
+        } else {
+            let default = if key == CURSOR { &colors[0] } else { default };
+            if same_color(current.unwrap_or(default), target) {
+                continue;
+            }
+            (key, Some(target))
+        };
+        let source = values.source(key).expect("main snapshot is available");
+        if let Some((_, changes)) = files
+            .iter_mut()
+            .find(|(file, _)| file.real_path == source.real_path)
+        {
+            changes.push(change);
+        } else {
+            files.push((source, vec![change]));
+        }
+    }
+    for (index, (source, changes)) in files.into_iter().enumerate() {
+        if let Err(error) = save_keys(main, source, &changes).map(|_| ()) {
+            return Err(((index != 0).then(|| source.path.clone()), error));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) struct OptionInfo {

@@ -30,6 +30,8 @@
 "ui.unbindable" = "Use a modifier with a key, or press a function key."
 "ui.config-error" = "Some settings could not be loaded. Check the settings files."
 "ui.save-error" = "Could not save the setting."
+"ui.saving-colors" = "Saving colors…"
+"ui.partial-colors" = "Some colors saved. Check {file}."
 "ui.save-conflict" = "The setting changed on disk. Review it and try again."
 "ui.config-blocked" = "Could not save. Fix the settings file first."
 "ui.rejected" = "The settings file does not accept this value."

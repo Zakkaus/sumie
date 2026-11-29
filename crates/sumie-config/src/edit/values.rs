@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::Path};
 
-use super::{Snapshot, walk_sources};
+use super::{Snapshot, lookup, parse, walk_sources};
 use crate::Value;
 
 /// Parseable settings and the file snapshots they came from, in loader precedence.
@@ -47,5 +47,16 @@ impl EditValues {
     pub fn source(&self, key: &str) -> Option<&Snapshot> {
         self.files
             .get(self.keys.get(key).map_or(0, |(file, _)| *file))
+    }
+
+    /// The value from a lower-priority file if the winning assignment is removed.
+    #[must_use]
+    pub fn shadowed(&self, key: &str) -> Option<Value> {
+        let &(winner, _) = self.keys.get(key)?;
+        self.files[winner + 1..]
+            .iter()
+            .filter(|file| file.real_path != self.files[winner].real_path)
+            .filter_map(|file| parse(&file.bytes))
+            .find_map(|table| lookup(&table, key).cloned())
     }
 }

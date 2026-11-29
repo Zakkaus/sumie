@@ -35,6 +35,13 @@ fn child_session() {
             let path = std::env::temp_dir().join(format!("sumie-pty-{}.toml", process::id()));
             run(&mut Model::new(path)).unwrap();
         }
+        Ok("save") => {
+            let dir = crate::tests::Scratch::new();
+            let path = dir.file("sumie.toml", "language = 'en'\n");
+            let lock = std::fs::File::open(path.parent().unwrap()).unwrap();
+            lock.try_lock().unwrap();
+            run(&mut Model::new(path)).unwrap();
+        }
         _ => panic!("missing PTY test case"),
     }
 }
@@ -145,6 +152,26 @@ fn restores_after_signal() {
         assert!(child.0.wait().unwrap().success());
         assert_eq!(settings(&pty), original);
     }
+}
+
+#[test]
+fn scheme_save_leaves_terminal_responsive() {
+    let pty = pty();
+    let original = settings(&pty);
+    let mut child = spawn("save", &pty.slave);
+    let mut output = Vec::new();
+    read_until(&pty.master, &mut output, ENTER);
+    let start = Instant::now();
+    rustix::io::write(&pty.master, b"3\x1b[C").unwrap();
+    read_until(&pty.master, &mut output, "Saving colors…".as_bytes());
+    assert!(
+        start.elapsed() < Duration::from_millis(500),
+        "the directory lock delayed repaint"
+    );
+    kill_process(Pid::from_child(&child.0), Signal::TERM).unwrap();
+    read_until(&pty.master, &mut output, LEAVE);
+    assert_eq!(settings(&pty), original);
+    assert!(child.0.wait().unwrap().success());
 }
 
 #[test]

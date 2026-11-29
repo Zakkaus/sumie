@@ -20,13 +20,13 @@ use crate::{
 /// spawn could find its own directory busy.
 pub(crate) static SPAWN: RwLock<()> = RwLock::new(());
 
-struct Scratch {
+pub(crate) struct Scratch {
     dir: PathBuf,
     _spawns: RwLockReadGuard<'static, ()>,
 }
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static ID: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "sumie-settings-{}-{}",
@@ -40,7 +40,7 @@ impl Scratch {
         }
     }
 
-    fn file(&self, name: &str, text: &str) -> PathBuf {
+    pub(crate) fn file(&self, name: &str, text: &str) -> PathBuf {
         let path = self.dir.join(name);
         fs::write(&path, text).unwrap();
         path
@@ -56,6 +56,7 @@ impl Drop for Scratch {
 fn press(model: &mut Model, keys: impl IntoIterator<Item = Key>) {
     for key in keys {
         assert!(model.key(key, 2));
+        model.finish_scheme();
     }
 }
 
@@ -194,6 +195,69 @@ fn color_schemes_do_not_partially_edit_a_file_on_refusal() {
     press(&mut model, [Key::Left]);
     assert!(model.notice().is_some());
     assert_eq!(fs::read_to_string(&main).unwrap(), original);
+}
+
+#[test]
+fn scheme_reports_a_change_to_an_unwritten_color() {
+    let dir = Scratch::new();
+    let main = dir.file("sumie.toml", "language = 'en'\n");
+    let mut editor = model(&main);
+    fs::write(&main, "language = 'en'\n[colors]\ncursor = '#00ff00'\n").unwrap();
+    press(&mut editor, [Key::Char('3'), Key::Right]);
+    let colors = load(&main).unwrap().colors;
+    assert_eq!(colors.background(), [0x28, 0x2a, 0x36]);
+    assert_eq!(colors.cursor(), Some([0, 255, 0]));
+    assert_scheme(&editor, "Custom");
+    assert_eq!(
+        editor.notice().as_deref(),
+        Some("The setting changed on disk. Review it and try again.")
+    );
+}
+
+#[test]
+fn scheme_names_the_file_that_refused_a_partial_save() {
+    let dir = Scratch::new();
+    let include = dir.file("theme.toml", "[colors]\nforeground = '#ffffff'\n");
+    let original = format!(
+        "language = 'en'\ninclude = ['theme.toml']\n[colors]\npalette = [\n  '#000000', # keep\n{}]\n",
+        "  '#000000',\n".repeat(15)
+    );
+    let main = dir.file("sumie.toml", &original);
+    let mut editor = model(&main);
+    press(&mut editor, [Key::Char('3'), Key::Left]);
+    let colors = load(&include).unwrap().colors;
+    assert_eq!(colors.foreground(), [0x65, 0x7b, 0x83]);
+    assert_eq!(fs::read_to_string(&main).unwrap(), original);
+    assert_eq!(
+        editor.notice().as_deref(),
+        Some("Some colors saved. Check sumie.toml.")
+    );
+}
+
+#[test]
+fn scheme_reset_restores_cursor_inheritance_unless_shadowed() {
+    let dir = Scratch::new();
+    dir.file("theme.toml", "[colors]\ncursor = '#00ff00'\n");
+    for (config, cursor) in [
+        ("language = 'en'\n", [0x12, 0x34, 0x56]),
+        (
+            "language = 'en'\ninclude = ['theme.toml']\n[colors]\ncursor = '#ffffff'\n",
+            [0xcc; 3],
+        ),
+    ] {
+        let main = dir.file("sumie.toml", config);
+        let mut editor = model(&main);
+        press(&mut editor, [Key::Char('3'), Key::Left, Key::Char('r')]);
+        assert_scheme(&editor, "Built-in");
+        press(&mut editor, [Key::Down, Key::Down, Key::Enter]);
+        assert_eq!(selected(&editor), "colors.foreground");
+        press(&mut editor, [Key::Backspace; 7]);
+        type_text(&mut editor, "#123456");
+        press(&mut editor, [Key::Enter]);
+        let colors = load(&main).unwrap().colors;
+        assert_eq!(colors.foreground(), [0x12, 0x34, 0x56]);
+        assert_eq!(colors.cursor(), Some(cursor));
+    }
 }
 
 #[test]

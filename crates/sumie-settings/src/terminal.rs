@@ -108,7 +108,10 @@ pub(crate) fn run(model: &mut Model) -> io::Result<()> {
         SignalOnly,
         [SIGINT, SIGTERM, SIGHUP, SIGWINCH, SIGTSTP],
     )?;
-    event_loop(model, &mut signals, Terminal::enter()?)
+    let result = event_loop(model, &mut signals, Terminal::enter()?);
+    // An accepted save may finish after the scope guard restores the terminal.
+    model.finish_scheme();
+    result
 }
 
 fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) -> io::Result<()> {
@@ -135,6 +138,10 @@ fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) 
         let mut fds = [
             PollFd::new(signals.get_read(), PollFlags::IN),
             PollFd::new(&stdin, PollFlags::IN),
+            PollFd::new(
+                model.scheme_ready().unwrap_or(signals.get_read()),
+                PollFlags::IN,
+            ),
         ];
         match poll(
             &mut fds,
@@ -153,7 +160,8 @@ fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) 
             Err(error) => return Err(error.into()),
             Ok(_) => {}
         }
-        if !fds[0].revents().is_empty() {
+        let [signal, input, scheme] = fds.map(|fd| fd.revents());
+        if !signal.is_empty() {
             let mut suspend = false;
             for signal in signals.pending() {
                 match signal {
@@ -170,28 +178,44 @@ fn event_loop(model: &mut Model, signals: &mut Signals, mut terminal: Terminal) 
             dirty = true;
             continue;
         }
-        let input = fds[1].revents();
-        if input.contains(PollFlags::IN) {
-            let n = match rustix::io::read(&stdin, &mut bytes) {
-                Ok(0) => return Ok(()),
-                Ok(n) => n,
-                Err(Errno::INTR) => continue,
-                Err(error) => return Err(error.into()),
-            };
-            for key in bytes[..n].iter().filter_map(|&byte| decoder.push(byte)) {
-                if key == Key::Interrupt {
-                    return Ok(());
-                }
-                let layout = Layout::new(model, size.0, size.1);
-                if !layout.mouse(model, size.0, key) && !model.key(key, layout.page()) {
-                    return Ok(());
-                }
-                dirty = true;
-            }
-        } else if !input.is_empty() {
+        if model.scheme_ready().is_some() && !scheme.is_empty() {
+            model.finish_scheme();
+            dirty = true;
+        }
+        if !read_keys(model, &stdin, size, input, &mut bytes, &mut decoder)? {
             return Ok(());
         }
+        dirty |= input.contains(PollFlags::IN);
     }
+}
+
+fn read_keys(
+    model: &mut Model,
+    stdin: &io::Stdin,
+    size: (usize, usize),
+    input: PollFlags,
+    bytes: &mut [u8],
+    decoder: &mut Decoder,
+) -> io::Result<bool> {
+    if !input.contains(PollFlags::IN) {
+        return Ok(input.is_empty());
+    }
+    let n = match rustix::io::read(stdin, &mut *bytes) {
+        Ok(0) => return Ok(false),
+        Ok(n) => n,
+        Err(Errno::INTR) => return Ok(true),
+        Err(error) => return Err(error.into()),
+    };
+    for key in bytes[..n].iter().filter_map(|&byte| decoder.push(byte)) {
+        if key == Key::Interrupt {
+            return Ok(false);
+        }
+        let layout = Layout::new(model, size.0, size.1);
+        if !layout.mouse(model, size.0, key) && !model.key(key, layout.page()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

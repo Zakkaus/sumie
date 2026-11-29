@@ -17,7 +17,7 @@ use sumie_locale::Locale;
 use crate::model::Model;
 
 /// Run one settings session on the calling thread, with exclusive use of stdin and stdout.
-/// Blocks on terminal input and on config reads and writes. Call before starting other threads.
+/// Call before starting other threads. A pending scheme save finishes after terminal restoration.
 ///
 /// # Errors
 /// Returns a localized error when the settings directory or terminal is unavailable, or the

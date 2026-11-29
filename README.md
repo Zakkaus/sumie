@@ -190,6 +190,8 @@ the built-in default. sumie saves each change immediately. Press Esc or `q` to q
 In Colors, use ←/→ on Color scheme to cycle through Built-in, Dracula and
 Solarized Light. This writes the changed `[colors]` values, not a scheme name.
 Press `r` on Color scheme to apply the built-in colors.
+The editor accepts no new edits while saving a scheme. If some files save and
+another fails, it names the file to check.
 If another sumie save is in progress, try again after it finishes. If the config
 symlink changed targets, reopen the edit before saving.
 

@@ -30,6 +30,8 @@
 "ui.unbindable" = "请同时按下修饰键和其他键，或单独按功能键。"
 "ui.config-error" = "无法加载部分设置。请检查设置文件。"
 "ui.save-error" = "无法保存此项设置。"
+"ui.saving-colors" = "正在保存配色…"
+"ui.partial-colors" = "已保存部分配色。请检查 {file}。"
 "ui.save-conflict" = "此项设置已在文件中更改。请核对后重试。"
 "ui.config-blocked" = "无法保存。请先修正设置文件。"
 "ui.rejected" = "设置文件不接受此值。"

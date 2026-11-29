@@ -30,6 +30,8 @@
 "ui.unbindable" = "請同時按下修飾鍵與另一個鍵，或單按功能鍵。"
 "ui.config-error" = "無法載入部分設定。請檢查設定檔。"
 "ui.save-error" = "無法儲存這項設定。"
+"ui.saving-colors" = "正在儲存配色…"
+"ui.partial-colors" = "已儲存部分配色。請檢查 {file}。"
 "ui.save-conflict" = "檔案中的設定已變更。請確認後再試。"
 "ui.config-blocked" = "無法儲存。請先修正設定檔。"
 "ui.rejected" = "設定檔不接受這個值。"
