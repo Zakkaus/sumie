@@ -6,12 +6,18 @@ const linux = std.os.linux;
 const image_budget = 320 * 1024 * 1024;
 
 pub fn nameZ(buf: []u8, path: []const u8) ![:0]const u8 {
-    // XNU pshm_get_name copies the whole name into PSHMNAMLEN + 1 bytes, including the NUL.
-    const max = if (builtin.os.tag == .macos) 31 else std.posix.NAME_MAX;
     const base = if (std.mem.startsWith(u8, path, "/")) path[1..] else path;
     // Ghostty already refused NUL bytes; a Linux directory or FIFO fails objectSize.
-    if (base.len == 0 or base.len >= max or std.mem.indexOfScalar(u8, base, '/') != null or
+    if (base.len == 0 or std.mem.indexOfScalar(u8, base, '/') != null or
         (builtin.os.tag == .linux and std.mem.startsWith(u8, base, "sem."))) return error.InvalidData;
+    if (builtin.os.tag == .macos) {
+        // XNU names the object by the whole string, so `name` and `/name` differ. pshm_get_name
+        // copies at most PSHMNAMLEN (31) bytes, counting a leading slash.
+        if (path.len > 31) return error.InvalidData;
+        return std.mem.printSentinel(buf, "{s}", .{path}, 0) catch error.InvalidData;
+    }
+    // glibc strips the leading slash, so both spellings name one Linux object.
+    if (base.len >= std.posix.NAME_MAX) return error.InvalidData;
     return std.mem.printSentinel(buf, "/{s}", .{base}, 0) catch error.InvalidData;
 }
 

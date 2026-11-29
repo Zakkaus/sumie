@@ -48,6 +48,10 @@ def kitty_controls():
     if sys.platform.startswith("linux"):
         probe("Kitty file transfer accepts hard links", "test", "crates/sumie-vt/src/image_file.zig",
               replace_once(" or stat.nlink != 1", ""), "Kitty hard-link query returned OK")
+    if sys.platform == "darwin":
+        probe("macOS Kitty shared memory adds a slash", "test", "crates/sumie-vt/src/image_file.zig",
+              replace_once('printSentinel(buf, "{s}", .{path}, 0)', 'printSentinel(buf, "/{s}", .{base}, 0)'),
+              "kitty_shared_memory_checks_range_pixels_and_unlink ... FAILED")
     probe("Kitty shared memory remains named", "test", "crates/sumie-vt/build/kitty.rs",
           replace_once("_ = std.c.shm_unlink(name);", ""),
           "kitty_shared_memory_checks_range_pixels_and_unlink ... FAILED")
