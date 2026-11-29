@@ -39,8 +39,14 @@ def input_controls():
           replace_once("\n                    && !self.shortcuts.command_repeat(modifiers, action) =>", " =>"),
           "test input::tests::a_search_key_held_into_command_repeats_only_without_it_on_macos ... FAILED")
     probe("a key over the input limit is dropped without the bell", "test", "src/input.rs",
-          replace_once("PaneCommand::Key { .. } | PaneCommand::Paste(_)", "PaneCommand::Paste(_)"),
-          "test app::tabs::tests::rejected_paste_key_and_ime_commit_ring_the_input_bell ... FAILED")
+          replace_once("PaneCommand::Key { .. } | PaneCommand::Text(_) => Effect::InputBell,",
+                       "PaneCommand::Text(_) => Effect::InputBell,"),
+          "test app::tabs::tests::rejected_key_and_ime_commit_ring_the_input_bell ... FAILED")
+    probe("a refused paste only flashes", "test", "src/input.rs",
+          replace_once("PaneCommand::Paste(_) => Effect::PasteRejected,",
+                       "PaneCommand::Paste(_) => Effect::InputBell,"),
+          "test app::tabs::tests::confirm::rejected_paste_shows_a_localized_banner_without_the_clipboard_payload"
+          " ... FAILED")
     # These marker tests are cfg(target_os = "linux"), so a Mac never prints them.
     if sys.platform.startswith("linux"):
         probe("paste without a recipient panics", "test", "src/app/pane_input.rs",
@@ -69,15 +75,15 @@ def input_controls():
           replace_once("let (len, width) = if codepoints.is_empty() {",
                        "let (len, width) = if true {"),
           "test view::tests::preedit::terminal_preedit_fits_the_whole_emoji_in_grapheme_mode ... FAILED")
+    probe("skip reverse video for the selected preedit clause", "test", "src/view/paint.rs",
+          replace_once("let selected = run == 1 && cells > 0;", "let selected = false;"),
+          "test view::tests::preedit::preedit_reverses_only_the_selected_clause ... FAILED")
     if sys.platform.startswith("linux"):
         probe("Wayland drops preedit cursor offsets", "test", "src/linux/events.rs",
               replace_once(".map(|(begin, end)| (begin as usize, end as usize))",
                            ".and(None::<(usize, usize)>)"),
               "test linux::events::tests::preedit_keeps_only_valid_utf8_cursor_offsets ... FAILED")
         probe("old Wayland IME recipients never expire without done", "test", "crates/sumie-wayland/src/ime.rs",
-    probe("skip reverse video for the selected preedit clause", "test", "src/view/paint.rs",
-          replace_once("let selected = run == 1 && cells > 0;", "let selected = false;"),
-          "test view::tests::preedit::preedit_reverses_only_the_selected_clause ... FAILED")
               replace_once("        if self.previous_recipients.len() == 4 {\n"
                            "            self.previous_recipients.pop_front();\n        }\n", ""),
               "test ime::tests::old_done_keeps_only_the_last_four_recipients ... FAILED")

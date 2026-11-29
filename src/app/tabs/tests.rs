@@ -52,7 +52,7 @@ struct TestWindow {
 
 impl FrameWindow for TestWindow {
     fn frame_slot_available(&self) -> bool {
-        false
+        true
     }
     fn arm_frame_callback(&mut self) {}
 }
@@ -189,13 +189,15 @@ fn paste_shortcut_restores_a_missing_recipient() {
 }
 
 #[test]
-fn rejected_paste_key_and_ime_commit_ring_the_input_bell() {
+fn rejected_key_and_ime_commit_ring_the_input_bell() {
     use sumie_pty::INPUT_LIMIT;
 
     let mut window = TestWindow::default();
     let config = sumie_config::Config::default();
-    let mut paste_session = session(&mut window, &config);
-    let generation = paste_session.active().text_recipient.unwrap();
+    let generation = session(&mut window, &config)
+        .active()
+        .text_recipient
+        .unwrap();
     let draws_flash = |view: &mut View| {
         view.begin_frame([], [0; 3]);
         view.end_frame(false);
@@ -204,21 +206,6 @@ fn rejected_paste_key_and_ime_commit_ring_the_input_bell() {
             .iter()
             .any(|fill| fill.color[3] != 0)
     };
-    paste_session
-        .active_mut()
-        .pane
-        .terminal
-        .write(b"\x1b[?2004h");
-    let paste = Event::ClipboardText {
-        text: "x".repeat(INPUT_LIMIT - 1),
-        generation,
-    };
-    paste_session
-        .input(paste, &mut window, false, None)
-        .unwrap();
-    assert!(draws_flash(&mut paste_session.view), "rejected paste");
-    assert!(paste_session.active().pane.pty.input_fd().is_none());
-
     let key = Event::Key {
         physical: PhysicalKey::Code(KeyCode::KeyA),
         logical: LogicalKey::Character('a'),

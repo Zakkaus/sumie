@@ -310,6 +310,7 @@ impl Session {
         if self.confirmation.is_some() {
             return self.answer_confirmation(event, window);
         }
+        let banner = banner || self.has_paste_notice();
         if let Some(action) = self.input(event, window, banner, Some(config.language()))? {
             self.apply(action, window, config)?;
         }

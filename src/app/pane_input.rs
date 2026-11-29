@@ -236,6 +236,7 @@ impl Session {
             Effect::Pane(action) => return Ok(Some(tabs::Action::Pane(action))),
             Effect::Zoom(action) => self.zoom(action)?,
             Effect::InputBell => self.view.ring_input_bell(std::time::Instant::now()),
+            Effect::PasteRejected => self.show_paste_notice(id),
             effect => apply_pane_effect(
                 pane,
                 &mut self.view,

@@ -44,13 +44,13 @@ impl<S: TimerSource> Wake<S> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::cell::Cell;
     use sumie_vt::Terminal;
 
     #[derive(Default)]
-    struct Clock {
+    pub(in crate::app) struct Clock {
         alarm: Cell<Option<Instant>>,
         registrations: Cell<u32>,
     }
