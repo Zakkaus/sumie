@@ -477,7 +477,9 @@ impl WindowOps for MacWindow {
         }
     }
 
-    fn notify(&mut self, _: Notification) {}
+    fn notify(&mut self, request: Notification) {
+        Platform::notify(request);
+    }
 
     fn set_background_effects(&mut self, _: bool, _: bool) -> bool {
         false

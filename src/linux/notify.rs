@@ -250,15 +250,10 @@ impl Connection {
 
     /// Send the request and return the serial of the call.
     fn send(&mut self, request: &Notification) -> Result<u32> {
-        // A daemon shows the summary in bold, so a body-only request still needs one.
-        let summary = if request.title.is_empty() {
-            "sumie"
-        } else {
-            &request.title
-        };
+        let (summary, body) = request.content();
         let serial = self.next_serial();
         self.socket
-            .write_all(&wire::notify(serial, summary, &request.body))?;
+            .write_all(&wire::notify(serial, summary, body))?;
         Ok(serial)
     }
 

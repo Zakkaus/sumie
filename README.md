@@ -43,7 +43,7 @@ For bash, zsh and fish login shells, sumie installs scripts under `$XDG_DATA_HOM
 
 On both platforms, the active pane's program can use OSC 52 to write up to 1 MiB of decoded data to the standard clipboard while the window has keyboard focus. On macOS the data must be UTF-8. Sumie denies OSC 52 reads. OSC 0 and OSC 2 update the window title after removing control and Unicode format characters. CSI 22 and CSI 23 save and restore it on a ten-entry stack.
 
-On Wayland, programs can send desktop notifications from panes that are not visible in a focused window. On both platforms, OSC 9;4 shows progress in the tab bar, or along the top edge of the window if only one tab is open.
+Programs can send desktop notifications with OSC 9 or 777 from panes that are not visible in a focused window. On macOS, use `sumie.app`; the first eligible notification requests system permission. A standalone executable does not send desktop notifications. On both platforms, OSC 9;4 shows progress in the tab bar, or along the top edge of the window if only one tab is open.
 
 The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. History scrolls in whole lines when search or a configuration banner is showing in the focused pane, or when `smooth = false` is set in `[scroll]` (default `true`). A wheel notch scrolls `wheel-lines` lines, set in `[scroll]` (default 3). If the program tracks the mouse, it receives wheel reports instead. Otherwise, in alternate-screen programs such as `less`, the wheel sends that many arrow keys per notch when mode 1007 is enabled (the default). Scrolling clears the selection once the view moves by a whole row.
 

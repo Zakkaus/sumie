@@ -27,6 +27,17 @@ impl Notification {
             body: clean(body, BODY_LIMIT, true),
         }
     }
+
+    /// Plain-text desktop notification content. A body-only notice uses the app name as its title.
+    #[must_use]
+    pub fn content(&self) -> (&str, &str) {
+        let title = if self.title.is_empty() {
+            "sumie"
+        } else {
+            &self.title
+        };
+        (title, &self.body)
+    }
 }
 
 /// Remove control and Unicode format characters from a single-line window title.
@@ -118,6 +129,16 @@ mod tests {
             let now = start + Duration::from_millis(ms);
             assert_eq!(gate.admit(now, &request), admitted, "{title} at {ms} ms");
         }
+    }
+
+    #[test]
+    fn desktop_content_preserves_text_and_titles_body_only_notices() {
+        let body = "第一行\nA & B";
+        let note = Notification::from_bytes(b"", body.as_bytes());
+        assert_eq!(note.content(), ("sumie", body));
+
+        let note = Notification::from_bytes(b"<Build>", body.as_bytes());
+        assert_eq!(note.content(), ("<Build>", body));
     }
 
     #[test]

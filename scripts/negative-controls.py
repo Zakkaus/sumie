@@ -197,6 +197,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
     probe("OSC title skips text cleaning", "test", "crates/sumie-vt/src/effects.rs",
           replace_once("Some(clean_title(bytes))", "Some(String::from_utf8_lossy(bytes).into_owned())"),
           "test effects::tests::osc2_strips_control_and_format_characters_from_titles ... FAILED")
+    probe("body-only notification has no title", "test", "crates/sumie-core/src/notify.rs",
+          replace_once('            "sumie"\n', '            ""\n'),
+          "test notify::tests::desktop_content_preserves_text_and_titles_body_only_notices ... FAILED")
     probe("reduced motion still scrolls smoothly", "test", "src/app/scroll.rs",
           replace_once("        if !smooth() {\n", "        if !smooth() && false {\n"),
           "test app::scroll::tests::reduced_motion_routes_wheel_to_stepped_scrolling_and_stops_coasting ... FAILED")

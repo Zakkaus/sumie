@@ -1,14 +1,26 @@
 //! The native window and the conversion of its winit events. Pointer positions stay in
 //! backing pixels; the binary maps them to the grid without passing through points.
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::{
+        Arc, Once,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::Instant,
+};
 
-use objc2::MainThreadMarker;
+use block2::RcBlock;
+use objc2::{MainThreadMarker, rc::autoreleasepool, runtime::Bool};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace};
-use objc2_foundation::{NSNumber, ns_string};
+use objc2_foundation::{NSBundle, NSError, NSNumber, NSString, NSUUID, ns_string};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
+    UNUserNotificationCenter,
+};
 use sumie_core::{
     KeyModifiers,
     mouse::{Button, MousePhase},
+    notify::Notification,
 };
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
@@ -122,6 +134,42 @@ impl Platform {
         self.0.set_title(title);
     }
 
+    /// Submit an admitted notice without waiting for authorization or delivery.
+    pub fn notify(notification: Notification) {
+        static REQUEST: Once = Once::new();
+        static AUTHORIZED: AtomicBool = AtomicBool::new(false);
+
+        if AUTHORIZED.load(Relaxed) {
+            post_notification(&notification);
+            return;
+        }
+
+        // Keep only the first notice while macOS waits for the authorization decision.
+        REQUEST.call_once(|| {
+            let bundle = NSBundle::mainBundle();
+            // The notification center can raise an exception without a bundle identity.
+            if bundle.bundleIdentifier().is_none()
+                || !bundle.bundlePath().hasSuffix(ns_string!(".app"))
+            {
+                log_notification_unavailable("no application bundle");
+                return;
+            }
+            let completion = RcBlock::new(move |granted: Bool, error: *mut NSError| {
+                if !error.is_null() || !granted.as_bool() {
+                    log_notification_unavailable("authorization denied or unavailable");
+                    return;
+                }
+                autoreleasepool(|_| post_notification(&notification));
+                AUTHORIZED.store(true, Relaxed);
+            });
+            UNUserNotificationCenter::currentNotificationCenter()
+                .requestAuthorizationWithOptions_completionHandler(
+                    UNAuthorizationOptions::Alert,
+                    &completion,
+                );
+        });
+    }
+
     pub fn set_cursor_text(&self, text: bool) {
         self.0.set_cursor(if text {
             CursorIcon::Text
@@ -176,6 +224,30 @@ impl Platform {
             done();
         });
     }
+}
+
+fn post_notification(notification: &Notification) {
+    let (title, body) = notification.content();
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(title));
+    content.setBody(&NSString::from_str(body));
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSUUID::UUID().UUIDString(),
+        &content,
+        None,
+    );
+    let completion = RcBlock::new(|error: *mut NSError| {
+        if !error.is_null() {
+            log_notification_unavailable("delivery failed");
+        }
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .addNotificationRequest_withCompletionHandler(&request, Some(&completion));
+}
+
+fn log_notification_unavailable(reason: &'static str) {
+    static LOGGED: Once = Once::new();
+    LOGGED.call_once(|| tracing::debug!(reason, "desktop notifications are unavailable"));
 }
 
 fn screen_number(screen: &NSScreen) -> Option<u32> {
