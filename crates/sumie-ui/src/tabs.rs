@@ -41,6 +41,7 @@ pub struct TabMeasurement {
 struct Slot {
     end: u32,
     number: u32,
+    title: u32,
     activity: bool,
     progress: Option<Progress>,
 }
@@ -140,6 +141,7 @@ impl Sizing {
             Slot {
                 end,
                 number: tab.number,
+                title: tab.title,
                 activity: tab.activity && visible.start + slot != self.active,
                 progress: tab.progress,
             }
@@ -279,7 +281,7 @@ impl TabLayout {
         label
     }
 
-    /// The title starts after the number and any visible activity dot.
+    /// Single-line title slot: truncate at a shaping cluster and show the full title on hover.
     ///
     /// # Panics
     /// The index must be in `visible()`.
@@ -299,6 +301,31 @@ impl TabLayout {
             label.size[0] - skip,
             label.size[1],
         )
+    }
+
+    /// Whether the shaped title exceeds its slot, even if there is no room for an ellipsis.
+    ///
+    /// # Panics
+    /// The index must be in `visible()`.
+    #[must_use]
+    pub fn title_is_truncated(&self, index: usize) -> bool {
+        self.slot(index).title > self.title(index).size[0]
+    }
+
+    /// Maximum bounds and padding for the tooltip below a visible title slot, in device pixels.
+    ///
+    /// # Panics
+    /// The index must be in `visible()`.
+    #[must_use]
+    pub fn tooltip_bounds(&self, index: usize, advance: u32) -> (PixelRect, u32) {
+        let pad = self.px(tokens::BAR_INSET);
+        let gap = self.px(tokens::ITEM_GAP).min(self.remaining_height);
+        let width = advance.saturating_add(2 * pad).min(self.width);
+        let x = self.title(index).origin[0]
+            .cast_unsigned()
+            .min(self.width - width);
+        let y = self.height + gap;
+        (rect(x, y, width, self.remaining_height - gap), pad)
     }
 
     fn dot(&self, index: usize, label: PixelRect) -> Option<PixelRect> {

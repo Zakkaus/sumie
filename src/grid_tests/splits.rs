@@ -190,6 +190,7 @@ const TEST_STRIP: ChromeLayer<'static> = ChromeLayer {
     fills: &[fill([0, 0], [WIDTH, 4], WHITE)],
     glyphs: &[],
     text_background: BLACK,
+    overlay_text: None,
     atlas: [
         AtlasUpload {
             width: 1,

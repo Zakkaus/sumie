@@ -1,3 +1,8 @@
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
 use sumie_render::{Renderer, Rgba, wgpu};
 use sumie_ui::TabHit;
 use sumie_vt::Terminal;
@@ -14,6 +19,7 @@ pub(super) fn assert_tab_bar(renderer: &mut Renderer, device: &wgpu::Device, que
     let mut view = View::new(150, [480, 128], DEVICE, font, &config.colors, [0; 2]).unwrap();
     let target = renderer.create_offscreen(DEVICE);
     let size = view.size();
+    let now = Instant::now();
     let mut vt = Terminal::new(size.cols, size.rows).unwrap();
     let mut close = None;
     let mut new = None;
@@ -45,7 +51,7 @@ pub(super) fn assert_tab_bar(renderer: &mut Renderer, device: &wgpu::Device, que
         let snapshot = vt.render_snapshot().unwrap();
         let labels = [(title, true, None), ("shell", true, None)];
         view.build(&snapshot, None, &[], None, true);
-        view.draw_tabs(labels.into_iter().take(count), count - 1, &snapshot);
+        view.draw_tabs(labels.into_iter().take(count), count - 1, &snapshot, now);
         if hover == Some(TabHit::Close(0)) {
             assert_eq!(
                 view.tab_hit(close.unwrap()),
@@ -83,6 +89,113 @@ pub(super) fn assert_tab_bar(renderer: &mut Renderer, device: &wgpu::Device, que
             assert_grid_origin(&view, &snapshot, top);
         }
     }
+}
+
+#[test]
+fn truncated_tab_tooltip_shows_after_delay_and_hides_on_leave() {
+    let Some((device, queue)) = super::gpu_device(sumie_render::backends()) else {
+        return;
+    };
+    let mut renderer = Renderer::new(&device, &queue);
+    let ascii = "A long title with several words. ".repeat(10);
+    let cjk = "編譯器建置記錄：京都、日本語、繁體中文。 ".repeat(10);
+    for (name, bg, title) in [
+        ("dark", [27, 24, 34], &ascii),
+        ("light", [236, 231, 228], &ascii),
+        ("cjk", [27, 24, 34], &cjk),
+    ] {
+        check_tooltip(&mut renderer, &device, &queue, name, bg, title);
+    }
+}
+
+fn check_tooltip(
+    renderer: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    name: &str,
+    bg: [u8; 3],
+    title: &str,
+) {
+    const DEVICE: [u32; 2] = [600, 220];
+    let config = sumie_config::Config::default();
+    let font = FontSettings::from_config(config.font).unwrap();
+    let mut view = View::new(150, [480, 176], DEVICE, font, &config.colors, [0; 2]).unwrap();
+    view.set_tab_count(2).unwrap();
+    let target = renderer.create_offscreen(DEVICE);
+    let size = view.size();
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    vt.set_colors([100; 3], bg, None, &[[0; 3]; 16]).unwrap();
+    let snapshot = vt.render_snapshot().unwrap();
+    view.build(&snapshot, None, &[], None, true);
+    let draw = |view: &mut View, now| {
+        view.draw_tabs(
+            [(title, false, None), ("sh", false, None)].into_iter(),
+            1,
+            &snapshot,
+            now,
+        );
+        renderer.upload_atlas(&view.atlas());
+        view.atlas_uploaded();
+        renderer.draw(&view.draw_list(true), &target);
+        view.frame_presented();
+        super::readback(device, queue, target.texture())
+    };
+    let shown = tooltip_frames(&mut view, draw, DEVICE[0]);
+    if let Some(dir) = std::env::var_os("SUMIE_RENDER_ARTIFACT_DIR") {
+        let path = PathBuf::from(dir).join(format!("tooltip-{name}.png"));
+        super::save_pixels(&path, DEVICE, &shown);
+    }
+}
+
+fn tooltip_frames(
+    view: &mut View,
+    mut draw: impl FnMut(&mut View, Instant) -> Vec<u8>,
+    width: u32,
+) -> Vec<u8> {
+    let body = (width * 53 * 4) as usize;
+    let normal = draw(view, Instant::now());
+    let long_tab = Some(Position::SurfaceLogical(40.0, 16.0));
+    view.set_tab_pointer(long_tab);
+    let started = Instant::now();
+    let hovered = draw(view, started);
+    assert_eq!(hovered[body..], normal[body..]);
+    let deadline = view
+        .tab_tooltip_deadline()
+        .expect("long title arms hover deadline");
+    assert!(deadline >= started + sumie_ui::TAB_TOOLTIP_DELAY);
+    view.set_tab_pointer(None);
+    assert!(
+        view.tab_tooltip_deadline().is_none(),
+        "leave cancels pending tooltip"
+    );
+    assert_eq!(draw(view, deadline)[body..], normal[body..]);
+
+    view.set_tab_pointer(long_tab);
+    draw(view, Instant::now());
+    let deadline = view.tab_tooltip_deadline().unwrap();
+    let before = deadline.checked_sub(Duration::from_nanos(1)).unwrap();
+    let early = draw(view, before);
+    assert_eq!(early[body..], normal[body..], "tooltip appeared early");
+    let shown = draw(view, deadline);
+    assert!(
+        view.tab_tooltip_deadline().is_none(),
+        "shown tooltip stops timer"
+    );
+    let lower = (width * 100 * 4) as usize;
+    assert_ne!(shown[lower..], normal[lower..], "long title did not wrap");
+    view.set_tab_pointer(None);
+    assert_eq!(
+        draw(view, deadline)[body..],
+        normal[body..],
+        "tooltip stayed after leave"
+    );
+    view.set_tab_pointer(Some(Position::SurfaceLogical(240.0, 16.0)));
+    assert_eq!(draw(view, deadline)[body..], normal[body..]);
+    assert!(
+        view.tab_tooltip_deadline().is_none(),
+        "short title armed tooltip"
+    );
+    shown
 }
 
 fn presented_buttons(view: &View, close_visible: bool) -> [Position; 2] {

@@ -117,6 +117,14 @@ impl App {
                     session.active_mut().frame_dirty = true;
                 }
             }
+            #[cfg(target_os = "macos")]
+            Event::PointerLeft => {
+                if let Some(session) = &mut self.session
+                    && session.view.set_tab_pointer(None)
+                {
+                    session.active_mut().frame_dirty = true;
+                }
+            }
             Event::Configured {
                 activated,
                 suspended,

@@ -389,7 +389,9 @@ impl Session {
         active.frame_dirty |= self.view.preedit_graphemes != mode;
         self.view.preedit_graphemes = mode;
         let cursor_hidden = window.cursor_hidden(active.id);
+        let tooltip = self.view.tab_tooltip_deadline();
         let dirty = self.view.input_bell_dirty()
+            || tooltip.is_some_and(|at| Instant::now() >= at)
             || !self.pane_pointer.layout_is_presented(tab)
             || tab
                 .layout

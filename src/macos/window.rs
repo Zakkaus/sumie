@@ -179,6 +179,7 @@ impl MacWindow {
                 position: device_px(pointer.position),
                 modifiers: pointer.modifiers,
             }),
+            Native::PointerLeft => self.push(Event::PointerLeft),
             Native::Pointer(pointer) => {
                 let event = self.pointer(pointer);
                 self.push(Event::Pointer(event));

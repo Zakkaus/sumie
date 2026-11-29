@@ -258,6 +258,10 @@ impl Input {
                 self.entering = true;
                 return None;
             }
+            WindowEvent::CursorLeft { .. } => {
+                self.entering = false;
+                Event::PointerLeft
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.position = [position.x, position.y];
                 if std::mem::take(&mut self.entering) {

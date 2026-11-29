@@ -201,13 +201,7 @@ fn snapshot(backends: wgpu::Backends, artifact_dir: Option<&Path>) {
         let pixels = readback(&device, &queue, target.texture());
         assert_grid(&pixels, grays);
         if let (None, Some(dir)) = (setting, artifact_dir) {
-            let file = std::fs::File::create(dir.join("grid.png")).unwrap();
-            let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), WIDTH, HEIGHT);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-            let mut writer = encoder.write_header().unwrap();
-            writer.write_image_data(&pixels).unwrap();
-            writer.finish().unwrap();
+            save_pixels(&dir.join("grid.png"), [WIDTH, HEIGHT], &pixels);
         }
     }
     attributes::assert_decorations(&mut renderer, &device, &queue);
@@ -221,6 +215,16 @@ fn snapshot(backends: wgpu::Backends, artifact_dir: Option<&Path>) {
     #[cfg(target_os = "linux")]
     tabs::assert_tab_bar(&mut renderer, &device, &queue);
     assert_cursor_shapes(&mut renderer, &device, &queue, &target);
+}
+
+fn save_pixels(path: &Path, [width, height]: [u32; 2], pixels: &[u8]) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(pixels).unwrap();
+    writer.finish().unwrap();
 }
 
 #[cfg(target_os = "linux")]

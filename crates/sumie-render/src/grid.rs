@@ -93,9 +93,11 @@ pub struct Fill {
 #[derive(Clone, Copy)]
 pub struct ChromeLayer<'a> {
     pub fills: &'a [Fill],
-    /// Cell ownership does not apply to chrome; all masks use `text_background` for contrast.
+    /// Cell ownership does not apply to chrome; masks use the supplied background for contrast.
     pub glyphs: &'a [GlyphQuad],
     pub text_background: Rgba,
+    /// First glyph and background of an overlay drawn with the same atlas.
+    pub overlay_text: Option<(usize, Rgba)>,
     pub atlas: [AtlasUpload<'a>; 2],
 }
 
@@ -291,8 +293,15 @@ impl ChromeLayer<'_> {
         let (fills, glyphs) = bytes.split_at(self.fills.len() * size_of::<Instance>());
         write_fills(fills, self.fills);
         let mut write = instance_writer(glyphs);
-        for glyph in self.glyphs {
+        let (offset, background) = self
+            .overlay_text
+            .unwrap_or((self.glyphs.len(), self.text_background));
+        let (base, overlay) = self.glyphs.split_at(offset);
+        for glyph in base {
             write(Instance::glyph(glyph, self.text_background));
+        }
+        for glyph in overlay {
+            write(Instance::glyph(glyph, background));
         }
     }
 }

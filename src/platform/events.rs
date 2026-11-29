@@ -119,6 +119,8 @@ pub(crate) enum Event {
         position: Position,
         modifiers: Modifiers,
     },
+    #[cfg(target_os = "macos")]
+    PointerLeft,
     Pointer(PointerEvent),
     /// Replace the composition overlay; an empty text clears it.
     ImePreedit {

@@ -1,17 +1,24 @@
 //! Measure and draw tab chrome in its own atlas; hit-test only the presented strip.
 
+use std::{borrow::Cow, time::Instant};
+
 use sumie_core::notify::Progress;
-use sumie_font::{FontError, FontOptions, FontSystem, TextGlyph, TextRun};
+use sumie_font::{FontError, FontOptions, FontSystem, TextRun};
 use sumie_render::{AtlasRect, ChromeLayer, Fill, GlyphQuad, PixelRect, Rgba};
 use sumie_ui::{
-    LABEL_FAMILY, LABEL_PX, LABEL_WEIGHT, NUMBER_FAMILY, NUMBER_PX, TabHit, TabLayout,
-    TabMeasurement, TabPalette, tab_bar_height,
+    LABEL_FAMILY, LABEL_PX, LABEL_WEIGHT, NUMBER_FAMILY, NUMBER_PX, Palette, TAB_TOOLTIP_DELAY,
+    TabHit, TabLayout, TabMeasurement, TabPalette, tab_bar_height,
 };
 use sumie_vt::Snapshot;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
-    FontErrors, Glyphs, View, attributes::glyph_quad, collect_dirty, overlays::Mask, rgba, upload,
+    FontErrors, Glyphs, View,
+    attributes::glyph_quad,
+    collect_dirty,
+    edge::{draw_tab_tooltip, tab_ink},
+    overlays::Mask,
+    rgba, upload,
 };
 use crate::{Result, platform::Position};
 
@@ -22,6 +29,7 @@ pub(super) struct Tabs {
     paint: Option<TabPaint>,
     pointer: Option<Position>,
     presented: Option<TabPlacement>,
+    tooltip: Option<(usize, Instant)>,
 }
 
 impl Default for Tabs {
@@ -33,6 +41,7 @@ impl Default for Tabs {
             paint: None,
             pointer: None,
             presented: None,
+            tooltip: None,
         }
     }
 }
@@ -43,14 +52,19 @@ struct TabPlacement {
     size: [u32; 2],
     active: usize,
     hover: Option<TabHit>,
+    tooltip: Option<usize>,
 }
 
 impl TabPlacement {
     fn hovered_tab(&self) -> Option<usize> {
-        match self.hover {
-            Some(TabHit::Tab(index) | TabHit::Close(index)) => Some(index),
-            _ => None,
-        }
+        tab_index(self.hover)
+    }
+}
+
+fn tab_index(hit: Option<TabHit>) -> Option<usize> {
+    match hit {
+        Some(TabHit::Tab(index) | TabHit::Close(index)) => Some(index),
+        _ => None,
     }
 }
 
@@ -78,6 +92,7 @@ struct TabPaint {
     scratch: String,
     frame: Option<(TabPlacement, TabPalette)>,
     fills: Vec<Fill>,
+    overlay_text: Option<(usize, Rgba)>,
 }
 
 impl Tabs {
@@ -95,6 +110,7 @@ impl Tabs {
             fills: &paint.fills,
             glyphs: &paint.glyphs.quads,
             text_background: palette.surface,
+            overlay_text: paint.overlay_text,
             atlas: upload(&paint.font, &paint.dirty),
         })
     }
@@ -105,6 +121,13 @@ impl Tabs {
             .paint
             .as_ref()
             .and_then(|paint| paint.frame.as_ref().map(|(placement, _)| placement.clone()));
+        let hover = self
+            .presented
+            .as_ref()
+            .and_then(|p| p.hovered_tab().filter(|&i| p.layout.title_is_truncated(i)));
+        if hover != self.tooltip.map(|(index, _)| index) {
+            self.tooltip = hover.map(|index| (index, Instant::now() + TAB_TOOLTIP_DELAY));
+        }
         if let Some(paint) = &mut self.paint {
             paint.font.clear_dirty_regions();
             paint.dirty.iter_mut().for_each(Vec::clear);
@@ -143,6 +166,7 @@ impl View {
     /// A layout change must not turn a hit on old chrome into an action on a different tab.
     pub(crate) fn reset_hits(&mut self) {
         self.tabs.presented = None;
+        self.tabs.tooltip = None;
         if let Some(paint) = &mut self.tabs.paint {
             paint.frame = None;
         }
@@ -159,6 +183,13 @@ impl View {
     /// Returns whether the built frame needs a hover repaint.
     pub(crate) fn set_tab_pointer(&mut self, position: Option<Position>) -> bool {
         self.tabs.pointer = position;
+        if let Some((index, _)) = self.tabs.tooltip
+            && self.tabs.presented.as_ref().and_then(|shown| {
+                tab_index(position.and_then(|p| shown.layout.hit(self.window_pixel(p))))
+            }) != Some(index)
+        {
+            self.tabs.tooltip = None;
+        }
         self.tabs
             .paint
             .as_ref()
@@ -167,6 +198,11 @@ impl View {
                 let hover = position.and_then(|p| placement.layout.hit(self.window_pixel(p)));
                 hover != placement.hover
             })
+    }
+
+    pub(crate) fn tab_tooltip_deadline(&self) -> Option<Instant> {
+        let (index, at) = self.tabs.tooltip?;
+        (self.tabs.presented.as_ref()?.tooltip != Some(index)).then_some(at)
     }
 
     /// Includes the reserved close area, even before the hover frame reveals the button.
@@ -198,6 +234,7 @@ impl View {
         titles: impl Iterator<Item = (&'a str, bool, Option<Progress>)>,
         active: usize,
         snapshot: &Snapshot,
+        now: Instant,
     ) {
         let scale = self.scale_units();
         let pointer = self.tabs.pointer.map(|p| self.window_pixel(p));
@@ -217,35 +254,37 @@ impl View {
             rgba(snapshot.ansi_red),
         );
         // Paint follows the new layout; actions continue to use only the presented placement.
-        let hit = |layout: &TabLayout| pointer.and_then(|point| layout.hit(point));
-        let placement = match &paint.frame {
-            Some((previous, previous_palette))
-                if !measured && previous.size == self.device && previous.active == active =>
-            {
-                let hover = hit(&previous.layout);
-                if !shaped && previous.hover == hover && *previous_palette == palette {
-                    return;
-                }
-                TabPlacement {
-                    hover,
-                    ..previous.clone()
-                }
-            }
-            _ => {
-                let Some(layout) = TabLayout::new(self.device, scale, active, &paint.measurements)
-                else {
-                    paint.frame = None;
-                    return;
-                };
-                TabPlacement {
-                    hover: hit(&layout),
-                    layout,
-                    size: self.device,
-                    active,
-                }
-            }
+        let previous = paint
+            .frame
+            .as_ref()
+            .filter(|(p, _)| !measured && p.size == self.device && p.active == active);
+        let layout = if let Some((frame, _)) = previous {
+            Cow::Borrowed(&frame.layout)
+        } else if let Some(layout) = TabLayout::new(self.device, scale, active, &paint.measurements)
+        {
+            Cow::Owned(layout)
+        } else {
+            paint.frame = None;
+            return;
         };
-        paint.build(placement, palette, &mut self.font_errors);
+        let hover = pointer.and_then(|point| layout.hit(point));
+        let tooltip = self.tabs.tooltip.and_then(|(index, at)| {
+            (now >= at && tab_index(hover) == Some(index) && layout.title_is_truncated(index))
+                .then_some(index)
+        });
+        let unchanged =
+            previous.is_some_and(|(p, c)| (p.hover, p.tooltip, *c) == (hover, tooltip, palette));
+        if !shaped && unchanged {
+            return;
+        }
+        let placement = TabPlacement {
+            layout: layout.into_owned(),
+            size: self.device,
+            active,
+            hover,
+            tooltip,
+        };
+        paint.build(placement, palette, self.palette, &mut self.font_errors);
     }
 }
 
@@ -271,6 +310,7 @@ impl TabPaint {
             scratch: String::new(),
             frame: None,
             fills: Vec::new(),
+            overlay_text: None,
         })
     }
 
@@ -310,7 +350,13 @@ impl TabPaint {
         (measured, shaped)
     }
 
-    fn build(&mut self, placement: TabPlacement, palette: TabPalette, errors: &mut FontErrors) {
+    fn build(
+        &mut self,
+        placement: TabPlacement,
+        palette: TabPalette,
+        theme: Palette,
+        errors: &mut FontErrors,
+    ) {
         self.glyphs.quads.clear();
         self.fills.clear();
         placement
@@ -319,6 +365,21 @@ impl TabPaint {
         for index in placement.layout.visible() {
             self.draw_label(index, &placement, palette, errors);
         }
+        let first = self.glyphs.quads.len();
+        self.overlay_text = placement.tooltip.and_then(|index| {
+            let fill = draw_tab_tooltip(
+                &mut self.font,
+                errors,
+                &mut self.glyphs,
+                &self.labels[index].run,
+                placement
+                    .layout
+                    .tooltip_bounds(index, self.measurements[index].title),
+                theme,
+            )?;
+            self.fills.push(fill);
+            Some((first, fill.color))
+        });
         collect_dirty(&self.font, &mut self.dirty);
         self.frame = Some((placement, palette));
     }
@@ -437,35 +498,11 @@ impl TabLabel {
         }
         let (prefix, suffix_x, _) = self.run.fit(width, ellipsis);
         self.ink.clear();
-        cache_ink(font, errors, &mut self.ink, prefix, 0);
+        self.ink.extend(tab_ink(font, errors, prefix, 0));
         if let Some(x) = suffix_x {
-            cache_ink(font, errors, &mut self.ink, &ellipsis.glyphs, x);
+            self.ink.extend(tab_ink(font, errors, &ellipsis.glyphs, x));
         }
         self.fit = Some(width);
-    }
-}
-
-fn cache_ink(
-    font: &mut FontSystem,
-    errors: &mut FontErrors,
-    ink: &mut Vec<GlyphQuad>,
-    run: &[TextGlyph],
-    offset: i32,
-) {
-    for glyph in run {
-        match font.rasterize(glyph.key) {
-            Ok(image) if image.rect.width != 0 && image.rect.height != 0 => {
-                ink.push(glyph_quad(
-                    image,
-                    glyph.key.is_color(),
-                    [glyph.x + offset, glyph.y],
-                    [0, 0],
-                    [0; 4],
-                ));
-            }
-            Ok(_) => (),
-            Err(error) => errors.warn(&error),
-        }
     }
 }
 

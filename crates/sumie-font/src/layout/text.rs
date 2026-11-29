@@ -54,6 +54,30 @@ impl TextRun {
             ceil_width(advance + suffix.advance),
         )
     }
+
+    /// Wrap without reshaping, breaking only between complete shaping clusters. Each line
+    /// includes the device-pixel advance to subtract from its glyph origins.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "run advance is bounded during shaping"
+    )]
+    pub fn wrapped_lines(&self, width: u32) -> impl Iterator<Item = (&[TextGlyph], i32)> {
+        let mut clusters = self.clusters.as_slice();
+        let (mut x, mut start) = (0.0_f64, 0);
+        std::iter::from_fn(move || {
+            if clusters.is_empty() {
+                return None;
+            }
+            let count = clusters
+                .partition_point(|&(end, _)| end - x <= f64::from(width))
+                .max(1);
+            let (next_x, end) = clusters[count - 1];
+            let line = (&self.glyphs[start..end], x.round() as i32);
+            clusters = &clusters[count..];
+            (x, start) = (next_x, end);
+            Some(line)
+        })
+    }
 }
 
 #[expect(

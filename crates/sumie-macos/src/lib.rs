@@ -54,6 +54,7 @@ pub enum Event {
     /// focus with any held.
     ModifiersChanged(sumie_core::KeyModifiers),
     PointerEntered(Pointer),
+    PointerLeft,
     Pointer(Pointer),
     /// An input-method event; the window decides which composition owns it.
     Ime(ime::Ime),

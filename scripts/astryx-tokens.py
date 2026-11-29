@@ -72,6 +72,7 @@ def main():
         lines.append(f"pub(super) const {key}: u32 = {value};")
     lines += ["pub const LABEL_PX: f32 = 12.5;", "pub const LABEL_WEIGHT: u16 = 400;",
               "pub const NUMBER_PX: f32 = 11.0;", "pub const SEARCH_COLUMNS: u32 = 42;"]
+    lines.append("pub const TAB_TOOLTIP_DELAY: std::time::Duration = std::time::Duration::from_millis(500);")
     lines += ["", "// Sumie-local tints for chrome derived from the terminal colors."]
     for key, value in {"LINK_HINT_ALPHA": 128, "TAB_SURFACE_LIGHT_ALPHA": 10,
                        "TAB_SURFACE_DARK_ALPHA": 56, "TAB_LABEL_ALPHA": 128,

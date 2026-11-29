@@ -1,11 +1,12 @@
-//! Progress along the top edge of the window while a single tab hides the strip.
+//! Noninteractive overlays anchored to the top edge or tab strip.
 
 use sumie_core::notify::Progress;
-use sumie_render::{Fill, PixelRect};
-use sumie_ui::{TabPalette, progress_bar};
+use sumie_font::{FontSystem, TextGlyph, TextRun};
+use sumie_render::{Fill, GlyphQuad, PixelRect};
+use sumie_ui::{Palette, TabPalette, progress_bar};
 use sumie_vt::Snapshot;
 
-use super::{View, rgba};
+use super::{FontErrors, Glyphs, View, attributes::glyph_quad, overlays::Mask, rgba};
 
 impl View {
     /// Call after composing the terminal panes. The bar lies over the first device pixels without
@@ -37,6 +38,65 @@ impl View {
             clear_of(fill, overlays.into_iter().flatten(), &mut self.fills);
         }
     }
+}
+
+pub(super) fn draw_tab_tooltip(
+    font: &mut FontSystem,
+    errors: &mut FontErrors,
+    glyphs: &mut Glyphs,
+    title: &TextRun,
+    (mut bounds, pad): (PixelRect, u32),
+    palette: Palette,
+) -> Option<Fill> {
+    let height = font.metrics().height;
+    let lines = bounds.size[1].saturating_sub(2 * pad) / height;
+    let width = bounds.size[0].saturating_sub(2 * pad);
+    if lines == 0 || width == 0 {
+        return None;
+    }
+    let [x, y] = bounds.origin.map(|coord| coord + pad.cast_signed());
+    let mut bottom = y;
+    for (line, offset) in title.wrapped_lines(width).take(lines as usize) {
+        glyphs.cover = Some(Mask::Inside(PixelRect {
+            origin: [x, bottom],
+            size: [width, height],
+        }));
+        for mut ink in tab_ink(font, errors, line, x - offset) {
+            ink.dest.origin[1] += bottom;
+            ink.color = palette.selected;
+            glyphs.push(ink);
+        }
+        bottom += height.cast_signed();
+    }
+    bounds.size[1] = (bottom - y).cast_unsigned() + 2 * pad;
+    Some(Fill {
+        rect: bounds,
+        color: palette.surface,
+    })
+}
+
+pub(super) fn tab_ink<'a>(
+    font: &'a mut FontSystem,
+    errors: &'a mut FontErrors,
+    glyphs: &'a [TextGlyph],
+    offset: i32,
+) -> impl Iterator<Item = GlyphQuad> + 'a {
+    glyphs
+        .iter()
+        .filter_map(move |glyph| match font.rasterize(glyph.key) {
+            Ok(image) if image.rect.width != 0 && image.rect.height != 0 => Some(glyph_quad(
+                image,
+                glyph.key.is_color(),
+                [glyph.x + offset, glyph.y],
+                [0, 0],
+                [0; 4],
+            )),
+            Ok(_) => None,
+            Err(error) => {
+                errors.warn(&error);
+                None
+            }
+        })
 }
 
 /// Push `fill` minus the horizontal spans where an overlay reaches into its rows.

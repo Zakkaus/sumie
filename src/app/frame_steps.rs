@@ -136,7 +136,13 @@ impl<G> App<G> {
                     Instant::now(),
                 )
             })
-            .and_then(Session::snapshot_deadline);
+            .and_then(|session| {
+                session
+                    .snapshot_deadline()
+                    .into_iter()
+                    .chain(session.view.tab_tooltip_deadline())
+                    .min()
+            });
         retry
             .into_iter()
             .chain(paced)

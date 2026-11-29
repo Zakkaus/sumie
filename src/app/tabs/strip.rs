@@ -30,6 +30,7 @@ impl Session {
             }),
             active,
             snapshot,
+            std::time::Instant::now(),
         );
     }
 }

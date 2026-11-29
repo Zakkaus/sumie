@@ -57,6 +57,21 @@ fn tabs_shrink_evenly_regardless_of_title_width() {
 }
 
 #[test]
+fn title_overflow_distinguishes_exact_fit_and_no_title_space() {
+    let measure = |title| TabMeasurement {
+        number: 8,
+        title,
+        activity: false,
+        progress: None,
+    };
+    let layout = |width, title| TabLayout::new([width, 120], 120, 0, &[measure(title); 2]).unwrap();
+    let width = layout(500, 0).title(0).size[0];
+    assert!(!layout(500, width).title_is_truncated(0));
+    assert!(layout(500, width + 1).title_is_truncated(0));
+    assert!(layout(33, 1).title_is_truncated(0));
+}
+
+#[test]
 fn overflow_keeps_active_and_plus_in_view() {
     let tabs = [TabMeasurement {
         number: 17,
