@@ -146,12 +146,12 @@ pub(crate) struct Face {
     pub ppem: f32,
     pub baseline: i32,
     pub synthetic: FontStyle,
-    pub colr: RefCell<HashMap<GlyphId, bool>>,
+    pub colr: RefCell<HashMap<GlyphId, u32>>,
 }
 
 impl Face {
-    pub fn has_color(&self, glyph: GlyphId) -> bool {
-        if self.has_colr(glyph) {
+    pub fn has_color(&self, glyph: GlyphId, size: [u32; 2]) -> bool {
+        if self.has_colr(glyph, size) {
             return true;
         }
         #[cfg(target_os = "linux")]
@@ -167,16 +167,17 @@ impl Face {
         }
     }
 
-    pub fn has_colr(&self, glyph: GlyphId) -> bool {
+    pub fn has_colr(&self, glyph: GlyphId, [width, height]: [u32; 2]) -> bool {
         let glyphs = self.font.color_glyphs();
         if glyphs.is_empty() {
             return false;
         }
-        *self.colr.borrow_mut().entry(glyph).or_insert_with(|| {
-            glyphs
-                .get(glyph)
-                .is_some_and(|paint| crate::raster::colr::supported(&self.font, &paint))
-        })
+        let budget = *self.colr.borrow_mut().entry(glyph).or_insert_with(|| {
+            glyphs.get(glyph).map_or(0, |paint| {
+                crate::raster::colr::pixel_budget(&self.font, &paint)
+            })
+        });
+        budget != 0 && u64::from(width) * u64::from(height) <= u64::from(budget)
     }
 
     pub fn matches(&self, matched: &Match, regular_weight: Option<Weight>) -> bool {

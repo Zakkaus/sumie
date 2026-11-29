@@ -58,7 +58,7 @@ impl Rasterizer {
         }
         let face = faces.get(key.face.0).ok_or(FontError::UnknownFace)?;
         if key.is_color() {
-            if face.has_colr(key.glyph) {
+            if face.has_colr(key.glyph, [key.color_width, metrics.height]) {
                 return colr::draw(self, &face.font, key, metrics.height, atlas);
             }
             #[cfg(target_os = "macos")]

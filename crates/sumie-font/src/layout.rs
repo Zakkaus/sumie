@@ -356,10 +356,16 @@ impl Segment<'_> {
                 .get(end)
                 .map_or(end_column, |next| input[next.cluster as usize].column);
             let cells = next_column - cell.column;
+            let color_width = cells.max(1) * self.metrics.width;
             let anchor = (cell.column * self.metrics.width).cast_signed();
             let centered = cell.width == 2 || cell.continuation;
             let (ppem, dx) = if centered {
-                self.fit_cluster(cell, &infos[start..end], &positions[start..end])?
+                self.fit_cluster(
+                    cell,
+                    &infos[start..end],
+                    &positions[start..end],
+                    color_width,
+                )?
             } else {
                 (self.face.ppem, 0)
             };
@@ -371,8 +377,8 @@ impl Segment<'_> {
             for (info, pos) in infos[start..end].iter().zip(&positions[start..end]) {
                 let id = GlyphId::new(info.glyph_id);
                 let mut key = GlyphKey::new(cell.face, id, ppem);
-                if self.face.has_color(id) {
-                    key.color_width = cells.max(1) * self.metrics.width;
+                if self.face.has_color(id, [color_width, self.metrics.height]) {
+                    key.color_width = color_width;
                 }
                 let (x, y) = if key.is_color() {
                     (anchor, 0)
@@ -408,13 +414,14 @@ impl Segment<'_> {
         cell: &Input,
         infos: &[GlyphInfo],
         positions: &[GlyphPosition],
+        color_width: u32,
     ) -> Result<(f32, i32), FontError> {
         let width = (u32::from(cell.width) * self.metrics.width) as f32;
         let height = self.metrics.height as f32;
         let mut ppem = self.face.ppem;
         let baseline = self.face.baseline as f32;
         let bounds = loop {
-            let bounds = self.ink_bounds(cell.face, ppem, infos, positions)?;
+            let bounds = self.ink_bounds(cell.face, ppem, infos, positions, color_width)?;
             // Hinting and whole-pixel mask rounding can keep the ink oversized after a reduction.
             let fit = fit_axis(bounds.width(), width)
                 .min(fit_axis(-bounds.min.y, baseline))
@@ -448,6 +455,7 @@ impl Segment<'_> {
         ppem: f32,
         infos: &[GlyphInfo],
         positions: &[GlyphPosition],
+        color_width: u32,
     ) -> Result<Bounds, FontError> {
         let scale = ppem / f32::from(self.face.font.units_per_em());
         let mut pen = 0;
@@ -460,7 +468,10 @@ impl Segment<'_> {
             let key = GlyphKey::new(face, GlyphId::new(info.glyph_id), ppem);
             let (left, top, width, height) = if let Some(mask) = self.atlas.get(key) {
                 (mask.left, mask.top, mask.rect.width, mask.rect.height)
-            } else if self.face.has_color(key.glyph) {
+            } else if self
+                .face
+                .has_color(key.glyph, [color_width, self.metrics.height])
+            {
                 continue;
             } else {
                 let (_, mask) = self.rasterizer.prepare(self.face, key)?;

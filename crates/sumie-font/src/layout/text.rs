@@ -152,8 +152,9 @@ impl Layout {
                     let x = output.advance + f64::from(pos.x_offset) * scale;
                     let id = GlyphId::new(info.glyph_id);
                     let mut key = GlyphKey::new(first.face, id, ppem);
-                    if faces[first.face.0].has_color(id) {
-                        key.color_width = ceil_width(f64::from(pos.x_advance) * scale).max(1);
+                    let color_width = ceil_width(f64::from(pos.x_advance) * scale).max(1);
+                    if faces[first.face.0].has_color(id, [color_width, metrics.height]) {
+                        key.color_width = color_width;
                     }
                     output.glyphs.push(TextGlyph {
                         key,
