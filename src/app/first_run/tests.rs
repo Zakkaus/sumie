@@ -52,16 +52,24 @@ fn a_press_dismisses_the_hint_and_is_consumed() {
 #[test]
 fn labels_come_from_the_shortcut_table() {
     let (prefix, tab) = letter_chord(POLICY, Shortcut::Tab(TabAction::Open)).unwrap();
-    let text = text(Locale::En, POLICY, "~/.config/sumie");
+    let text = text(Locale::En, POLICY);
     assert!(text.starts_with(&format!("{prefix}: {tab} tab")), "{text}");
     assert!(text.contains("copy/paste"), "{text}");
 }
 
 #[test]
+fn the_settings_chord_ends_the_line() {
+    let linux = text(Locale::En, Platform::Linux);
+    assert!(linux.ends_with(" · Ctrl+, settings"), "{linux}");
+    let macos = text(Locale::En, Platform::MacOS);
+    assert!(macos.ends_with(" · Cmd+, settings"), "{macos}");
+}
+
+#[test]
 fn the_line_fits_80_columns() {
-    for locale in [Locale::En, Locale::ZhTw] {
+    for locale in [Locale::En, Locale::ZhTw, Locale::ZhCn, Locale::Ja] {
         for platform in [Platform::Linux, Platform::MacOS] {
-            let text = text(locale, platform, "~/.config/sumie");
+            let text = text(locale, platform);
             let width: u32 = text.chars().map(|ch| u32::from(codepoint_width(ch))).sum();
             assert!(width <= 80, "{width} columns: {text}");
         }
