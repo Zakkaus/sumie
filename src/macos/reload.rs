@@ -41,12 +41,8 @@ const KILL_AFTER: Duration = Duration::from_millis(500);
 /// One service call reads at most this much, so a flooding child cannot hold the main thread.
 const DRAIN: usize = 2 * frame::MAX_BODY;
 
-#[derive(Debug)]
-pub(super) enum Update {
-    Settings(Config),
-    /// The banner for an invalid settings file, or a watcher fault; the active settings stay.
-    Diagnostic(String),
-}
+/// Resolved settings or the banner for an invalid settings file or watcher fault.
+pub(super) type Update = Result<Config, String>;
 
 /// The app's side of the watcher child. Call [`Reload::service`] on every `Event::Ready`.
 pub(super) struct Reload {
@@ -120,7 +116,7 @@ impl Reload {
                 tracing::warn!("configuration watcher stopped: {fault}");
                 let text =
                     Locale::from_language(Language::default()).text("banner.watcher-stopped");
-                updates.push(Update::Diagnostic(text.to_owned()));
+                updates.push(Err(text.to_owned()));
                 self.close(watches)?;
             }
             if self.reaped {
@@ -209,10 +205,10 @@ impl Drop for Reload {
 fn decode(frame: Frame) -> Result<Update, String> {
     match frame.kind {
         Kind::Settings => Config::from_json(&frame.body)
-            .map(Update::Settings)
+            .map(Ok)
             .map_err(|error| format!("malformed settings: {error}")),
         Kind::Invalid => String::from_utf8(frame.body)
-            .map(Update::Diagnostic)
+            .map(Err)
             .map_err(|error| format!("malformed diagnostic: {error}")),
         kind => Err(format!("unexpected frame kind {kind:?}")),
     }

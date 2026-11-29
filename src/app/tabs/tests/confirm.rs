@@ -54,7 +54,7 @@ fn window_close_uses_osc133_before_foreground_group() {
         .terminal
         .write(b"\x1b]133;C\x07running\r\n");
     let disabled =
-        sumie_config::Config::from_json(br#"{"window":{"confirm-close":false}}"#).unwrap();
+        sumie_config::Config::from_json(br#"[{"window":{"confirm-close":false}},null]"#).unwrap();
     assert!(session.request_window_close(&disabled).unwrap());
     assert!(!session.request_window_close(&config).unwrap());
     session.confirmation_presented = true;

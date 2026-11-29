@@ -77,7 +77,7 @@ fn oversized_font_sizes_are_rejected() {
                 ..
             })
         ));
-        let json = format!(r#"{{"font":{{"size":{size}}}}}"#);
+        let json = format!(r#"[{{"font":{{"size":{size}}}}},null]"#);
         assert!(Config::from_json(json.as_bytes()).is_err());
     }
 }
@@ -268,7 +268,7 @@ fn resolved_settings_survive_json() {
         assert_eq!(format!("{decoded:?}"), format!("{config:?}"), "{json}");
         assert_eq!(config.changes(&decoded), Changes::default());
     }
-    assert!(Config::from_json(br#"{"minimum-contrast":30}"#).is_err());
+    assert!(Config::from_json(br#"[{"minimum-contrast":30},null]"#).is_err());
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

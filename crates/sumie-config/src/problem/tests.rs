@@ -152,7 +152,7 @@ fn check_reports_every_problem_in_a_file() {
     );
     assert_eq!(load(&main).unwrap_err().to_string(), errors[0].to_string());
     // Decoded settings keep the serde-side check and its wording.
-    let json = Config::from_json(br#"{"minimum-contrast":30}"#).unwrap_err();
+    let json = Config::from_json(br#"[{"minimum-contrast":30},null]"#).unwrap_err();
     assert!(
         json.to_string()
             .starts_with("minimum contrast must be between 1.0 and 21.0")

@@ -200,24 +200,26 @@ impl Fixture {
 #[test]
 fn edits_arrive_as_settings_or_located_diagnostics() {
     let scratch = Scratch::new("edits");
-    scratch.save("[cursor]\nstyle = 'bar'\n");
+    let settings = "[cursor]\nstyle = 'bar'\n[font]\nfamily = 'monospace'\n";
+    scratch.save(settings);
     let mut fixture = Fixture::spawn(child(&scratch.0));
     let first = fixture.next();
     assert!(
-        matches!(&first, Update::Settings(config) if config.cursor.style() == CursorStyle::Bar),
+        matches!(&first, Ok(config) if config.cursor.style() == CursorStyle::Bar
+            && config.font_source() == Some(("sumie.toml", 4))),
         "{first:?}"
     );
     scratch.save("[cursor]\nstyle = 'bar'\nbogus\n");
     let broken = fixture.next();
     assert!(
-        matches!(&broken, Update::Diagnostic(message) if message.starts_with("sumie.toml:3:")),
+        matches!(&broken, Err(message) if message.starts_with("sumie.toml:3:")),
         "{broken:?}"
     );
     // Repairing to identical settings still reports them, so the app can drop the banner.
-    scratch.save("[cursor]\nstyle = 'bar'\n");
+    scratch.save(settings);
     let repaired = fixture.next();
     assert!(
-        matches!(&repaired, Update::Settings(config) if config.cursor.style() == CursorStyle::Bar),
+        matches!(&repaired, Ok(config) if config.cursor.style() == CursorStyle::Bar),
         "{repaired:?}"
     );
     fixture.close_and_reap();
@@ -285,7 +287,7 @@ fn malformed_results_and_early_eof_are_faults_that_end_the_watcher() {
         let started = Instant::now();
         let update = fixture.next();
         assert!(
-            matches!(&update, Update::Diagnostic(message) if message == stopped),
+            matches!(&update, Err(message) if message == stopped),
             "{script} ({fault}): {update:?}"
         );
         // A fault closes the socket without waiting: a child that ignores the EOF still runs

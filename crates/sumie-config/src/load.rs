@@ -4,7 +4,7 @@ use std::{
 };
 
 use serde::Deserialize as _;
-use toml::de::{DeTable, Deserializer};
+use toml::de::{DeTable, DeValue, Deserializer};
 
 use crate::{Config, Problem, problem};
 
@@ -190,7 +190,9 @@ fn load_document(
             .map(|(offset, problem)| invalid(path, text, offset, problem))
             .collect());
     }
+    let font_source = font_source(document.get_ref(), path, text);
     let mut file = Config::deserialize(Deserializer::from(document)).map_err(syntax)?;
+    file.font_source = font_source;
     let include = std::mem::take(&mut file.include);
     if include.is_empty() {
         return Ok(file);
@@ -230,6 +232,19 @@ fn load_document(
     }
     merged.overlay(file);
     Ok(merged)
+}
+
+fn font_source(document: &DeTable<'_>, path: &Path, text: &str) -> Option<(String, usize)> {
+    let (_, font) = document.iter().find(|(key, _)| key.get_ref() == "font")?;
+    let DeValue::Table(font) = font.get_ref() else {
+        return None;
+    };
+    let (family, _) = font.iter().find(|(key, _)| key.get_ref() == "family")?;
+    let file = path
+        .file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    Some((file.into_owned(), line_column(text, family.span().start).0))
 }
 
 fn invalid(path: &Path, text: &str, offset: usize, message: Problem) -> Error {

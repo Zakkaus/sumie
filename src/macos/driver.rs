@@ -36,7 +36,7 @@ use sumie_macos::{
 use super::{
     login,
     pasteboard::Pasteboard,
-    reload::{self, Reload, Update},
+    reload::{self, Reload},
     sources::{Timers, Watches},
     surface,
     window::MacWindow,
@@ -375,14 +375,7 @@ impl Open {
             reload,
             animation,
         } = self;
-        let mut results =
-            reload
-                .service(&mut window.watches)?
-                .into_iter()
-                .map(|update| match update {
-                    Update::Settings(config) => Ok(config),
-                    Update::Diagnostic(message) => Err(message),
-                });
+        let mut results = reload.service(&mut window.watches)?.into_iter();
         let app = if let Some(app) = app {
             app
         } else {

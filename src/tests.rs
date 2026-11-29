@@ -412,7 +412,7 @@ fn recoloring_notifies_a_program_under_mode_2031() {
          [ \"$report\" = \"$(printf '\\033[?997;2n')\" ] && echo LIGHT; exec cat",
         &request_environment(),
     );
-    let light = sumie_config::Config::from_json(br##"{"colors":{"background":"#f0f0f0"}}"##);
+    let light = sumie_config::Config::from_json(br##"[{"colors":{"background":"#f0f0f0"}},null]"##);
     pane.recolor(&light.unwrap().colors).unwrap();
     pane.command(PaneCommand::Text(b"\n")).unwrap();
     assert!(pane.pty.flush_input().unwrap());
