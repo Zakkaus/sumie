@@ -4,7 +4,7 @@
 
 use std::{fmt, path::Path};
 
-use sumie_config::Error;
+use sumie_config::{Config, Error};
 use sumie_locale::Locale;
 
 #[cfg(target_os = "macos")]
@@ -26,18 +26,13 @@ pub(crate) fn diagnostic(error: &Error, locale: Locale) -> String {
     }
 }
 
-/// The banner for a font that does not load, at the line of `font.family` in the file under
-/// `main` that sets it; its error goes to the log only.
-pub(crate) fn font_diagnostic(
-    error: &dyn fmt::Display,
-    main: Option<&Path>,
-    locale: Locale,
-) -> String {
+/// Use the location from the same parse that supplied the font settings.
+pub(crate) fn font_diagnostic(error: &dyn fmt::Display, config: &Config, locale: Locale) -> String {
     tracing::warn!("cannot load the font: {error}");
-    let (path, line) = main.map_or((Path::new("sumie.toml").into(), None), |main| {
-        sumie_config::locate(main, "font.family")
-    });
-    located(&path, line, locale.text("banner.font"))
+    let (file, line) = config
+        .font_source()
+        .map_or(("sumie.toml", None), |(file, line)| (file, Some(line)));
+    located(Path::new(file), line, locale.text("banner.font"))
 }
 
 /// `file:line: text`, or `file: text` without a line.
@@ -54,7 +49,7 @@ pub(crate) fn located(path: &Path, line: Option<usize>, text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{io, path::PathBuf};
+    use std::{fs, io, os::unix::fs::DirBuilderExt, path::PathBuf};
 
     use sumie_config::Problem;
 
@@ -83,19 +78,43 @@ mod tests {
     }
 
     #[test]
-    fn a_font_diagnostic_points_at_the_family_that_sets_the_font() {
-        let dir =
+    fn a_font_diagnostic_uses_the_parsed_family_source() {
+        let base =
             std::env::temp_dir().join(format!("sumie-font-diagnostic-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = (0..128)
+            .map(|attempt| base.with_extension(attempt.to_string()))
+            .find(
+                |path| match fs::DirBuilder::new().mode(0o700).create(path) {
+                    Ok(()) => true,
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+                    Err(error) => panic!("create font diagnostic fixture: {error}"),
+                },
+            )
+            .expect("an unused font diagnostic fixture directory");
         let main = dir.join("sumie.toml");
-        std::fs::write(&main, "include = ['font.toml']\n").unwrap();
-        std::fs::write(
+        let header = "include = ['other.toml', 'font.toml']\n";
+        fs::write(&main, format!("{header}[font]\nsize = 12\n")).unwrap();
+        fs::write(dir.join("other.toml"), "[font]\nfamily = 'Other'\n").unwrap();
+        fs::write(
             dir.join("font.toml"),
             "# Font\n\n[font]\nfamily = 'Missing'\n",
         )
         .unwrap();
-        let banner = font_diagnostic(&"no font named Missing", Some(&main), Locale::En);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(banner, "font.toml:4: Could not load the font.");
+        let included = sumie_config::load(&main).unwrap();
+        fs::write(&main, format!("{header}font.family = 'Override'\n")).unwrap();
+        let overridden = sumie_config::load(&main).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        for (config, expected) in [
+            (included, "font.toml:4: Could not load the font."),
+            (overridden, "sumie.toml:2: Could not load the font."),
+            (Config::default(), "sumie.toml: Could not load the font."),
+        ] {
+            let received = Config::from_json(config.to_json().as_bytes()).unwrap();
+            assert_eq!(
+                font_diagnostic(&"font not found", &received, Locale::En),
+                expected
+            );
+        }
     }
 }

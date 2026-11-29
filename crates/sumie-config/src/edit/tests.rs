@@ -117,7 +117,7 @@ fn winner_matches_merge() {
     ] {
         fs::write(scratch.0.join(name), body).unwrap();
     }
-    let merged: serde_json::Value = serde_json::from_str(&load(&main).unwrap().to_json()).unwrap();
+    let merged = serde_json::to_value(load(&main).unwrap()).unwrap();
     let mut defined = 0;
     for info in settings().iter().filter(|info| info.path != "include") {
         let file = winner(&main, &info.path);

@@ -369,7 +369,8 @@ fn settings_chord_opens_a_tab_unless_it_is_being_recorded() {
 
 #[test]
 fn reloaded_binding_replaces_the_default_without_losing_a_held_release() {
-    let config = sumie_config::Config::from_json(br#"{"keybinds":{"copy":"Ctrl+Alt+X"}}"#).unwrap();
+    let config =
+        sumie_config::Config::from_json(br#"[{"keybinds":{"copy":"Ctrl+Alt+X"}},null]"#).unwrap();
     let mut pane = Recorder::default();
     let mut routing = Routing {
         shortcuts: Shortcuts::new(Platform::Linux),

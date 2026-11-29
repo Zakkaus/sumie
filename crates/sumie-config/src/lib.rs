@@ -25,7 +25,7 @@ pub use changes::Changes;
 pub use colors::Colors;
 pub use cursor::{Cursor, CursorStyle};
 #[cfg(unix)]
-pub use edit::{EditValues, WriteError, format_list, locate, parse_list, save, winner};
+pub use edit::{EditValues, WriteError, format_list, parse_list, save, winner};
 pub use images::Images;
 pub use keybinds::Keybinds;
 pub use language::Language;
@@ -65,6 +65,8 @@ const MAX_WEIGHT: u16 = 900;
 #[derive(Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Config {
+    #[serde(skip)]
+    font_source: Option<(String, usize)>,
     /// Share settings across machines. Paths are relative to the file that lists them.
     /// Later includes override earlier ones; this file overrides all of them per key.
     #[schemars(with = "Vec<PathBuf>", title = "Include files", extend("x-sumie-category" = "behavior"))]
@@ -132,13 +134,13 @@ const fn default_settings_vim_keys() -> bool {
 }
 
 impl Config {
-    /// Encode resolved settings for another sumie process. Unset values stay unset.
+    /// Encode resolved settings and the font diagnostic location for another sumie process.
     ///
     /// # Panics
     /// Panics only if a settings type stops being serializable, which is a bug.
     #[must_use]
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("settings serialize to JSON")
+        serde_json::to_string(&(self, &self.font_source)).expect("settings serialize to JSON")
     }
 
     /// Decode [`Config::to_json`] output with the same validation as a settings file.
@@ -146,7 +148,17 @@ impl Config {
     /// # Errors
     /// Returns the JSON or validation error.
     pub fn from_json(json: &[u8]) -> Result<Self, serde_json::Error> {
-        serde_json::from_slice(json)
+        let (mut config, font_source): (Self, _) = serde_json::from_slice(json)?;
+        config.font_source = font_source;
+        Ok(config)
+    }
+
+    /// The filename and line of the winning `font.family` assignment, if set.
+    #[must_use]
+    pub fn font_source(&self) -> Option<(&str, usize)> {
+        self.font_source
+            .as_ref()
+            .map(|(file, line)| (file.as_str(), *line))
     }
 
     #[must_use]
@@ -171,6 +183,7 @@ impl Config {
     fn overlay(&mut self, file: Self) {
         self.language = file.language.or(self.language);
         self.font.overlay(file.font);
+        self.font_source = file.font_source.or(self.font_source.take());
         self.colors.overlay(&file.colors);
         self.cursor.overlay(file.cursor);
         self.images.overlay(&file.images);

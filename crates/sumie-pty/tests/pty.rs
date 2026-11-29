@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::os::fd::BorrowedFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, retry_on_intr};
@@ -36,15 +38,34 @@ fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
     let mut paste = b"\x1b[200~".to_vec();
     paste.resize(paste.len() + 256 * 1024, b'p');
     paste.extend(b"\x1b[201~");
-    let out = std::env::temp_dir().join(format!("sumie-pty-stop-{}", std::process::id()));
-    let mut pty = shell(
-        &format!(
-            "stty raw -echo; printf 'ready\\n'; exec head -c {} > '{}'",
-            paste.len() + 1,
-            out.display()
-        ),
-        None,
-    );
+    let base = std::env::temp_dir().join(format!("sumie-pty-stop-{}", std::process::id()));
+    let dir = (0..128)
+        .map(|attempt| base.with_extension(attempt.to_string()))
+        .find(
+            |path| match fs::DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => true,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+                Err(error) => panic!("create PTY fixture: {error}"),
+            },
+        )
+        .expect("an unused PTY fixture directory");
+    let out = dir.join("received'bytes");
+    let args = [
+        "-c".into(),
+        "stty raw -echo; printf 'ready\\n'; exec head -c \"$1\" > \"$2\"".into(),
+        "sh".into(),
+        (paste.len() + 1).to_string().into(),
+        out.as_os_str().into(),
+    ];
+    let mut pty = Pty::spawn(SpawnOptions::new(
+        Command::Argv {
+            program: OsStr::new("/bin/sh"),
+            args: &args,
+        },
+        &session_env(),
+        SIZE,
+    ))
+    .unwrap();
     read_output(&pty, |bytes| bytes.ends_with(b"\n"));
     let child = pty.child_pid().unwrap();
     kill_process(child, Signal::STOP).unwrap();
@@ -58,10 +79,13 @@ fn a_key_queued_behind_a_stalled_paste_arrives_after_it() {
     kill_process(child, Signal::CONT).unwrap();
     send(&mut pty, b"");
     assert!(wait_for_exit(&mut pty, TIMEOUT).success());
-    let received = std::fs::read(&out).unwrap();
-    std::fs::remove_file(&out).unwrap();
+    let received = fs::read(&out);
+    fs::remove_dir_all(&dir).unwrap();
     paste.push(b'z');
-    assert!(received == paste, "queued input arrived out of order");
+    assert!(
+        received.unwrap() == paste,
+        "queued input arrived out of order"
+    );
 }
 
 #[test]

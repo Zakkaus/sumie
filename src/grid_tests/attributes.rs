@@ -192,9 +192,10 @@ fn color_emoji_keeps_its_palette() {
     // Force the reviewed fontconfig match even on systems preferring monochrome emoji.
     #[cfg(target_os = "linux")]
     let config =
-        sumie_config::Config::from_json(br#"{"font":{"family":"Noto Color Emoji"}}"#).unwrap();
+        sumie_config::Config::from_json(br#"[{"font":{"family":"Noto Color Emoji"}},null]"#)
+            .unwrap();
     #[cfg(target_os = "macos")]
-    let config = sumie_config::Config::from_json(br#"{"font":{"family":"Menlo"}}"#).unwrap();
+    let config = sumie_config::Config::from_json(br#"[{"font":{"family":"Menlo"}},null]"#).unwrap();
     let font = FontSettings::from_config(config.font).unwrap();
     let mut view = View::new(120, [220, 64], [220, 64], font, &config.colors, [0; 2]).unwrap();
     let size = view.size();
