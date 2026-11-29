@@ -14,7 +14,7 @@ use super::{
     peer::{Peer, State},
 };
 use crate::{Result, pane::LocalPane};
-use nix::libc::{EBADF, EINVAL, EMFILE, ENFILE, ENOBUFS, ENOMEM, ENOTSOCK};
+use nix::libc::{EMFILE, ENFILE, ENOBUFS, ENOMEM};
 use rustix::event::{PollFd, PollFlags as F, poll};
 use sumie_config::{Access, Config, Watch};
 use sumie_ipc::{BULK, FRAME_TIME, Kind};
@@ -34,12 +34,11 @@ enum Source {
     Spawn,
 }
 
-type SpawnResult = Option<(Pty, OsString)>;
 struct Spawn {
     peer: u64,
     pane: u64,
     wake: UnixStream,
-    result: Receiver<SpawnResult>,
+    result: Receiver<Option<(Pty, OsString)>>,
 }
 
 pub(super) struct Owner {
@@ -143,38 +142,29 @@ impl Owner {
     }
 
     fn id(&mut self) -> u64 {
-        self.next = self.next.checked_add(1).expect("session IDs exhausted");
+        self.next += 1;
         self.next
     }
 
-    fn accept(&mut self, public: bool) -> Result<()> {
+    fn accept(&mut self, public: bool) {
         let count = self.peers.values().filter(|p| p.public == public).count();
         let endpoint = if public {
             self.public.as_ref()
         } else {
             Some(&self.private)
         };
-        let Some(endpoint) = endpoint else {
-            return Ok(());
-        };
-        match endpoint.accept() {
-            Ok(socket) if self.peers.len() < 32 && count < 31 => {
+        match endpoint.map(Endpoint::accept) {
+            Some(Ok(socket)) if self.peers.len() < 32 && count < 31 => {
                 let id = self.id();
                 self.peers.insert(id, Peer::new(socket, public));
             }
-            Err(e) if matches!(e.raw_os_error(), Some(EBADF | EINVAL | ENOTSOCK)) => {
-                if !public {
-                    return Err(e.into());
-                }
-                self.public = None;
-                tracing::warn!("public listener failed");
-            }
-            Err(e) if matches!(e.raw_os_error(), Some(EMFILE | ENFILE | ENOBUFS | ENOMEM)) => {
+            Some(Err(e))
+                if matches!(e.raw_os_error(), Some(EMFILE | ENFILE | ENOBUFS | ENOMEM)) =>
+            {
                 self.accept_after = Some(Instant::now() + std::time::Duration::from_millis(100));
             }
             _ => (),
         }
-        Ok(())
     }
 
     fn events(&self, deadline: Option<Instant>) -> Result<Vec<(Source, F)>> {
@@ -282,7 +272,7 @@ impl Owner {
                 }
             }
             for &(source, _) in &events {
-                self.service(source)?;
+                self.service(source);
             }
             self.closing.retain_mut(|pty| {
                 if pty.service_child().is_ok() {
@@ -307,13 +297,13 @@ impl Owner {
         }
     }
 
-    fn service(&mut self, source: Source) -> Result<()> {
+    fn service(&mut self, source: Source) {
         match source {
-            Source::Listener(public) => self.accept(public)?,
+            Source::Listener(public) => self.accept(public),
             Source::Spawn => self.complete(),
             Source::Output(id) | Source::Input(id) | Source::Exit(id) => {
                 let Some((pane, eof)) = self.panes.get_mut(&id) else {
-                    return Ok(());
+                    return;
                 };
                 let keep = match source {
                     Source::Output(_) => pane.drain_output().map(|(_, ended)| {
@@ -337,7 +327,6 @@ impl Owner {
             }
             _ => (),
         }
-        Ok(())
     }
 
     fn advance(&mut self, id: u64, flags: F, budget: &mut usize) {

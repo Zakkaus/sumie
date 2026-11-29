@@ -25,7 +25,7 @@ pub enum Kind {
     Running,
 }
 
-pub const INVALID: &str = "invalid session frame";
+const INVALID: &str = "invalid session frame";
 
 impl Kind {
     fn valid(self, length: usize) -> bool {

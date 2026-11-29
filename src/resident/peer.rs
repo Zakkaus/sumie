@@ -123,10 +123,7 @@ impl Peer {
                 return Ok(None);
             }
             let (kind, len) = decode(self.header, self.allowed())?;
-            if kind == Kind::Data {
-                let State::Text { bytes, size, .. } = &self.state else {
-                    unreachable!()
-                };
+            if let (Kind::Data, State::Text { bytes, size, .. }) = (kind, &self.state) {
                 if len > size - bytes.len() {
                     return Err(io::Error::other("excess text"));
                 }
@@ -150,10 +147,7 @@ impl Peer {
             if n == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            if kind == Kind::Data {
-                let State::Text { bytes, valid, .. } = &mut self.state else {
-                    unreachable!()
-                };
+            if let (Kind::Data, State::Text { bytes, valid, .. }) = (kind, &mut self.state) {
                 bytes.extend_from_slice(&buf[..n]);
                 match str::from_utf8(&bytes[*valid..]) {
                     Ok(_) => *valid = bytes.len(),

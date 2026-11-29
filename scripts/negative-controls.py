@@ -540,9 +540,6 @@ def interrupted(_signum, _frame):
 
 
 def main():
-    if sys.argv[1:] in (["--help"], ["-h"]):
-        print("usage: negative-controls.py [cli-smoke | linux-clipboard | macos-quit | settings]")
-        return 0
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     if sys.argv[1:] == ["macos-quit"]:
         evidence = os.environ.get("SUMIE_SPIKE_EVIDENCE")

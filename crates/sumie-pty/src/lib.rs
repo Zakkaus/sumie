@@ -217,16 +217,16 @@ impl Pty {
     /// Enqueue a complete message without writing to or waiting for the PTY.
     ///
     /// # Errors
-    /// Returns `WouldBlock` if the FIFO would exceed 1 MiB or 1024 segments,
-    /// or `BrokenPipe` after close. Neither error accepts any bytes.
+    /// Returns `WouldBlock` without accepting any bytes if the FIFO would exceed
+    /// 1 MiB, or `BrokenPipe` after close.
     pub fn enqueue_input(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.enqueue(Cow::Borrowed(bytes))
     }
 
-    /// Move a complete request into the same FIFO without copying its payload.
+    /// Like [`Self::enqueue_input`], but move a large message in without copying it.
     ///
     /// # Errors
-    /// Returns the same admission errors as [`Self::enqueue_input`].
+    /// Returns the same errors as [`Self::enqueue_input`].
     pub fn enqueue_owned(&mut self, bytes: Vec<u8>) -> io::Result<()> {
         self.enqueue(Cow::Owned(bytes))
     }
@@ -237,22 +237,12 @@ impl Pty {
         if len > INPUT_LIMIT - self.pending_len {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        if len == 0 {
-            return Ok(());
-        }
-        if matches!(bytes, Cow::Borrowed(_))
-            && let Some(tail) = self.pending.back_mut()
+        // Adjacent segments always hold more than 4 KiB together, which bounds their count.
+        if let Some(tail) = self.pending.back_mut()
             && tail.len() + len <= 4096
         {
             tail.extend_from_slice(&bytes);
-        } else {
-            if self.pending.front().is_some_and(Vec::is_empty) {
-                self.pending.pop_front();
-            }
-            // Bound descriptor storage independently of payload bytes.
-            if self.pending.len() >= 1024 {
-                return Err(io::ErrorKind::WouldBlock.into());
-            }
+        } else if len != 0 {
             self.pending.push_back(bytes.into_owned());
         }
         self.pending_len += len;
@@ -264,7 +254,7 @@ impl Pty {
     pub fn input_fd(&self) -> Option<BorrowedFd<'_>> {
         self.master
             .as_ref()
-            .filter(|_| self.pending_len != 0)
+            .filter(|_| !self.pending.is_empty())
             .map(AsFd::as_fd)
     }
 
@@ -277,7 +267,7 @@ impl Pty {
         let Some(master) = &self.master else {
             return Ok(false);
         };
-        let Some(front) = self.pending.front_mut().filter(|front| !front.is_empty()) else {
+        let Some(front) = self.pending.front() else {
             return Ok(true);
         };
         match rustix::io::write(master, &front[self.written..]) {
@@ -287,11 +277,7 @@ impl Pty {
                 self.written += count;
                 if self.written == front.len() {
                     self.written = 0;
-                    if self.pending_len == 0 && front.capacity() <= 4096 {
-                        front.clear();
-                    } else {
-                        self.pending.pop_front();
-                    }
+                    self.pending.pop_front();
                 }
             }
             Err(Errno::AGAIN | Errno::INTR) => (),

@@ -1,5 +1,6 @@
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -48,13 +49,11 @@ fn parent(path: &Path) -> Result<&Path> {
         .ok_or_else(|| "missing socket directory".into())
 }
 
-pub(super) fn mkdir(path: &Path) -> Result<()> {
+fn mkdir(path: &Path) -> Result<Metadata> {
     match DirBuilder::new().mode(0o700).create(path) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
-        _ => (),
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e.into()),
+        _ => directory(path),
     }
-    directory(path)?;
-    Ok(())
 }
 
 pub(super) fn lock(dir: &Path) -> Result<File> {
@@ -78,13 +77,18 @@ pub(super) fn lock(dir: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn dial(path: &Path) -> io::Result<UnixStream> {
-    let fd = socket_with(
+fn stream() -> io::Result<OwnedFd> {
+    let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
+    Ok(socket_with(
         AddressFamily::UNIX,
         SocketType::STREAM,
-        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        flags,
         None,
-    )?;
+    )?)
+}
+
+fn dial(path: &Path) -> io::Result<UnixStream> {
+    let fd = stream()?;
     rustix::net::connect(&fd, &SocketAddrUnix::new(path)?)?;
     let stream = UnixStream::from(fd);
     stream.set_nonblocking(false)?;
@@ -96,10 +100,8 @@ pub(super) fn connect(path: &Path) -> Result<UnixStream> {
     let before = directory(dir)?;
     let node = socket(path)?;
     let stream = dial(path)?;
-    if socket_peercred(&stream)?.uid != getuid()
-        || !same(&before, &directory(dir)?)
-        || !same(&node, &socket(path)?)
-    {
+    check_peer(socket_peercred(&stream)?.uid)?;
+    if !same(&before, &directory(dir)?) || !same(&node, &socket(path)?) {
         return Err("socket identity changed".into());
     }
     Ok(stream)
@@ -115,8 +117,7 @@ pub(super) struct Endpoint {
 impl Endpoint {
     pub fn bind(path: &Path) -> Result<Self> {
         let parent = parent(path)?;
-        mkdir(parent)?;
-        let dir = directory(parent)?;
+        let dir = mkdir(parent)?;
         match path.symlink_metadata() {
             Ok(_) => {
                 let node = socket(path)?;
@@ -131,12 +132,7 @@ impl Endpoint {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
-        let fd = socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
-            None,
-        )?;
+        let fd = stream()?;
         rustix::fs::fchmod(&fd, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)?;
         rustix::net::bind(&fd, &SocketAddrUnix::new(path)?)?;
         let node = socket(path)?;
@@ -144,9 +140,8 @@ impl Endpoint {
         if !same(&dir, &directory(parent)?) || !same(&node, &socket(path)?) {
             return Err("socket replaced".into());
         }
-        let listener = UnixListener::from(fd);
         Ok(Self {
-            listener,
+            listener: UnixListener::from(fd),
             path: path.into(),
             node,
             dir,

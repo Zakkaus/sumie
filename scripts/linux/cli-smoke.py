@@ -205,16 +205,14 @@ class Case:
         finally:
             signal.pidfd_send_signal(self.pids[0], signal.SIGCONT)
         self.observed(large + b'z')
-        for path, packet in [(self.public, frame(SEND)[:2]), (self.public, struct.pack('!IBB', 65537, 1, DATA)),
-                             (self.private, struct.pack('!IBB', 2*MIB+1, 1, CREATE))]:
-            with connect(path) as s:
-                if path == self.private:
-                    s.sendall(frame(HELLO)); receive(s)
-                elif len(packet) == 6:
-                    self.begin(s, MIB)
-                s.sendall(packet)
-                if len(packet) == 6:
-                    require(not s.recv(1), 'oversized frame accepted')
+        with connect(self.public) as s:
+            s.sendall(frame(SEND)[:2])
+        with connect(self.public) as s:
+            self.begin(s, MIB); s.sendall(struct.pack('!IBB', 65537, 1, DATA))
+            require(not s.recv(1), 'oversized frame accepted')
+        with connect(self.private) as s:
+            s.sendall(frame(HELLO)); receive(s); s.sendall(struct.pack('!IBB', 2*MIB+1, 1, CREATE))
+            require(not s.recv(1), 'oversized frame accepted')
         self.partial_deadline()
         self.staging()
         self.orderings()
@@ -228,6 +226,11 @@ class Case:
             s.settimeout(3.5)
             require(not s.recv(1) and time.monotonic()-start >= 4.5, 'partial frame deadline')
 
+    def empty_send(self):
+        with connect(self.public) as s:
+            self.begin(s, MIB); s.sendall(frame(END))
+            return receive(s)
+
     def staging(self):
         # Exhaust the reservation, drop every holder, then reserve the same bytes again.
         for _ in range(2):
@@ -235,16 +238,8 @@ class Case:
                 for _ in range(16):
                     s = holders.enter_context(connect(self.public))
                     self.begin(s, MIB-1024); s.sendall(frame(DATA, b'x'*65536))
-                def exhausted():
-                    with connect(self.public) as s:
-                        self.begin(s, MIB); s.sendall(frame(END))
-                        return receive(s) == (ERROR, b'\x03')
-                until(exhausted, 'staging limit')
-            def released():
-                with connect(self.public) as s:
-                    self.begin(s, MIB); s.sendall(frame(END))
-                    return receive(s) == (ERROR, b'\x04')
-            until(released, 'peer-not-released')
+                until(lambda: self.empty_send() == (ERROR, b'\x03'), 'staging limit')
+            until(lambda: self.empty_send() == (ERROR, b'\x04'), 'peer-not-released')
 
     def orderings(self):
         with connect(self.public) as s:
