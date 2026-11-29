@@ -14,6 +14,7 @@ use crate::{
 pub(crate) enum Effect {
     None,
     InputBell,
+    PasteRejected,
     Preedit(String, Option<(usize, usize)>),
     ReadClipboard,
     ReadPrimary,
@@ -319,10 +320,11 @@ fn send_input(
         } => Some((physical, unshifted)),
         _ => None,
     };
-    let user_input = matches!(
-        command,
-        PaneCommand::Key { .. } | PaneCommand::Paste(_) | PaneCommand::Text(_)
-    );
+    let rejected = match command {
+        PaneCommand::Paste(_) => Effect::PasteRejected,
+        PaneCommand::Key { .. } | PaneCommand::Text(_) => Effect::InputBell,
+        _ => Effect::None,
+    };
     let effect = send(pane, command)?;
     if let Some((physical, unshifted)) = press {
         routing.terminal_presses.push(HeldKey {
@@ -334,7 +336,7 @@ fn send_input(
         });
     }
     match effect {
-        None if user_input => Ok(Effect::InputBell),
+        None => Ok(rejected),
         Some(
             PaneEffect::ViewportChanged
             | PaneEffect::ReportedPress {

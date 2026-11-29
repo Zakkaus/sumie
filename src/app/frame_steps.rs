@@ -13,8 +13,8 @@ use crate::{
 };
 
 /// The window's session and the state that outlives it on one event-loop thread.
-pub(crate) struct App {
-    pub(super) gpu: Gpu,
+pub(crate) struct App<G = Gpu> {
+    pub(super) gpu: G,
     pub(super) capture: capture::Options,
     pub(super) config: sumie_config::Config,
     /// The settings diagnostic over the active pane's first row.
@@ -95,10 +95,10 @@ fn frame_ready(
     !suspended && slot_available && retry.is_none_or(|at| now >= at)
 }
 
-impl App {
+impl<G> App<G> {
     /// Start from the first settings, under the banner if that result was a diagnostic.
     pub(crate) fn new(
-        gpu: Gpu,
+        gpu: G,
         capture: capture::Options,
         config: sumie_config::Config,
         banner: Option<String>,
@@ -155,6 +155,7 @@ impl App {
             )
             .chain(session.and_then(Session::closing_deadline))
             .chain(session.and_then(Session::progress_deadline))
+            .chain(session.and_then(|session| session.paste_notice.map(|(_, at)| at)))
             .chain(
                 session
                     .filter(|session| session.active().search_pending())
@@ -162,7 +163,9 @@ impl App {
             )
             .min()
     }
+}
 
+impl App {
     /// Run one dispatched batch; `deliver` applies its window events through
     /// [`App::handle_event`]. Returns whether the window closes.
     pub(crate) fn service_batch<W: WindowOps>(
@@ -176,7 +179,12 @@ impl App {
             deliver,
         })
     }
+}
 
+impl<G> App<G>
+where
+    for<'a> &'a mut G: Into<super::DrawTarget<'a>>,
+{
     /// After a batch and any config reload: advance search, sync input interest, then at a
     /// free frame slot apply geometry, refresh snapshots and draw. Returns whether the
     /// requested final frame was presented.
@@ -188,9 +196,16 @@ impl App {
         let Some(session) = &mut self.session else {
             return Ok(false);
         };
+        if session
+            .paste_notice
+            .is_some_and(|(_, at)| Instant::now() >= at)
+        {
+            session.paste_notice = None;
+            session.active_mut().frame_dirty = true;
+        }
         session.active_mut().advance_search()?;
         session.sync_input(window)?;
-        let gpu = &mut self.gpu;
+        let mut target = (&mut self.gpu).into();
         if !self.suspended && session.pane_pointer.take_frame_recovery() {
             window.recover_frame_slot();
         }
@@ -200,9 +215,9 @@ impl App {
             session.frame_retry,
             Instant::now(),
         ) && (!session.view.resize_pending()
-            || window.may_configure(|| gpu.queue_empty()));
+            || window.may_configure(|| target.with_gpu(true, |gpu| gpu.queue_empty())));
         let next = if ready {
-            session.apply_geometry(gpu)?;
+            session.apply_geometry(&mut target)?;
             if session.frame_retry.is_none() {
                 session.step_scroll(Instant::now(), || window.reduce_motion())?;
             }
@@ -211,7 +226,11 @@ impl App {
         } else {
             None
         };
-        let confirmation = session.confirmation_text();
+        let locale = sumie_locale::Locale::from_language(self.config.language());
+        let notice = session
+            .has_paste_notice()
+            .then(|| locale.text("paste.queue-full"));
+        let confirmation = session.confirmation_text().or(notice);
         self.hint_drawn =
             ready && confirmation.is_none() && self.banner.is_none() && self.hint.is_some();
         let banner = confirmation
@@ -221,7 +240,7 @@ impl App {
         session.watch_blink(window, self.focused && !self.suspended, banner)?;
         if ready
             && session.draw(
-                gpu,
+                target,
                 window,
                 &self.capture,
                 banner,
@@ -235,7 +254,9 @@ impl App {
             .arm(next.filter(|_| session.frame_retry.is_none() && window.frame_slot_available()))?;
         Ok(false)
     }
+}
 
+impl App {
     /// Retire every pane; closing children keep their exit watches until reaped.
     pub(crate) fn close_all(&mut self, watches: &mut impl PaneWatches) -> Result<()> {
         self.session
@@ -338,10 +359,10 @@ impl App {
 impl Session {
     /// At a free frame slot, apply the latest configure to every grid, PTY and the surface
     /// before taking snapshots. Intermediate sizes never reach the terminal.
-    fn apply_geometry(&mut self, gpu: &mut Gpu) -> Result<()> {
+    fn apply_geometry(&mut self, target: &mut super::DrawTarget<'_>) -> Result<()> {
         if self.view.apply_pending_resize()? {
             self.resize_grid()?;
-            gpu.resize(self.view.device);
+            target.with_gpu((), |gpu| gpu.resize(self.view.device));
         }
         Ok(())
     }

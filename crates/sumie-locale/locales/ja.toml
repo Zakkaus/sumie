@@ -34,6 +34,7 @@
 "confirm.tab" = "タブを閉じますか？y · Enter/Esc/n · プログラム実行中"
 "confirm.pane" = "ペインを閉じますか？y · Enter/Esc/n · プログラム実行中"
 "confirm.paste" = "複数行をペースト？Enter/y · Esc/n · コマンド実行の可能性あり"
+"paste.queue-full" = "入力キューがいっぱいのため、ペーストできませんでした"
 "import.no-source" = "Ghostty の設定ファイルが見つかりません。インポートコマンドにパスを指定してください。"
 "import.skipped" = "スキップ"
 "kind.text" = "テキスト"

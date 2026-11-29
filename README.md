@@ -152,6 +152,8 @@ Press `y` to confirm closing. Enter cancels. On macOS this also applies to Cmd+Q
 
 When bracketed paste is off, pasting text with a line break into the terminal asks for confirmation because the text may run as commands. Press Enter or `y` to confirm the paste. Escape and `n` cancel either prompt.
 
+If a terminal paste does not fit in the input queue, sumie shows a localized banner without the clipboard text and sends none of the paste to the terminal program.
+
 Bold and italic use the font family's matching faces when available. They do not change the grid size. SGR 2 dims the foreground to 50% opacity. Underlines can be single, double, curly, dotted or dashed; SGR 58 sets their color independently of text. Strikethrough and overline can appear together with an underline.
 
 Set `cursor.style` to `block`, `bar`, or `underline`. Terminal applications can

@@ -39,8 +39,9 @@ use crate::{
 };
 
 const FRAME_RETRY_DELAY: Duration = Duration::from_millis(50);
+const PASTE_NOTICE_TIME: Duration = Duration::from_secs(3);
 
-enum DrawTarget<'a> {
+pub(crate) enum DrawTarget<'a> {
     Gpu(&'a mut Gpu),
     #[cfg(test)]
     Frame(SurfaceFrame),
@@ -49,6 +50,26 @@ enum DrawTarget<'a> {
 impl<'a> From<&'a mut Gpu> for DrawTarget<'a> {
     fn from(gpu: &'a mut Gpu) -> Self {
         Self::Gpu(gpu)
+    }
+}
+
+#[cfg(test)]
+impl<'a> From<&'a mut SurfaceFrame> for DrawTarget<'a> {
+    fn from(frame: &'a mut SurfaceFrame) -> Self {
+        Self::Frame(*frame)
+    }
+}
+
+impl DrawTarget<'_> {
+    fn with_gpu<T>(&mut self, without_surface: T, f: impl FnOnce(&mut Gpu) -> T) -> T {
+        match self {
+            Self::Gpu(gpu) => {
+                drop(without_surface);
+                f(gpu)
+            }
+            #[cfg(test)]
+            Self::Frame(_) => without_surface,
+        }
     }
 }
 
@@ -74,6 +95,7 @@ pub(crate) struct Session {
     frame_log: frame_log::FrameLog,
     confirmation: Option<(window_events::Confirmation, &'static str)>,
     confirmation_presented: bool,
+    paste_notice: Option<(u64, Instant)>,
 }
 
 struct PaneTab {
@@ -170,6 +192,7 @@ impl Session {
             frame_log: frame_log::FrameLog::from_env(),
             confirmation: None,
             confirmation_presented: false,
+            paste_notice: None,
         })
     }
 
@@ -272,6 +295,16 @@ impl PaneState {
 }
 
 impl Session {
+    fn show_paste_notice(&mut self, pane: u64) {
+        self.paste_notice = Some((pane, Instant::now() + PASTE_NOTICE_TIME));
+        self.active_mut().frame_dirty = true;
+    }
+
+    fn has_paste_notice(&self) -> bool {
+        let active = self.active();
+        self.paste_notice.is_some_and(|(id, _)| id == active.id) && active.viewer.is_none()
+    }
+
     fn rebuild(
         &mut self,
         gpu: Option<&mut Gpu>,

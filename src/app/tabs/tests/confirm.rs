@@ -248,6 +248,63 @@ fn multiline_paste_waits_unless_bracketed() {
 }
 
 #[test]
+fn rejected_paste_shows_a_localized_banner_without_the_clipboard_payload() {
+    let mut window = TestWindow::default();
+    let config = sumie_config::Config::from_json(br#"[{"language":"zh-TW"},null]"#).unwrap();
+    let mut app = crate::app::App::new(
+        PRESENTED,
+        crate::capture::Options::default(),
+        config,
+        None,
+        Environment::new([]).unwrap(),
+    );
+    app.session = Some(session(&mut window, &app.config));
+    let mut wake = crate::app::Wake::new(crate::app::animation::tests::Clock::default());
+    let session = app.session.as_mut().unwrap();
+    let pane = session.active_mut();
+    let (id, generation) = (pane.id, pane.text_recipient.unwrap());
+    pane.pane.terminal.write(b"\x1b[?2004h");
+    // The rejection reaches the first pane after focus moved to a new split.
+    let split = Action::Pane(PaneAction::Split(sumie_core::splits::Axis::Horizontal));
+    session.apply(split, &mut window, &app.config).unwrap();
+    let paste = Event::ClipboardText {
+        text: "x".repeat(sumie_pty::INPUT_LIMIT - 1),
+        generation,
+    };
+    session
+        .dispatch_input(paste, &mut window, false, &app.config)
+        .unwrap();
+    app.frame(&mut window, &mut wake).unwrap();
+    let session = app.session.as_mut().unwrap();
+    assert!(
+        session
+            .view
+            .frame(false, |_| None)
+            .panes
+            .all(|pane| pane.draw.image_exclusions[0].is_none())
+    );
+    assert!(session.focus_pane(id, &mut window).unwrap());
+    assert!(session.active().pane.pty.input_fd().is_none());
+    app.frame(&mut window, &mut wake).unwrap();
+    let session = app.session.as_mut().unwrap();
+    let painted = session.view.draw_list(false).glyphs.to_vec();
+    let snapshot = session
+        .active_mut()
+        .pane
+        .terminal
+        .render_snapshot()
+        .unwrap();
+    session
+        .view
+        .build(&snapshot, None, &[], Some("輸入佇列已滿，未貼上"), false);
+    assert_eq!(painted, session.view.draw_list(false).glyphs);
+    session.paste_notice.as_mut().unwrap().1 = Instant::now();
+    app.frame(&mut window, &mut wake).unwrap();
+    let view = &app.session.as_ref().unwrap().view;
+    assert!(view.draw_list(false).image_exclusions[0].is_none());
+}
+
+#[test]
 fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
     let config = sumie_config::Config::default();
     let mut window = TestWindow::default();

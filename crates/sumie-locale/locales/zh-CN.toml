@@ -34,6 +34,7 @@
 "confirm.tab" = "关闭标签页？y · Enter/Esc/n · 程序仍在运行"
 "confirm.pane" = "关闭窗格？y · Enter/Esc/n · 程序仍在运行"
 "confirm.paste" = "粘贴多行？Enter/y · Esc/n · 可能执行命令"
+"paste.queue-full" = "输入队列已满，未粘贴"
 "import.no-source" = "找不到 Ghostty 配置文件。请在导入命令中指定路径。"
 "import.skipped" = "已跳过"
 "kind.text" = "文本"
