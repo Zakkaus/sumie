@@ -27,6 +27,16 @@ fn start(cwd: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Runner modes, and launch tokens that were spent on this window and would cost the new one
+/// its focus.
+const DROPPED: [&str; 5] = [
+    "SUMIE_MACOS_CI_RUNNER",
+    "SUMIE_MACOS_CI_READBACK",
+    "SUMIE_MACOS_CI_PASTEBOARD",
+    "XDG_ACTIVATION_TOKEN",
+    "DESKTOP_STARTUP_ID",
+];
+
 /// This executable with only the directory: frame limits, screenshots and runner modes stay
 /// with this process. The child inherits this process's environment, which no pane changes,
 /// and gets its own process group, so a signal for this process's group, such as Ctrl+C in
@@ -36,10 +46,11 @@ fn command(exe: &Path, cwd: &Path) -> Command {
     command
         .arg(WORKING_DIRECTORY_ARG)
         .arg(cwd)
-        .env_remove("SUMIE_MACOS_CI_RUNNER")
-        .env_remove("SUMIE_MACOS_CI_READBACK")
         .stdin(Stdio::null())
         .process_group(0);
+    for key in DROPPED {
+        command.env_remove(key);
+    }
     command
 }
 
@@ -59,7 +70,7 @@ mod tests {
             args,
             [OsStr::new("--working-directory"), OsStr::new("/work/a b")]
         );
-        for runner in ["SUMIE_MACOS_CI_RUNNER", "SUMIE_MACOS_CI_READBACK"] {
+        for runner in DROPPED {
             assert!(
                 command
                     .get_envs()
