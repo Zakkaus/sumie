@@ -407,7 +407,8 @@ def macos_controls():
                   replace_once("    pub(crate) fn into_session(self) -> Option<Session> {\n        self.session\n",
                                "    pub(crate) fn into_session(self) -> Option<Session> {\n"
                                "        std::mem::forget(self.gpu);\n        self.session\n"),
-                  "cycles: io")
+                  # The kept device can also hold a thread, which the per-cycle check reports first.
+                  ("cycles: io", "cycles: threads"))
         # macos-routes needs Accessibility; hosted runners skip it.
         if os.environ.get("SUMIE_QUIT_ROUTES") != "skip":
             probe("keep the window visible until the reap (close button)", "macos-routes", "src/macos/driver.rs",
