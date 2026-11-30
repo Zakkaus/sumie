@@ -81,8 +81,6 @@ pub(super) struct MacWindow {
     size: ([u32; 2], u32),
     title: Option<String>,
     text_cursor: Option<bool>,
-    /// Whether the window lets a translucent layer show the desktop. It starts opaque.
-    transparent: bool,
     /// Set by the runner, which names its window for the controller: terminal titles do not
     /// apply.
     #[cfg(feature = "macos-ci")]
@@ -110,7 +108,6 @@ impl MacWindow {
             size: ([0; 2], 0),
             title: None,
             text_cursor: None,
-            transparent: false,
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
             stats: Stats::default(),
@@ -484,11 +481,10 @@ impl WindowOps for MacWindow {
 
     /// Applies at once and needs no commit; the layer's alpha mode changes with the GPU
     /// surface. Blur is not applied on macOS.
+    /// Runs only at start and when the background settings change, so it sets the window
+    /// each time instead of tracking its state.
     fn set_background_effects(&mut self, transparent: bool, _: bool) -> bool {
-        if transparent != self.transparent {
-            self.transparent = transparent;
-            self.platform.set_transparent(transparent);
-        }
+        self.platform.set_transparent(transparent);
         false
     }
 
