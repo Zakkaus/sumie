@@ -27,3 +27,6 @@ def padding_controls():
                            "        top.extend_from_slice(&cells[..columns]);\n"
                            "        bottom.extend_from_slice(&cells[cells.len() - columns..]);\n")(source)),
           "test view::tests::padding::padding_takes_edge_cells_own_backgrounds_under_overlays ... FAILED")
+    probe("prompt rows extend into the padding", "test", "src/view/paint.rs",
+          replace_once("let pick = |cell| if extends(cells) {", "let pick = |cell| if !cells.is_empty() {"),
+          "test view::tests::padding::prompt_and_powerline_rows_keep_the_default_padding ... FAILED")
