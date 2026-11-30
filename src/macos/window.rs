@@ -480,11 +480,11 @@ impl WindowOps for MacWindow {
     fn notify(&mut self, _: Notification) {}
 
     /// Applies at once and needs no commit; the layer's alpha mode changes with the GPU
-    /// surface. Blur is not applied on macOS.
-    /// Runs only at start and when the background settings change, so it sets the window
-    /// each time instead of tracking its state.
-    fn set_background_effects(&mut self, transparent: bool, _: bool) -> bool {
+    /// surface. Runs only at start and when the background settings change, so it sets the
+    /// window each time instead of tracking its state.
+    fn set_background_effects(&mut self, transparent: bool, blur: bool) -> bool {
         self.platform.set_transparent(transparent);
+        self.platform.set_blur(blur);
         false
     }
 

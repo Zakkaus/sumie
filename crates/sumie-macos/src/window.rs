@@ -128,6 +128,12 @@ impl Platform {
         self.0.set_transparent(transparent);
     }
 
+    /// Blur what is behind the window. winit uses the private
+    /// `CGSSetWindowBackgroundBlurRadius`, as other macOS terminals do.
+    pub fn set_blur(&self, blur: bool) {
+        self.0.set_blur(blur);
+    }
+
     pub fn set_cursor_text(&self, text: bool) {
         self.0.set_cursor(if text {
             CursorIcon::Text

@@ -38,7 +38,7 @@ Other versions are on the [releases page](https://github.com/Zakkaus/sumie/relea
 - Desktop notifications on Wayland and OSC 9;4 progress on both platforms.
 - Live-reloading TOML configuration, a settings editor and import of Ghostty fonts, colors and shortcuts.
 - English, Traditional Chinese, Simplified Chinese and Japanese interface languages.
-- Configurable background opacity, and blur on supported Wayland compositors.
+- Configurable background opacity and blur, on macOS and on supported Wayland compositors.
 
 ## Install
 
@@ -150,7 +150,7 @@ can discard history immediately. Set it to `0` to clear and disable scrollback.
 | `padding-x` | `4` | Left and right padding per pane, in logical pixels. Set to `0` for none. |
 | `padding-y` | `6` | Top and bottom padding per pane, in logical pixels. Set to `0` for none. |
 | `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs, including the padding beside them, keep their colors. On macOS, a value below `1.0` also makes the window non-opaque so the desktop shows through. |
-| `background-blur` | `false` | Blur the background behind a translucent window when the Wayland compositor advertises blur through `ext-background-effect-v1`. Otherwise, and always on macOS, the background stays translucent without blur. |
+| `background-blur` | `false` | Blur the background behind a translucent window. On Linux this needs a Wayland compositor that advertises `ext-background-effect-v1`; otherwise the background stays translucent without blur. macOS uses a private window-server call, as other terminals do. |
 | `confirm-close` | `true` | Ask before closing a window, tab, or pane that still has a running foreground program. |
 
 Press `y` to confirm closing. Enter cancels. On macOS this also applies to Cmd+Q and the Quit menu, but not to logout or shutdown.
