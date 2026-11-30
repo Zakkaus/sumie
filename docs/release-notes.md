@@ -2,6 +2,10 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.1
+
+- Pane padding and the pixels left over at the window edges take the background of the nearest cell, so full-screen programs such as btop and vim reach the edge of the window.
+
 ## What's in 0.1
 
 - A terminal running your login shell on Linux Wayland and Apple silicon macOS.
