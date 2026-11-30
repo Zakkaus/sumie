@@ -7,8 +7,8 @@ use sumie_core::CellRange;
 use sumie_core::graphics::Placement;
 use sumie_core::splits::Rect;
 use sumie_font::{Decoration, FontStyle, FontSystem};
-use sumie_render::{Cursor, CursorShape, DrawList, PixelRect, Rgba, Scroll};
-use sumie_vt::{CursorStyle, Rgb, Snapshot, codepoint_width, grapheme_width};
+use sumie_render::{Cursor, CursorShape, DrawList, EdgeBackgrounds, PixelRect, Rgba, Scroll};
+use sumie_vt::{Cell, CursorStyle, Rgb, Snapshot, codepoint_width, grapheme_width};
 
 use super::attributes::{Decorations, Ink, LinkHighlight};
 use super::overlays::{Glyphs, SearchBox, link_banner_host};
@@ -36,6 +36,8 @@ pub(super) struct PanePaint {
     pub(super) backgrounds: Vec<Rgba>,
     pub(super) default_background: Rgba,
     pub(super) default_backgrounds: Vec<bool>,
+    /// Edge cells' own backgrounds: left, right, top and bottom, as in `EdgeBackgrounds`.
+    pub(super) edges: [Vec<Rgba>; 4],
     pub(super) images: Option<Arc<Vec<Placement>>>,
     pub(super) viewer: Option<ViewerPaint>,
     pub(super) image_exclusions: [Option<PixelRect>; 2],
@@ -68,6 +70,7 @@ impl PanePaint {
             backgrounds: Vec::new(),
             default_background: [0, 0, 0, 255],
             default_backgrounds: Vec::new(),
+            edges: Default::default(),
             images: None,
             viewer: None,
             image_exclusions: [None; 2],
@@ -90,6 +93,12 @@ impl PanePaint {
             image_source: None,
             default_background: self.default_background,
             default_backgrounds: &self.default_backgrounds,
+            edges: EdgeBackgrounds {
+                left: &self.edges[0],
+                right: &self.edges[1],
+                top: &self.edges[2],
+                bottom: &self.edges[3],
+            },
             image_exclusions: self.image_exclusions,
             glyphs: &self.glyphs.quads,
             cursor: self.cursor.filter(|_| !cursor_hidden || !self.focused),
@@ -143,6 +152,7 @@ impl PanePainter<'_> {
         self.pane.default_background = rgba(snapshot.background);
         self.pane.default_background[3] = self.background_alpha;
         self.pane.default_backgrounds.clear();
+        self.pane.edges.iter_mut().for_each(Vec::clear);
         self.pane.glyphs.quads.clear();
         self.set_overlay_bounds(banner.is_some());
         let composed = (self.pane.search_box.is_none() && !self.preedit.is_empty())
@@ -213,6 +223,34 @@ impl PanePainter<'_> {
         }
     }
 
+    /// Record the edge cells' own backgrounds before selection, search, the banner and the
+    /// preedit repaint `backgrounds`, so the padding never takes an overlay color.
+    fn record_edges<'s>(&mut self, rows: impl Iterator<Item = (u32, &'s Vec<Cell>)>) {
+        let alpha = self.background_alpha;
+        let own = |cell: &Cell| {
+            let mut color = rgba(cell.background);
+            if cell.default_background {
+                color[3] = alpha;
+            }
+            color
+        };
+        let last = (self.pane.grid[1] + self.pane.scroll.extra_rows).saturating_sub(1);
+        let [left, right, top, bottom] = &mut self.pane.edges;
+        for (row, cells) in rows {
+            let (Some(first), Some(end)) = (cells.first(), cells.last()) else {
+                continue;
+            };
+            left.push(own(first));
+            right.push(own(end));
+            if row == 0 {
+                top.extend(cells.iter().map(own));
+            }
+            if row == last {
+                bottom.extend(cells.iter().map(own));
+            }
+        }
+    }
+
     fn draw_terminal(
         &mut self,
         snapshot: &Snapshot,
@@ -229,6 +267,7 @@ impl PanePainter<'_> {
             .as_ref()
             .filter(|_| self.pane.scroll.extra_rows != 0)
             .map(|cells| (self.pane.grid[1], cells));
+        self.record_edges(rows.clone().chain(below));
         for (row, cells) in rows.skip(first_row).chain(below) {
             let selected = selection.and_then(|range| range.columns(row));
             let columns = overlay

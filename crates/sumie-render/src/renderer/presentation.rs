@@ -137,7 +137,9 @@ mod tests {
 
     use super::super::OFFSCREEN_FORMAT;
     use crate::images::Images;
-    use crate::{DrawList, Fill, FrameDraw, PaneDraw, PixelRect, Renderer, Rgba, Scroll};
+    use crate::{
+        DrawList, EdgeBackgrounds, Fill, FrameDraw, PaneDraw, PixelRect, Renderer, Rgba, Scroll,
+    };
 
     #[test]
     fn translucent_default_background_and_opaque_explicit_background() {
@@ -164,6 +166,7 @@ mod tests {
                 backgrounds: &[DEFAULT, EXPLICIT],
                 default_background: DEFAULT,
                 default_backgrounds: &[],
+                edges: EdgeBackgrounds::NONE,
                 images: &[],
                 image_source: None,
                 image_exclusions: [None; 2],
@@ -263,6 +266,7 @@ mod tests {
             backgrounds: &[[0, 0, 0, 255]; 4],
             default_background: [0, 0, 0, 255],
             default_backgrounds: &[],
+            edges: EdgeBackgrounds::NONE,
             images: &images,
             image_source: Some(&source),
             image_exclusions: [None; 2],

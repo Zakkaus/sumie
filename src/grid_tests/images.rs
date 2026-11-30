@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use sumie_core::graphics::{Image, PixelFormat, Placement};
-use sumie_render::{DrawList, OffscreenTarget, Renderer, Scroll, wgpu};
+use sumie_render::{DrawList, EdgeBackgrounds, OffscreenTarget, Renderer, Scroll, wgpu};
 use sumie_vt::Terminal;
 
 use super::{CELL, TestImages, assert_pixel, gpu_device, readback};
@@ -18,6 +18,7 @@ fn draw_list<'a>(
         backgrounds: &[[0; 4]; 8],
         default_background: [0; 4],
         default_backgrounds: &[],
+        edges: EdgeBackgrounds::NONE,
         images,
         image_source: Some(source),
         image_exclusions: [None; 2],
@@ -258,6 +259,7 @@ fn assert_scratch_growth(backends: wgpu::Backends) {
                 backgrounds: &backgrounds,
                 default_background: [0; 4],
                 default_backgrounds: &[],
+                edges: EdgeBackgrounds::NONE,
                 images,
                 image_source: Some(&source),
                 image_exclusions: [None; 2],

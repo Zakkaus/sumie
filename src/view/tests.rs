@@ -594,4 +594,5 @@ fn a_lone_tab_shows_progress_along_the_top_edge_and_only_while_reported() {
 }
 
 mod banner;
+mod padding;
 mod preedit;

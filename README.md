@@ -148,7 +148,7 @@ can discard history immediately. Set it to `0` to clear and disable scrollback.
 | --- | ---: | --- |
 | `padding-x` | `4` | Left and right padding per pane, in logical pixels. Set to `0` for none. |
 | `padding-y` | `6` | Top and bottom padding per pane, in logical pixels. Set to `0` for none. |
-| `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs keep their colors. |
+| `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs, including the padding beside them, keep their colors. |
 | `background-blur` | `false` | Blur the background behind a translucent window when the Wayland compositor advertises blur through `ext-background-effect-v1`. Otherwise the background stays translucent without blur. |
 | `confirm-close` | `true` | Ask before closing a window, tab, or pane that still has a running foreground program. |
 

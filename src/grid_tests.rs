@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use sumie_render::{
-    AtlasRect, AtlasUpload, Cursor, CursorShape, DrawList, GlyphQuad, OffscreenTarget, PixelRect,
-    Renderer, Rgba, Scroll, backends, fallback_backends, instance_descriptor, wgpu,
+    AtlasRect, AtlasUpload, Cursor, CursorShape, DrawList, EdgeBackgrounds, GlyphQuad,
+    OffscreenTarget, PixelRect, Renderer, Rgba, Scroll, backends, fallback_backends,
+    instance_descriptor, wgpu,
 };
 
 mod atlas;
@@ -335,6 +336,7 @@ fn assert_image_sampling(
             backgrounds: &[[0; 4]; 2],
             default_background: [0; 4],
             default_backgrounds: &[],
+            edges: EdgeBackgrounds::NONE,
             images: &[scaled, native],
             image_source: Some(&source),
             image_exclusions: [None; 2],
@@ -442,6 +444,7 @@ const GRID: DrawList<'static> = DrawList {
     image_exclusions: [None; 2],
     default_background: [0, 0, 0, 255],
     default_backgrounds: &[],
+    edges: EdgeBackgrounds::NONE,
     backgrounds: &[
         [12, 25, 40, 255],
         [16, 60, 128, 255],
@@ -538,6 +541,7 @@ fn assert_cursor_shapes(
                 image_exclusions: [None; 2],
                 default_background: BACKGROUND,
                 default_backgrounds: &[],
+                edges: EdgeBackgrounds::NONE,
                 backgrounds: &[BACKGROUND],
                 glyphs: &[],
                 cursor: Some(Cursor {

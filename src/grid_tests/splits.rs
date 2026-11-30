@@ -3,8 +3,8 @@ use sumie_core::{
     splits::Rect,
 };
 use sumie_render::{
-    AtlasUpload, ChromeLayer, DrawList, Fill, FrameDraw, GlyphQuad, ImageViewer, OffscreenTarget,
-    PaneDraw, PixelRect, Renderer, Rgba, Scroll, backends, wgpu,
+    AtlasUpload, ChromeLayer, DrawList, EdgeBackgrounds, Fill, FrameDraw, GlyphQuad, ImageViewer,
+    OffscreenTarget, PaneDraw, PixelRect, Renderer, Rgba, Scroll, backends, wgpu,
 };
 
 use super::{FULL, HEIGHT, TestImages, WIDTH, assert_pixel, gpu_device, readback, upload_atlas};
@@ -328,6 +328,7 @@ fn grid<'a>(
         backgrounds,
         default_background,
         default_backgrounds: &[],
+        edges: EdgeBackgrounds::NONE,
         images,
         image_source: Some(&SOURCE),
         image_exclusions: [None; 2],

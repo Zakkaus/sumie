@@ -11,6 +11,7 @@ import sys
 sys.dont_write_bytecode = True
 from negative.input import input_controls, kitty_controls, shortcut_controls  # noqa: E402
 from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
+from negative.padding import padding_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 
 CORE = "crates/sumie-core/src/lib.rs"
@@ -44,6 +45,7 @@ UNSAFE_READ = ("#[must_use]\npub fn read_probe() -> u8 {\n"
 
 def controls():
     settings_controls()
+    padding_controls()
     probe("Ghostty copy mapping removed", "test", "src/config_import/keybinds.rs",
           replace_once('("copy_to_clipboard", "copy"),', '("", "copy"),'),
           "test translates_ghostty_config_and_keybinds ... FAILED")
@@ -556,6 +558,7 @@ def main():
         "all": controls,
         "linux-clipboard": linux_clipboard_controls,
         "settings": settings_controls,
+        "padding": padding_controls,
         "input": input_controls,
         "shortcuts": shortcut_controls,
         "kitty": kitty_controls,

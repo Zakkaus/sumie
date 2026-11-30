@@ -11,8 +11,8 @@ mod surface;
 
 pub use atlas::{AtlasRect, AtlasUpload};
 pub use grid::{
-    ChromeLayer, Cursor, CursorShape, DrawList, Fill, FrameDraw, GlyphQuad, ImageViewer, PaneDraw,
-    PixelRect, Rgba, Scroll, ThumbnailChrome,
+    ChromeLayer, Cursor, CursorShape, DrawList, EdgeBackgrounds, Fill, FrameDraw, GlyphQuad,
+    ImageViewer, PaneDraw, PixelRect, Rgba, Scroll, ThumbnailChrome,
 };
 pub use images::ImageExpansion;
 pub use renderer::{OffscreenTarget, Renderer};

@@ -115,6 +115,34 @@ pub struct Scroll {
     pub extra_rows: u32,
 }
 
+/// Each edge cell's own background, before selection, search and other overlays repaint it.
+/// The pane padding and leftover pixels beside a cell take its color unless it is the
+/// `default_background`. Empty slices leave the padding to the pane background.
+#[derive(Clone, Copy)]
+pub struct EdgeBackgrounds<'a> {
+    /// First and last column of every row, including `scroll.extra_rows`.
+    pub left: &'a [Rgba],
+    pub right: &'a [Rgba],
+    /// First and last row, including `scroll.extra_rows`, of every column.
+    pub top: &'a [Rgba],
+    pub bottom: &'a [Rgba],
+}
+
+impl EdgeBackgrounds<'static> {
+    pub const NONE: Self = Self {
+        left: &[],
+        right: &[],
+        top: &[],
+        bottom: &[],
+    };
+}
+
+impl EdgeBackgrounds<'_> {
+    fn len(&self) -> usize {
+        self.left.len() + self.right.len() + self.top.len() + self.bottom.len()
+    }
+}
+
 /// One terminal grid. All positions and sizes are in device pixels except `grid_size`.
 #[derive(Clone, Copy)]
 pub struct DrawList<'a> {
@@ -127,6 +155,7 @@ pub struct DrawList<'a> {
     pub backgrounds: &'a [Rgba],
     /// Terminal default color for pane padding and below-background images.
     pub default_background: Rgba,
+    pub edges: EdgeBackgrounds<'a>,
     /// One flag per row-major cell. `true` lets below-background images show through;
     /// an empty slice means no holes.
     pub default_backgrounds: &'a [bool],
@@ -302,16 +331,31 @@ impl DrawList<'_> {
         let [columns, rows] = self.grid_size;
         let rows = rows + self.scroll.extra_rows;
         assert_eq!(self.backgrounds.len(), columns as usize * rows as usize);
+        let edges = self.edges;
+        for (edge, len) in [
+            (edges.left, rows),
+            (edges.right, rows),
+            (edges.top, columns),
+            (edges.bottom, columns),
+        ] {
+            assert!(edge.is_empty() || edge.len() == len as usize);
+        }
         u32::try_from(
-            self.backgrounds.len()
+            self.background_instances()
                 + self.glyphs.len()
                 + self.cursor.map_or(0, Cursor::instance_count),
         )
         .expect("too many instances")
     }
 
-    pub(crate) fn write_instances(&self, bytes: wgpu::WriteOnly<'_, [u8]>) {
-        self.write_grid(instance_writer(bytes));
+    /// Cell backgrounds followed by one padding strip per edge cell.
+    pub(crate) fn background_instances(&self) -> usize {
+        self.backgrounds.len() + self.edges.len()
+    }
+
+    /// `bounds` is the pane rectangle that the padding strips fill.
+    pub(crate) fn write_instances(&self, bytes: wgpu::WriteOnly<'_, [u8]>, bounds: PixelRect) {
+        self.write_grid(instance_writer(bytes), bounds);
     }
 
     /// Apply the scroll offset to an instance of the grid. Pane fills stay put.
@@ -325,10 +369,10 @@ impl DrawList<'_> {
     }
 
     pub(crate) fn image_layers(&self, base: Option<PixelRect>, grid: u32) -> GridLayers {
-        let mut backgrounds = self.backgrounds.len();
+        let mut backgrounds = self.background_instances();
         if base.is_some() {
             let holes = self.default_backgrounds;
-            assert!(holes.is_empty() || holes.len() == backgrounds);
+            assert!(holes.is_empty() || holes.len() == self.backgrounds.len());
             backgrounds = 1 + backgrounds - holes.iter().filter(|&&hole| hole).count();
         }
         let cursor_glyphs = self.block_cursor().map_or(0, |block| {
@@ -339,7 +383,7 @@ impl DrawList<'_> {
             base,
             backgrounds: convert(backgrounds),
             text: convert(backgrounds + self.glyphs.len() - cursor_glyphs),
-            end: grid - convert(self.backgrounds.len()) + convert(backgrounds),
+            end: grid - convert(self.background_instances()) + convert(backgrounds),
         }
     }
 
@@ -349,6 +393,7 @@ impl DrawList<'_> {
         layers: &GridLayers,
         translucent: bool,
         viewer: bool,
+        bounds: PixelRect,
     ) {
         let opaque_pane = translucent && viewer;
         let stride = size_of::<Instance>();
@@ -363,9 +408,9 @@ impl DrawList<'_> {
             write(Instance::solid(base, color));
         }
         if layers.base.is_some() && !self.default_backgrounds.is_empty() {
-            self.write_backgrounds::<true>(&mut write, opaque_pane);
+            self.write_backgrounds::<true>(&mut write, opaque_pane, bounds);
         } else {
-            self.write_backgrounds::<false>(&mut write, opaque_pane);
+            self.write_backgrounds::<false>(&mut write, opaque_pane, bounds);
         }
         let block = self.block_cursor();
         if let Some(cursor) = self.cursor {
@@ -391,6 +436,7 @@ impl DrawList<'_> {
         &self,
         mut write: impl FnMut(Instance),
         opaque_pane: bool,
+        bounds: PixelRect,
     ) {
         let columns = self.grid_size[0] as usize;
         for (row, backgrounds) in self.backgrounds.chunks(columns.max(1)).enumerate() {
@@ -411,6 +457,60 @@ impl DrawList<'_> {
                 };
                 write(self.place(Instance::solid(rect, color)));
             }
+        }
+        self.write_edges(write, opaque_pane, bounds);
+    }
+
+    /// Extend each edge cell's own background to `bounds`, as Ghostty's
+    /// `window-padding-color = extend` does. Side strips scroll with their rows; the top and
+    /// bottom strips stay put and take the first and last buffer rows, which are the visible
+    /// edge rows because the scroll offset stays below one row. The outer columns fill the
+    /// corners. Default backgrounds keep an empty slot so the pane background shows.
+    fn write_edges(&self, mut write: impl FnMut(Instance), opaque_pane: bool, bounds: PixelRect) {
+        let [columns, rows] = self.grid_size.map(u32::cast_signed);
+        let [width, height] = self.cell_size.map(u32::cast_signed);
+        let [x, y] = self.origin;
+        let [left, top] = bounds.origin;
+        let [right, bottom] =
+            [0, 1].map(|axis| bounds.origin[axis] + bounds.size[axis].cast_signed());
+        let strip = |[x0, y0, x1, y1]: [i32; 4], mut color: Rgba| {
+            let size = if color == self.default_background || x0 >= x1 || y0 >= y1 {
+                [0; 2]
+            } else {
+                [(x1 - x0).cast_unsigned(), (y1 - y0).cast_unsigned()]
+            };
+            if opaque_pane {
+                color[3] = 255;
+            }
+            Instance::solid(
+                PixelRect {
+                    origin: [x0, y0],
+                    size,
+                },
+                color,
+            )
+        };
+        let edges = self.edges;
+        let grid_right = x + columns * width;
+        for (row, (&first, &last)) in (0..).zip(edges.left.iter().zip(edges.right)) {
+            let y0 = y + row * height;
+            write(self.place(strip([left, y0, x, y0 + height], first)));
+            write(self.place(strip([grid_right, y0, right, y0 + height], last)));
+        }
+        let grid_bottom = y + rows * height;
+        for (column, (&first, &last)) in (0..).zip(edges.top.iter().zip(edges.bottom)) {
+            let x0 = if column == 0 {
+                left
+            } else {
+                x + column * width
+            };
+            let x1 = if column == columns - 1 {
+                right
+            } else {
+                x + (column + 1) * width
+            };
+            write(strip([x0, top, x1, y], first));
+            write(strip([x0, grid_bottom, x1, bottom], last));
         }
     }
 
@@ -436,8 +536,8 @@ impl DrawList<'_> {
         self.backgrounds[row as usize * self.grid_size[0] as usize + col as usize]
     }
 
-    fn write_grid(&self, mut write: impl FnMut(Instance)) {
-        self.write_backgrounds::<false>(&mut write, false);
+    fn write_grid(&self, mut write: impl FnMut(Instance), bounds: PixelRect) {
+        self.write_backgrounds::<false>(&mut write, false, bounds);
         let block = self.block_cursor();
         if let Some(block) = &block {
             block.cursor.write(|instance| write(self.place(instance)));
@@ -465,36 +565,4 @@ impl DrawList<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scrolled_instances_move_up_and_clip_to_the_grid() {
-        let instance = |y: i32, solid: bool| Instance {
-            origin: [7, y],
-            size: [4, 10],
-            atlas_origin: if solid { [u32::MAX, 0] } else { [30, 40] },
-            color: [0; 4],
-            background: [0; 4],
-        };
-        // Grid rows span y 20..60; the content moves up by 5.
-        for (y, solid, expected) in [
-            // Inside: only the origin moves.
-            (30, false, ([7, 25], [4, 10], [30, 40])),
-            // Clipped at the top: the atlas starts further down.
-            (22, false, ([7, 20], [4, 7], [30, 43])),
-            (22, true, ([7, 20], [4, 7], [u32::MAX, 0])),
-            // Clipped at the bottom: the atlas start stays.
-            (58, false, ([7, 53], [4, 7], [30, 40])),
-            // Outside: an empty quad.
-            (70, false, ([7, 70], [0, 0], [30, 40])),
-        ] {
-            let moved = instance(y, solid).scrolled(5, [20, 60]);
-            assert_eq!(
-                (moved.origin, moved.size, moved.atlas_origin),
-                expected,
-                "{y}"
-            );
-        }
-    }
-}
+mod tests;

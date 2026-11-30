@@ -416,7 +416,7 @@ impl Renderer {
                 batch.count = pane.draw.grid_instances() + u32::from(batch.base.is_some());
                 if batches.translucent {
                     batch.backgrounds = u32::from(batch.base.is_some())
-                        + u32::try_from(pane.draw.backgrounds.len()).expect("too many cells");
+                        + u32::try_from(pane.draw.background_instances()).expect("too many cells");
                 }
                 let open = pane.viewer.is_some();
                 if !pane.draw.images.is_empty() || open {
@@ -507,9 +507,10 @@ impl Renderer {
                     &layers.grid,
                     batches.translucent,
                     batch.backdrop.is_some(),
+                    pixel_rect(batch.rect),
                 );
             } else {
-                pane.draw.write_instances(bytes);
+                pane.draw.write_instances(bytes, pixel_rect(batch.rect));
             }
         }
         let (fills, rest) = instances.split_at(batches.fills as usize * stride);
