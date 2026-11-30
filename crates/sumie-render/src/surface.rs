@@ -7,6 +7,17 @@ use crate::{AtlasUpload, DrawList, FrameDraw, PaneDraw, PixelRect, Renderer};
 
 static TRANSPARENCY_WARNING: Once = Once::new();
 
+/// How the compositor reads a translucent surface configured with `mode`. Core Animation
+/// composites a non-opaque `CAMetalLayer` as premultiplied; wgpu-hal calls that mode
+/// `PostMultiplied` because it only clears the layer's opaque flag.
+const fn encoding(mode: CompositeAlphaMode) -> CompositeAlphaMode {
+    if cfg!(target_os = "macos") {
+        CompositeAlphaMode::PreMultiplied
+    } else {
+        mode
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum SurfaceError {
     #[error("the adapter and surface have no compatible sRGB format")]
@@ -114,7 +125,8 @@ impl<'window> SurfaceRenderer<'window> {
         }
         if requested_alpha != self.active_alpha {
             self.active_alpha = requested_alpha;
-            self.renderer.set_surface_alpha(requested_alpha);
+            self.renderer
+                .set_surface_alpha(requested_alpha.map(encoding));
         }
         let mode = requested_alpha.unwrap_or(self.opaque_alpha);
         if mode != self.config.alpha_mode {
@@ -127,7 +139,10 @@ impl<'window> SurfaceRenderer<'window> {
     /// Whether readback from the current translucent surface uses premultiplied sRGB.
     #[must_use]
     pub const fn is_premultiplied(&self) -> bool {
-        matches!(self.active_alpha, Some(CompositeAlphaMode::PreMultiplied))
+        match self.active_alpha {
+            Some(mode) => matches!(encoding(mode), CompositeAlphaMode::PreMultiplied),
+            None => false,
+        }
     }
 
     /// Set the minimum WCAG contrast ratio for text in subsequent draws.

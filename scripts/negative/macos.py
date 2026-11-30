@@ -156,6 +156,13 @@ def macos_controls():
               replace_once("            self.rewatch()?;\n        }\n        Ok(status",
                            "        }\n        Ok(status"),
               "test child::platform::tests::early_note_exit_is_watched_until_reaped ... FAILED")
+        probe("straight alpha encoded for Core Animation", "test", "crates/sumie-render/src/surface.rs",
+              replace_once('    if cfg!(target_os = "macos") {\n', "    if false {\n"),
+              "test only_a_translucent_background_clears_the_layer_opaque_flag ... FAILED")
+        probe("opacity 1.0 keeps a translucent layer", "test", "crates/sumie-render/src/surface.rs",
+              replace_once("let mode = requested_alpha.unwrap_or(self.opaque_alpha);",
+                           "let mode = requested_alpha.or(self.transparent_alpha).unwrap_or(self.opaque_alpha);"),
+              "test only_a_translucent_background_clears_the_layer_opaque_flag ... FAILED")
         probe("frame cap checked after allocation", "test", "src/reload/frame.rs",
               lambda source: replace_once(
                   "        if size > MAX_BODY {\n            return Err(FrameError::TooLong(length));\n"

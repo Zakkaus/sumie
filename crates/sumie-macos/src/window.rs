@@ -122,6 +122,12 @@ impl Platform {
         self.0.set_title(title);
     }
 
+    /// Let the desktop show through a non-opaque Metal layer: winit clears the window's
+    /// opaque flag and background color, and restores both when `transparent` is false.
+    pub fn set_transparent(&self, transparent: bool) {
+        self.0.set_transparent(transparent);
+    }
+
     pub fn set_cursor_text(&self, text: bool) {
         self.0.set_cursor(if text {
             CursorIcon::Text

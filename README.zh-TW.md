@@ -124,8 +124,8 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 | --- | ---: | --- |
 | `padding-x` | `4` | 各窗格左右兩側的內距，以邏輯畫素為單位。 |
 | `padding-y` | `6` | 各窗格上下兩側的內距，以邏輯畫素為單位。 |
-| `background-opacity` | `1.0` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。 |
-| `background-blur` | `false` | 若 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，開啟此設定即可模糊半透明視窗後方的內容。不支援時仍可使用透明背景。 |
+| `background-opacity` | `1.0` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。在 macOS 上，低於 `1.0` 時視窗本身也會變成半透明，透出後方的桌面。 |
+| `background-blur` | `false` | 若 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，開啟此設定即可模糊半透明視窗後方的內容。不支援時以及在 macOS 上，背景仍為半透明，但不會模糊。 |
 | `confirm-close` | `true` | 關閉視窗、分頁或窗格時，若仍有前景程式在執行，先要求確認。 |
 
 按 `y` 確認關閉，按 Enter 取消。macOS 的 Cmd+Q 和結束選單也會詢問；登出或關機時不詢問。
