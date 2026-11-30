@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import sys
@@ -342,6 +343,23 @@ def check_license_lists():
     return []
 
 
+def check_control_shards():
+    """CI's negative-control shards run each group of `all` exactly once."""
+    try:
+        parts = runpy.run_path(str(ROOT / "scripts/negative-controls.py"))["PARTS"]
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    except (OSError, UnicodeError, KeyError) as error:
+        raise CannotCheck(f"shards: {error}") from error
+    if not (shards := re.search(r"^ +groups: \[(.*)\]$", workflow, re.MULTILINE)):
+        raise CannotCheck("shards: ci.yml has no negative-controls groups matrix")
+    groups = shards[1].replace(",", " ").split()
+    print(f"shards: compared {len(groups)} sharded groups with {len(parts)} negative-control groups")
+    errors = [f"shards: ci.yml shards {group}, which is not a negative-control group"
+              for group in groups if group not in parts]
+    return errors + [f"shards: negative-control group {group} is in {groups.count(group)} ci.yml shards, not 1"
+                     for group in parts if groups.count(group) != 1]
+
+
 def reserved_name(name):
     return name.replace("_", "-").removeprefix("sumie-") in FORBIDDEN_NAMES
 
@@ -357,6 +375,7 @@ def check_structure():
     errors.extend(check_clippy_configs())
     errors.extend(check_patches())
     errors.extend(check_license_lists())
+    errors.extend(check_control_shards())
     roots = set()
     safe_roots = set()
     crate_names = set()

@@ -1,6 +1,12 @@
 name: CI
 
-on: [push, pull_request]
+# Dependabot's branches run once, through their pull requests.
+on:
+  push:
+    branches-ignore: ['dependabot/**']
+    tags: ['**']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        include: &platforms
           - &linux-x64
             runner: ubuntu-24.04
             zig-platform: x86_64-linux
@@ -24,11 +30,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-      - name: Install Linux build dependencies and Mesa software GPU drivers
+      - &toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - &linux-packages
+        name: Install Linux build dependencies and Mesa software GPU drivers
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -81,7 +90,8 @@ jobs:
           restore-keys: build-${{ matrix.runner }}-
       # Hosted timing is noisy: the frame-slot gates record pings and acquire times here and
       # enforce them on the owner's Mac.
-      - if: runner.os == 'macOS'
+      - &macos-env
+        if: runner.os == 'macOS'
         run: |
           echo 'MACOSX_DEPLOYMENT_TARGET=13.0' >> "$GITHUB_ENV"
           echo 'SUMIE_REQUIRE_GPU=1' >> "$GITHUB_ENV"
@@ -90,10 +100,12 @@ jobs:
           echo 'SUMIE_IME_NATIVE=skip' >> "$GITHUB_ENV"
           # Nor Accessibility, which macos-routes needs to press the close button, menu and Dock.
           echo 'SUMIE_QUIT_ROUTES=skip' >> "$GITHUB_ENV"
+      # The negative-controls job runs the controls in shards.
       - run: scripts/check-all.sh
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/sumie-target
           ZIG_GLOBAL_CACHE_DIR: ${{ runner.temp }}/zig-cache
+          SUMIE_NEGATIVE_CONTROLS: skip
       # The gate builds the debug profile; code behind cfg(debug_assertions) can break release.
       - name: Clippy the release profile
         run: cargo clippy --locked --release --workspace --all-targets -- -D warnings
@@ -131,6 +143,48 @@ jobs:
           name: macos-screenshot
           path: frame.png
           if-no-files-found: error
+
+  # check-all.sh's negative controls in parallel shards. The structure gate checks that the
+  # `groups` shards name each group of negative-controls.py once. Every probe rebuilds, so they
+  # run for main, release branches, tags and manual runs only.
+  negative-controls:
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') ||
+      startsWith(github.ref, 'refs/tags/v')))
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        groups: [settings app macos-window, gates tests kitty, input, padding macos kwin]
+        include: *platforms
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *toolchain
+      - *linux-packages
+      - *zig-archive
+      - *zig
+      # Only the checks job saves this cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/zig-cache
+            ${{ runner.temp }}/sumie-target
+          key: build-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'crates/sumie-vt/build.rs') }}
+          restore-keys: build-${{ matrix.runner }}-
+      - *macos-env
+      - name: Run the negative controls of this shard
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/controls-target
+          ZIG_GLOBAL_CACHE_DIR: ${{ runner.temp }}/zig-cache
+          CONTROL_GROUPS: ${{ matrix.groups }}
+        run: |
+          # The controls build in $CARGO_TARGET_DIR/negative-controls; start it from the cached build.
+          mkdir -p "$CARGO_TARGET_DIR" "$RUNNER_TEMP/sumie-target"
+          mv "$RUNNER_TEMP/sumie-target" "$CARGO_TARGET_DIR/negative-controls"
+          for group in $CONTROL_GROUPS; do python3 scripts/negative-controls.py "$group"; done
 
   # Cargo.toml's rust-version must keep building; the checks job covers the latest stable.
   msrv:

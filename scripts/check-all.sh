@@ -41,5 +41,10 @@ if [ "$fast" = false ]; then
     for gate in $linux_window; do
         python3 "$scripts/check-gate.py" "$gate" || exit "$?"
     done
+    # CI sets this and runs the controls in sharded jobs (ci.yml's negative-controls job).
+    if [ "${SUMIE_NEGATIVE_CONTROLS-}" = skip ]; then
+        echo 'check-all: negative controls skipped (SUMIE_NEGATIVE_CONTROLS=skip)' >&2
+        exit 0
+    fi
     exec "$scripts/negative-controls.sh"
 fi

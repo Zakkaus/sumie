@@ -332,6 +332,10 @@ def macos_controls():
         probe("OSC 52 write without focus", "macos-pasteboard", "src/macos/window.rs",
               replace_once("        if !self.focused {\n", "        if false && !self.focused {\n"),
               "pasteboard: osc52: a write without focus changed the board")
+
+
+def macos_window_controls():
+    if sys.platform == "darwin":
         ime_controls()
         probe("configure on Resized", "macos-resize", "src/app/window_events.rs",
               replace_once("session.view.request_resize(scale, logical, device);\n",

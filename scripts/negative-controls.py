@@ -10,9 +10,10 @@ import sys
 # its status before and after.
 sys.dont_write_bytecode = True
 from negative.input import input_controls, kitty_controls, shortcut_controls  # noqa: E402
-from negative.macos import macos_controls, macos_quit_controls  # noqa: E402
+from negative.macos import macos_controls, macos_quit_controls, macos_window_controls  # noqa: E402
 from negative.padding import padding_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
+from negative.settings import settings_controls  # noqa: E402
 
 CORE = "crates/sumie-core/src/lib.rs"
 VT = "crates/sumie-vt/src/lib.rs"
@@ -43,9 +44,7 @@ UNSAFE_READ = ("#[must_use]\npub fn read_probe() -> u8 {\n"
                "    unsafe { std::ptr::read(bytes.as_ptr()) }\n}\n")
 
 
-def controls():
-    settings_controls()
-    padding_controls()
+def gate_controls():
     probe("Ghostty copy mapping removed", "test", "src/config_import/keybinds.rs",
           replace_once('("copy_to_clipboard", "copy"),', '("", "copy"),'),
           "test translates_ghostty_config_and_keybinds ... FAILED")
@@ -86,6 +85,11 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           "dependencies: sumie-core external dependency wayland-client is not allowlisted")
     probe("license allowlists diverge", "structure", "deny.toml", replace_once('"Zlib"]', '"Zlib", "MPL-2.0"]'),
           "licenses: deny.toml allow differs from third_party/about.toml accepted: ['MPL-2.0']")
+    for name, old, new, marker in (
+        ("a negative-control group in no CI shard", " macos kwin]", " macos]", "group kwin is in 0 ci.yml"),
+        ("a negative-control group in two CI shards", " input,", " input kwin,", "group kwin is in 2 ci.yml"),
+    ):
+        probe(name, "structure", ".github/workflows/ci.yml", replace_once(old, new), marker)
     probe("missing unsafe forbid", "structure", CORE,
           replace_once("#![forbid(unsafe_code)]", "#![deny(unsafe_code)]"),
           f"unsafe: {CORE}: missing crate-level #![forbid(unsafe_code)]")
@@ -179,6 +183,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           "cognitive complexity of (16/15)")
     probe("undocumented unsafe block", "clippy", VT, append(UNSAFE_READ),
           "unsafe block missing a safety comment")
+
+
+def test_controls():
     probe("unit test failure", "test", CORE,
           append("#[test]\nfn test_probe() -> Result<(), &'static str> {\n"
                  '    Err("deliberate unit test failure")\n}\n'),
@@ -303,7 +310,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
         probe("Linux reports a tracked left press before release", "test", "crates/sumie-core/src/mouse.rs",
               replace_once("self.held_back = Some(event);", "if self.platform == Platform::Linux { return Dispatch::Press(button); } self.held_back = Some(event);"),
               "test tests::tracked_left_click_and_drag ... FAILED")
-    kitty_controls()
+
+
+def app_controls():
     probe("missing title event", "test", "crates/sumie-vt/src/effects.rs",
           replace_once(".chain(self.title.take().map(Event::Title))",
                        ".chain(self.title.take().filter(|_| false).map(Event::Title))"),
@@ -442,6 +451,16 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
                            "            return pane.search_pointer(event);\n"
                            "        }"),
               "test tests::search_pointer_only_scrolls_history ... FAILED")
+    if sys.platform == "darwin":
+        probe("private-use glyphs enter the general font query", "font-test",
+              "crates/sumie-font/src/discovery/core_text.rs",
+              replace_once("            let matched = self.matcher.installed(ch, request, &mut rejected);\n"
+                           "            return matched.ok_or_else(|| missing_glyph(ch, rejected, false));",
+                           "            return self.system_wide(ch, request, rejected);"),
+              "test discovery::core_text::tests::undrawable_misses_skip_the_system_wide_step ... FAILED")
+
+
+def kwin_controls():
     if sys.platform == "linux" and shutil.which("kwin_wayland"):
         linux_clipboard_controls()
         probe("surface creation failure skips GLES", "linux-panes", "src/linux.rs",
@@ -460,19 +479,9 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
         probe("SIGKILL escalation removed", "linux-panes", "crates/sumie-pty/src/child.rs",
               replace_once("            signal_group(self.pid, Signal::KILL)?;\n", ""),
               "the shell was not reaped within 6 s of the close")
-    input_controls()
-    macos_controls()
-    if sys.platform == "darwin":
-        probe("private-use glyphs enter the general font query", "font-test",
-              "crates/sumie-font/src/discovery/core_text.rs",
-              replace_once("            let matched = self.matcher.installed(ch, request, &mut rejected);\n"
-                           "            return matched.ok_or_else(|| missing_glyph(ch, rejected, false));",
-                           "            return self.system_wide(ch, request, rejected);"),
-              "test discovery::core_text::tests::undrawable_misses_skip_the_system_wide_step ... FAILED")
-    if sys.platform.startswith("linux") and shutil.which("kwin_wayland"):
         pane_controls()
     else:
-        print("\n== skipped: the pane budget controls need kwin_wayland", flush=True)
+        print("\n== skipped: the KWin controls need kwin_wayland", flush=True)
 
 
 def linux_clipboard_controls():
@@ -515,37 +524,16 @@ def pane_controls(writer_only=False):
           "FAIL: no frame log")
 
 
-def settings_controls():
-    probe("settings change not written back", "settings-test", "crates/sumie-settings/src/model.rs",
-          replace_once("save(&self.main, source, &option.info.path, Some(value))",
-                       "Ok(source.clone())"),
-          "test tests::changes_write_immediately_to_the_defining_file ... FAILED")
-    probe("settings skips termios restore", "settings-test", "crates/sumie-settings/src/terminal.rs",
-          replace_once("let _ = tcsetattr(io::stdin(), OptionalActions::Now, &original);",
-                       "let _ = original;"),
-          "test terminal::tests::restores_after_signal ... FAILED")
-    probe("recorded shortcut is not saved", "settings-test", "crates/sumie-settings/src/model.rs",
-          replace_once("} else if self.write(index, &Value::String(chord.to_string())) {",
-                       "} else {"),
-          "test tests::shortcut_recording_writes_to_the_defining_file ... FAILED")
-    probe("shortcut conflict misses the other action", "settings-test",
-          "crates/sumie-core/src/shortcuts/bindings.rs",
-          replace_once("binding.action != target.action", "binding.action == target.action"),
-          "test tests::shortcut_conflict_names_the_other_action_and_can_be_cancelled ... FAILED")
-    probe("settings mouse edits on the first click", "settings-test", "crates/sumie-settings/src/model.rs",
-          replace_once("if second {", "if !second {"),
-          "test tests::mouse_clicks_select_then_edit ... FAILED")
-    probe("settings ignores the Vim key switch", "settings-test", "crates/sumie-settings/src/model.rs",
-          replace_once("Key::Char('j') if self.vim_keys", "Key::Char('j')"),
-          "test tests::disabling_vim_keys_leaves_arrow_keys_active ... FAILED")
-    probe("settings chord is not dispatched", "settings-app-test", "src/input.rs",
-          replace_once("Some(Shortcut::Settings) => return Ok(Effect::Settings),",
-                       "Some(Shortcut::Settings) => return Ok(Effect::None),"),
-          "test input::tests::settings_chord_opens_a_tab_unless_it_is_being_recorded ... FAILED")
-    if sys.platform.startswith("linux"):
-        probe("settings tab starts the wrong command", "settings-app-test", "src/pane.rs",
-              replace_once('let args = ["config".into()];', 'let args = ["schema".into()];'),
-              "test tests::settings_child_receives_config_argument ... FAILED")
+# `all` runs these groups in order. CI runs them in parallel shards, the `groups` matrix of
+# ci.yml's negative-controls job; the structure gate checks that each group is in one shard.
+PARTS = {"settings": settings_controls, "padding": padding_controls, "gates": gate_controls,
+         "tests": test_controls, "kitty": kitty_controls, "app": app_controls, "input": input_controls,
+         "macos": macos_controls, "macos-window": macos_window_controls, "kwin": kwin_controls}
+
+
+def controls():
+    for run in PARTS.values():
+        run()
 
 
 def interrupted(_signum, _frame):
@@ -556,12 +544,9 @@ def main():
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     groups = {
         "all": controls,
+        **PARTS,
         "linux-clipboard": linux_clipboard_controls,
-        "settings": settings_controls,
-        "padding": padding_controls,
-        "input": input_controls,
         "shortcuts": shortcut_controls,
-        "kitty": kitty_controls,
         "pane-writer": lambda: pane_controls(writer_only=True),
     }
     parser = argparse.ArgumentParser(description="Run sumie's negative controls")
