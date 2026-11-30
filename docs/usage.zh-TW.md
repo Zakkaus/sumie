@@ -26,7 +26,9 @@
 
 ## 分頁與窗格
 
-在 Wayland 上，按 Ctrl+Shift+T 可新增分頁。按 Ctrl+Shift+E 可在目前窗格右側開啟新窗格，按 Ctrl+Shift+O 則在下方開啟。在兩個平台上，新分頁與新窗格都會沿用目前窗格透過 OSC 7 回報的本機目錄；若沒有可用的目錄，則從 `$HOME` 開始。視窗的第一個 shell 從 `$HOME` 開始。
+在 Wayland 上，按 Ctrl+Shift+T 可新增分頁。按 Ctrl+Shift+E 可在目前窗格右側開啟新窗格，按 Ctrl+Shift+O 則在下方開啟。在兩個平台上，新分頁與新窗格都會沿用目前窗格透過 OSC 7 回報的本機目錄；若沒有可用的目錄，則從 `$HOME` 開始。
+
+在 Wayland 上按 Ctrl+Shift+N、在 macOS 上按 Cmd+N 可開啟新視窗。每個視窗都是獨立的 sumie 行程，關閉其中一個不影響其他視窗。新視窗的第一個 shell 與新分頁從同一個目錄開始。其他情況下，視窗的第一個 shell 從 `$HOME` 開始；以 `--working-directory DIR` 啟動 sumie 時則從 `DIR` 開始。在 macOS 上，每個視窗的行程在 Dock 中各有一個圖示。
 
 點選窗格即可輸入。未開啟搜尋時，預設以 Ctrl+Shift+方向鍵切換到相鄰窗格；這組綁定生效時，即使只有一個窗格，按鍵也不會送給前景程式。錄製快捷鍵時，設定編輯器會收到按鍵。搜尋欄開啟時，預設的左右切換鍵改為移動搜尋游標。
 
@@ -44,7 +46,7 @@
 
 ## macOS
 
-macOS 版終端機使用 Metal，並讀取與 Linux 版相同路徑的 `sumie.toml`。按 Cmd+C、Cmd+V 可複製與貼上，Cmd+T 新增分頁，Cmd+E 向右分割窗格，Cmd+O 向下分割窗格，Cmd+W 關閉目前窗格。按 Cmd+=、Cmd+- 可縮放字型，Cmd+0 還原大小。Cmd+1 至 Cmd+8 依位置選取分頁，Cmd+9 選取最後一個分頁。Cmd+方向鍵切換窗格，Cmd+Shift+Return 讓目前窗格填滿分頁，再按一次即可還原。
+macOS 版終端機使用 Metal，並讀取與 Linux 版相同路徑的 `sumie.toml`。按 Cmd+C、Cmd+V 可複製與貼上，Cmd+T 新增分頁，Cmd+N 新增視窗，Cmd+E 向右分割窗格，Cmd+O 向下分割窗格，Cmd+W 關閉目前窗格。按 Cmd+=、Cmd+- 可縮放字型，Cmd+0 還原大小。Cmd+1 至 Cmd+8 依位置選取分頁，Cmd+9 選取最後一個分頁。Cmd+方向鍵切換窗格，Cmd+Shift+Return 讓目前窗格填滿分頁，再按一次即可還原。
 
 拖曳只選取文字，不會複製；Cmd+點選可開啟連結。程式若開啟滑鼠追蹤，按住 Option 拖曳可將左鍵拖曳事件交給程式。輸入時，左 Option 是 Meta，右 Option 輸入鍵盤配置的字元，包括 dead key。輸入法可在游標處組字。
 

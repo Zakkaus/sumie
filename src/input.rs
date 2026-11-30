@@ -26,6 +26,7 @@ pub(crate) enum Effect {
     Search(SearchAction),
     Tab(TabAction),
     Settings,
+    NewWindow,
     Pane(PaneAction),
     Zoom(FontZoom),
 }
@@ -266,6 +267,7 @@ pub(crate) fn route(
             match shortcut {
                 Some(Shortcut::Tab(action)) => return Ok(Effect::Tab(action)),
                 Some(Shortcut::Settings) => return Ok(Effect::Settings),
+                Some(Shortcut::NewWindow) => return Ok(Effect::NewWindow),
                 Some(Shortcut::Pane(action)) => return Ok(Effect::Pane(action)),
                 Some(Shortcut::Zoom(action)) => return Ok(Effect::Zoom(action)),
                 shortcut if search_owns_key => {

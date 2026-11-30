@@ -102,6 +102,7 @@
 "setting.keybinds.search.label" = "検索"
 "setting.keybinds.settings.label" = "設定を開く"
 "setting.keybinds.new-tab.label" = "新規タブ"
+"setting.keybinds.new-window.label" = "新規ウインドウ"
 "setting.keybinds.close-pane.label" = "ペインを閉じる"
 "setting.keybinds.next-tab.label" = "次のタブ"
 "setting.keybinds.previous-tab.label" = "前のタブ"

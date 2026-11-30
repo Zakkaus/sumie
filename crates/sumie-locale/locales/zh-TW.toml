@@ -104,6 +104,7 @@
 "setting.keybinds.search.label" = "搜尋"
 "setting.keybinds.settings.label" = "開啟設定"
 "setting.keybinds.new-tab.label" = "新增分頁"
+"setting.keybinds.new-window.label" = "新增視窗"
 "setting.keybinds.close-pane.label" = "關閉窗格"
 "setting.keybinds.next-tab.label" = "下一個分頁"
 "setting.keybinds.previous-tab.label" = "上一個分頁"

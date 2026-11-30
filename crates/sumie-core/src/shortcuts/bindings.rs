@@ -41,13 +41,14 @@ macro_rules! last {
 /// action is explicitly rebound.
 #[rustfmt::skip]
 pub const BINDINGS: &[Binding] = {
-    use Shortcut::{Copy, Pane, Paste, ScrollPage, Search, Settings, Tab, Zoom};
+    use Shortcut::{Copy, NewWindow, Pane, Paste, ScrollPage, Search, Settings, Tab, Zoom};
     bindings![
         ("copy", "Copy", Copy, "Ctrl+Shift+C", "Super+C"),
         ("paste", "Paste", Paste, "Ctrl+Shift+V", "Super+V"),
         ("search", "Search", Search, "Ctrl+Shift+F", "Super+F"),
         ("settings", "Open settings", Settings, "Ctrl+,", "Super+,"),
         ("new-tab", "New tab", Tab(TabAction::Open), "Ctrl+Shift+T", "Super+T"),
+        ("new-window", "New window", NewWindow, "Ctrl+Shift+N", "Super+N"),
         ("close-pane", "Close pane", Tab(TabAction::Close), "Ctrl+Shift+W", "Super+W"),
         ("next-tab", "Next tab", Tab(TabAction::Cycle(1)), "Ctrl+Tab"),
         ("previous-tab", "Previous tab", Tab(TabAction::Cycle(-1)), "Ctrl+Shift+Tab"),

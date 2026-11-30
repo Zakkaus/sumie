@@ -23,7 +23,9 @@ In the search field, Ctrl+A selects the query. Typing or pasting replaces the se
 
 ## Tabs and panes
 
-On Wayland, Ctrl+Shift+T opens a tab. Ctrl+Shift+E splits the focused pane to the right; Ctrl+Shift+O splits it down. On both platforms, new tabs and panes inherit the focused pane's last reported local directory (OSC 7) if it still exists, or start in `$HOME` otherwise. The first shell in a window starts in `$HOME`.
+On Wayland, Ctrl+Shift+T opens a tab. Ctrl+Shift+E splits the focused pane to the right; Ctrl+Shift+O splits it down. On both platforms, new tabs and panes inherit the focused pane's last reported local directory (OSC 7) if it still exists, or start in `$HOME` otherwise.
+
+Ctrl+Shift+N on Wayland and Cmd+N on macOS open a new window. Each window is a separate sumie process, so closing one leaves the others open. Its first shell starts in the directory a new tab would use. Otherwise the first shell in a window starts in `$HOME`, or in `DIR` when sumie starts with `--working-directory DIR`. On macOS each window's process has its own Dock icon.
 
 Click a pane to focus it. Outside search, Ctrl+Shift+Arrow focuses a neighbour by default. With that binding active, the chord sends no input to the program, even in a single-pane tab. Shortcut recording sends the press to the settings editor instead. In search, the default left and right chords move the caret.
 
@@ -39,7 +41,7 @@ Press Ctrl+= or Ctrl++ to increase the terminal font size by 1 pt, or Ctrl+- to 
 
 ## macOS
 
-On macOS, the terminal uses Metal and reads the same `sumie.toml` as on Linux. Use Cmd+C and Cmd+V to copy and paste. Cmd+T opens a tab; Cmd+E splits right and Cmd+O splits down. Cmd+W closes the focused pane. Use Cmd+= and Cmd+- to zoom and Cmd+0 to restore the font size. Cmd+1 through Cmd+8 select tabs by position; Cmd+9 selects the last tab. Cmd+Arrow moves between panes, and Cmd+Shift+Return toggles pane zoom.
+On macOS, the terminal uses Metal and reads the same `sumie.toml` as on Linux. Use Cmd+C and Cmd+V to copy and paste. Cmd+T opens a tab and Cmd+N a window; Cmd+E splits right and Cmd+O splits down. Cmd+W closes the focused pane. Use Cmd+= and Cmd+- to zoom and Cmd+0 to restore the font size. Cmd+1 through Cmd+8 select tabs by position; Cmd+9 selects the last tab. Cmd+Arrow moves between panes, and Cmd+Shift+Return toggles pane zoom.
 
 Dragging selects without copying; Cmd+click opens a link. When the program tracks the mouse, hold Option to send it a left-button drag instead of selecting. Left Option is Meta for keyboard input; right Option types the layout's characters, including dead keys. Input methods compose in place.
 

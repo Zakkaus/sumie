@@ -10,8 +10,13 @@ use sumie_render::wgpu;
 
 use crate::Result;
 
+/// Starts the first shell in the next argument, a directory.
+pub(crate) const WORKING_DIRECTORY_ARG: &str = "--working-directory";
+
 #[derive(Default)]
 pub(crate) struct Options {
+    /// Where the first shell starts; a new window passes its focused pane's directory.
+    pub(crate) directory: Option<PathBuf>,
     pub(crate) frames: Option<u64>,
     pub(crate) screenshot: Option<PathBuf>,
     /// The runner's `capture DIR`: every presentation goes to `DIR/N.png` while it is set.
@@ -37,11 +42,18 @@ impl Options {
                             .get(),
                     );
                 }
+                Some(WORKING_DIRECTORY_ARG) if options.directory.is_none() => {
+                    options.directory = Some(
+                        args.next()
+                            .ok_or("--working-directory requires a path")?
+                            .into(),
+                    );
+                }
                 Some("--screenshot") if options.screenshot.is_none() => {
                     options.screenshot =
                         Some(args.next().ok_or("--screenshot requires a path")?.into());
                 }
-                _ => return Err("usage: sumie [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config {schema | show --defaults}".into()),
+                _ => return Err("usage: sumie [--working-directory DIR] [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config {schema | show --defaults}".into()),
             }
         }
         if options.screenshot.is_some() && options.frames.is_none() {

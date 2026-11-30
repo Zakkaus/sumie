@@ -1,4 +1,5 @@
-"""The negative controls for key encoding, page scrolling, search repeats, focusing clicks and query replies."""
+"""The negative controls for key encoding, page scrolling, search repeats, focusing clicks, query replies
+and new windows."""
 import re
 import sys
 
@@ -38,6 +39,24 @@ def shortcut_controls():
     probe("a default focus chord overrides the search caret", "test", "crates/sumie-core/src/shortcuts/bindings.rs",
           replace_once("        if searching\n", "        if searching && false\n"),
           "test tests::keyboard::default_focus_chord_moves_the_search_caret ... FAILED")
+
+
+def new_window_controls():
+    """The new-window chord, the directory it starts in, and no parent flags in its command."""
+    probe("new window shortcut unbound", "test", "crates/sumie-core/src/shortcuts.rs",
+          replace_once("        'n' => Shortcut::NewWindow,\n", ""),
+          "test shortcuts::tests::new_window_is_ctrl_shift_n_on_linux_and_cmd_n_on_macos ... FAILED")
+    probe("new window passes a frame limit", "test", "src/app/new_window.rs",
+          replace_once("        .arg(WORKING_DIRECTORY_ARG)\n",
+                       "        .args([\"--exit-after-frames\", \"1\"])\n        .arg(WORKING_DIRECTORY_ARG)\n"),
+          "test app::new_window::tests::new_window_command_carries_only_the_directory ... FAILED")
+    probe("new window ignores the focused pane's directory", "test", "src/app/pane_layout.rs",
+          replace_once(".filter(|p| p.is_dir())\n            .unwrap_or(&self.home)",
+                       ".filter(|_| false)\n            .unwrap_or(&self.home)"),
+          "test app::tabs::tests::window::new_window_shortcut_starts_in_the_focused_pane_directory ... FAILED")
+    probe("first shell ignores --working-directory", "test", "src/app.rs",
+          replace_once("cwd.filter(|cwd| cwd.is_dir())", "cwd.filter(|_| false)"),
+          "test app::tabs::tests::window::a_new_window_first_shell_starts_in_the_passed_directory ... FAILED")
 
 
 def kitty_controls():

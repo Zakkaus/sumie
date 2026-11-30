@@ -199,9 +199,8 @@ impl App {
         let environment = self.environment.take().ok_or("the session started twice")?;
         let primary_selection = window.has_primary_selection();
         let mut session = Session::new(
-            scale,
-            logical,
-            device,
+            (scale, logical, device),
+            self.capture.directory.as_deref(),
             window,
             tabs::PaneHost::new(
                 environment,

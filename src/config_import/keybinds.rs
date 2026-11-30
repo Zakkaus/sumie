@@ -13,6 +13,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("paste_from_clipboard", "paste"),
     ("start_search", "search"),
     ("new_tab", "new-tab"),
+    ("new_window", "new-window"),
     ("close_surface", "close-pane"),
     ("previous_tab", "previous-tab"),
     ("next_tab", "next-tab"),

@@ -67,6 +67,7 @@ Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfi
 | --- | --- | --- |
 | 複製、貼上 | Ctrl+Shift+C、Ctrl+Shift+V | Cmd+C、Cmd+V |
 | 新增分頁 | Ctrl+Shift+T | Cmd+T |
+| 新增視窗 | Ctrl+Shift+N | Cmd+N |
 | 向右、向下分割窗格 | Ctrl+Shift+E、Ctrl+Shift+O | Cmd+E、Cmd+O |
 | 切換到相鄰窗格 | Ctrl+Shift+方向鍵 | Cmd+方向鍵 |
 | 關閉目前窗格 | Ctrl+Shift+W | Cmd+W |

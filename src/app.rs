@@ -8,6 +8,7 @@ pub(crate) use frame_steps::App;
 mod highlights;
 mod lifetime;
 mod links;
+mod new_window;
 mod notices;
 mod pane_input;
 mod pane_layout;
@@ -140,10 +141,10 @@ struct PaneState {
 }
 
 impl Session {
+    /// The first shell starts in `cwd` while it exists, otherwise in `$HOME`.
     fn new(
-        scale: u32,
-        logical: [u32; 2],
-        device: [u32; 2],
+        (scale, logical, device): (u32, [u32; 2], [u32; 2]),
+        cwd: Option<&std::path::Path>,
         watches: &mut impl PaneWatches,
         spawn: tabs::PaneHost,
         host: String,
@@ -163,7 +164,7 @@ impl Session {
             (0, view.content_rect()),
             &view,
             config,
-            &home,
+            cwd.filter(|cwd| cwd.is_dir()).unwrap_or(&home),
             Launch::Shell,
             watches,
         )?;

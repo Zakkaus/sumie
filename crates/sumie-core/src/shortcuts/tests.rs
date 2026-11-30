@@ -16,6 +16,35 @@ fn letter_chords_come_from_the_table() {
 }
 
 #[test]
+fn new_window_is_ctrl_shift_n_on_linux_and_cmd_n_on_macos() {
+    let ctrl_shift = KeyModifiers {
+        control: true,
+        shift: true,
+        ..KeyModifiers::default()
+    };
+    let cmd = KeyModifiers {
+        super_key: true,
+        ..KeyModifiers::default()
+    };
+    for (platform, symbol, modifiers) in [
+        (Platform::Linux, Some('N'), ctrl_shift),
+        // A non-Latin layout keeps the position.
+        (Platform::Linux, Some('Т'), ctrl_shift),
+        (Platform::MacOS, Some('n'), cmd),
+        (Platform::MacOS, Some('т'), cmd),
+    ] {
+        let mut shortcuts = Shortcuts::new(platform);
+        assert_eq!(
+            press(&mut shortcuts, K::KeyN, symbol, modifiers, false),
+            Some(Shortcut::NewWindow),
+            "{platform:?} {symbol:?}"
+        );
+    }
+    let mut linux = Shortcuts::new(Platform::Linux);
+    assert_eq!(press(&mut linux, K::KeyN, Some('n'), cmd, false), None);
+}
+
+#[test]
 fn super_never_matches_a_shortcut() {
     let ctrl = KeyModifiers {
         control: true,
@@ -122,6 +151,7 @@ fn label(shortcut: Option<Shortcut>) -> String {
         Some(Shortcut::Paste) => "paste".into(),
         Some(Shortcut::Search) => "search".into(),
         Some(Shortcut::Settings) => "settings".into(),
+        Some(Shortcut::NewWindow) => "new window".into(),
         Some(Shortcut::Tab(action)) => format!("tab {action:?}"),
         Some(Shortcut::Pane(action)) => format!("pane {action:?}"),
         Some(Shortcut::Zoom(zoom)) => format!("zoom {zoom:?}"),

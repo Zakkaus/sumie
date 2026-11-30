@@ -127,9 +127,8 @@ impl WindowOps for TestWindow {
 fn session(window: &mut TestWindow, config: &sumie_config::Config) -> Session {
     let environment = Environment::new([("SHELL".into(), "/bin/cat".into())]).unwrap();
     Session::new(
-        120,
-        [640, 320],
-        [640, 320],
+        (120, [640, 320], [640, 320]),
+        None,
         window,
         PaneHost::new(environment, 4096, None, false),
         String::new(),
@@ -576,3 +575,4 @@ fn exit_drain_waits_for_the_end_of_output() {
 
 mod confirm;
 mod scroll;
+mod window;

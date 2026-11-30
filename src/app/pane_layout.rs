@@ -129,6 +129,17 @@ impl Session {
             .flat_map(|tab| &mut tab.panes)
     }
 
+    /// Where a new tab, pane or window starts: the focused pane's last reported local
+    /// directory (OSC 7) while it exists, otherwise `$HOME`.
+    pub(super) fn inherited_cwd(&self) -> &std::path::Path {
+        self.active()
+            .directory
+            .path
+            .as_deref()
+            .filter(|p| p.is_dir())
+            .unwrap_or(&self.home)
+    }
+
     pub(super) fn spawn_pane(
         &mut self,
         rect: Rect,
@@ -136,18 +147,11 @@ impl Session {
         launch: super::Launch,
         watches: &mut impl PaneWatches,
     ) -> Result<PaneState> {
-        let cwd = self
-            .active()
-            .directory
-            .path
-            .as_deref()
-            .filter(|p| p.is_dir())
-            .unwrap_or(&self.home);
         let pane = self.spawn.open(
             (self.next_id, rect),
             &self.view,
             config,
-            cwd,
+            self.inherited_cwd(),
             launch,
             watches,
         )?;

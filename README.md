@@ -83,6 +83,7 @@ Only macOS 26 and 27 are tested. The deployment target is macOS 13.0.
 | --- | --- | --- |
 | Copy, paste | Ctrl+Shift+C, Ctrl+Shift+V | Cmd+C, Cmd+V |
 | New tab | Ctrl+Shift+T | Cmd+T |
+| New window | Ctrl+Shift+N | Cmd+N |
 | Split right, split down | Ctrl+Shift+E, Ctrl+Shift+O | Cmd+E, Cmd+O |
 | Focus a neighbouring pane | Ctrl+Shift+Arrow | Cmd+Arrow |
 | Close the focused pane | Ctrl+Shift+W | Cmd+W |

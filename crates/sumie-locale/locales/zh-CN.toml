@@ -102,6 +102,7 @@
 "setting.keybinds.search.label" = "搜索"
 "setting.keybinds.settings.label" = "打开设置"
 "setting.keybinds.new-tab.label" = "新建标签页"
+"setting.keybinds.new-window.label" = "新建窗口"
 "setting.keybinds.close-pane.label" = "关闭窗格"
 "setting.keybinds.next-tab.label" = "下一个标签页"
 "setting.keybinds.previous-tab.label" = "上一个标签页"
