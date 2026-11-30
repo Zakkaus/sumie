@@ -100,6 +100,8 @@ pub(super) struct Driver {
     pub(super) termination: Termination,
     /// The fatal error the loop ends with once draining is done.
     failure: Option<Error>,
+    /// The language the New Window menu items are titled in.
+    menu_language: Option<Language>,
 }
 
 /// What the session starts with besides its first settings.
@@ -144,6 +146,7 @@ impl Driver {
             presented: 0,
             termination: Termination::default(),
             failure: None,
+            menu_language: None,
         })
     }
 
@@ -244,7 +247,11 @@ impl Driver {
             (State::Hiding(..) | State::Reaping(_), Event::Quit(Quit::Ordinary)) => (),
             (_, Event::Quit(quit)) => return self.drain(context, readiness, quit),
             (State::Open(open), Event::AboutToWait) => {
-                if open.turn(readiness, &mut self.start)? {
+                let closed = open.turn(readiness, &mut self.start)?;
+                if let Some(app) = &open.app {
+                    retitle_menu(context, &mut self.menu_language, app.language());
+                }
+                if closed {
                     self.hide(context)?;
                 }
             }
@@ -425,6 +432,16 @@ fn start(
         config.minimum_contrast(),
     )?;
     Ok(App::new(gpu, capture, config, banner, environment))
+}
+
+/// Title the New Window menu items in the settings' language once the session starts and
+/// whenever the language changes; the items appear with the first title.
+fn retitle_menu(context: &WindowContext, current: &mut Option<Language>, language: Language) {
+    if *current != Some(language) {
+        *current = Some(language);
+        let title = Locale::from_language(language).text("menu.new-window");
+        sumie_macos::set_new_window_title(context, title);
+    }
 }
 
 /// The banner while the first result is late; the result replaces it when it arrives.

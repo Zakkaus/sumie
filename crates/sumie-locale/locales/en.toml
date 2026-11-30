@@ -52,6 +52,9 @@
 "hint.settings" = "settings"
 
 "search.prompt" = "Search: "
+
+"menu.new-window" = "New Window"
+
 "banner.loading" = "Loading settings…"
 "banner.unreadable" = "Could not read the settings file."
 "banner.invalid" = "Invalid setting."

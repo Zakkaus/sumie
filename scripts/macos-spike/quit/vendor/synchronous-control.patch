@@ -1,6 +1,6 @@
 --- a/src/platform_impl/macos/app_state.rs
 +++ b/src/platform_impl/macos/app_state.rs
-@@ -191,8 +191,7 @@
+@@ -208,8 +208,7 @@
              panic!("finish_quit without a pending Quit request");
          };
          quit.state.set(QuitState::Finishing(reason));
@@ -9,4 +9,4 @@
 +        self.complete_quit();
      }
  
-     fn complete_quit(&self) {
+     pub fn intercept_new_window(&self, request: impl Fn() + 'static) {

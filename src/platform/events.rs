@@ -100,6 +100,13 @@ pub(crate) enum Event {
     )]
     Exposed,
     CloseRequested,
+    /// The macOS application or Dock menu's New Window item; opens a window as the
+    /// `new-window` shortcut does.
+    #[cfg_attr(
+        all(target_os = "linux", not(test)),
+        expect(dead_code, reason = "only macOS has the New Window menu items")
+    )]
+    NewWindow,
     ClipboardText {
         text: String,
         generation: u64,

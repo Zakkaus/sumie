@@ -172,6 +172,7 @@ impl MacWindow {
                 }
             }
             Native::CloseRequested => self.push(Event::CloseRequested),
+            Native::NewWindow => self.push(Event::NewWindow),
             Native::Key(key) => self.batch.push_back(Queued::Key(key)),
             Native::ModifiersChanged(modifiers) => self.push(Event::ModifiersChanged(modifiers)),
             Native::Ime(ime) => self.ime(ime),

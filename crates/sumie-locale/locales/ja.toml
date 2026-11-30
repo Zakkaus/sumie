@@ -154,6 +154,9 @@
 "hint.settings" = "設定"
 
 "search.prompt" = "検索："
+
+"menu.new-window" = "新規ウインドウ"
+
 "banner.loading" = "設定を読み込み中…"
 "banner.unreadable" = "設定ファイルを読み込めませんでした。"
 "banner.invalid" = "無効な設定です。"

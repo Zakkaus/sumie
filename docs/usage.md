@@ -25,7 +25,7 @@ In the search field, Ctrl+A selects the query. Typing or pasting replaces the se
 
 On Wayland, Ctrl+Shift+T opens a tab. Ctrl+Shift+E splits the focused pane to the right; Ctrl+Shift+O splits it down. On both platforms, new tabs and panes inherit the focused pane's last reported local directory (OSC 7) if it still exists, or start in `$HOME` otherwise.
 
-Ctrl+Shift+N on Wayland and Cmd+N on macOS open a new window. Each window is a separate sumie process, so closing one leaves the others open. Its first shell starts in the directory a new tab would use. Otherwise the first shell in a window starts in `$HOME`, or in `DIR` when sumie starts with `--working-directory DIR`. On macOS each window's process has its own Dock icon.
+Ctrl+Shift+N on Wayland and Cmd+N on macOS open a new window. On macOS, choosing New Window from the application menu or from the Dock icon's right-click menu also opens one. Each window is a separate sumie process, so closing one leaves the others open. Its first shell starts in the directory a new tab would use. Otherwise the first shell in a window starts in `$HOME`, or in `DIR` when sumie starts with `--working-directory DIR`. On macOS each window's process has its own Dock icon.
 
 Click a pane to focus it. Outside search, Ctrl+Shift+Arrow focuses a neighbour by default. With that binding active, the chord sends no input to the program, even in a single-pane tab. Shortcut recording sends the press to the settings editor instead. In search, the default left and right chords move the caret.
 

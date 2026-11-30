@@ -21,7 +21,7 @@ index 71f7c581..e9131594 100644
      "NSAttributedString",
      "NSData",
 diff --git a/src/platform/macos.rs b/src/platform/macos.rs
-index 30623b01..65afa6a6 100644
+index 30623b01..2496b0f2 100644
 --- a/src/platform/macos.rs
 +++ b/src/platform/macos.rs
 @@ -87,7 +87,7 @@ use std::os::raw::c_void;
@@ -33,7 +33,7 @@ index 30623b01..65afa6a6 100644
  use crate::monitor::MonitorHandle;
  use crate::window::{Window, WindowAttributes};
  
-@@ -490,6 +490,44 @@ pub trait ActiveEventLoopExtMacOS {
+@@ -490,6 +490,63 @@ pub trait ActiveEventLoopExtMacOS {
      fn set_allows_automatic_window_tabbing(&self, enabled: bool);
      /// Returns whether the system can automatically organize windows into tabs.
      fn allows_automatic_window_tabbing(&self) -> bool;
@@ -75,10 +75,29 @@ index 30623b01..65afa6a6 100644
 +    ///
 +    /// Panics if no intercepted Quit request is pending.
 +    fn finish_quit(&self);
++    /// Send `event()` through `proxy` each time the user chooses New Window from the
++    /// application menu or the Dock menu.
++    ///
++    /// The items appear once [`set_new_window_title`](Self::set_new_window_title) names them.
++    /// They have no key equivalent, so the application's own shortcut handling is unchanged.
++    ///
++    /// # Panics
++    ///
++    /// Panics if New Window is already intercepted.
++    fn intercept_new_window<T: 'static, F: Fn() -> T + 'static>(
++        &self,
++        proxy: EventLoopProxy<T>,
++        event: F,
++    );
++    /// Show the New Window items with `title`, or retitle them.
++    ///
++    /// The Dock menu always gets the item. The application menu gets it after About only
++    /// with the default menu ([`EventLoopBuilderExtMacOS::with_default_menu`]).
++    fn set_new_window_title(&self, title: &str);
  }
  
  impl ActiveEventLoopExtMacOS for ActiveEventLoop {
-@@ -508,6 +546,33 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
+@@ -508,6 +565,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
      fn allows_automatic_window_tabbing(&self) -> bool {
          self.p.allows_automatic_window_tabbing()
      }
@@ -100,6 +119,20 @@ index 30623b01..65afa6a6 100644
 +    fn finish_quit(&self) {
 +        self.p.finish_quit()
 +    }
++
++    fn intercept_new_window<T: 'static, F: Fn() -> T + 'static>(
++        &self,
++        proxy: EventLoopProxy<T>,
++        event: F,
++    ) {
++        self.p.intercept_new_window(move || {
++            let _ = proxy.send_event(event());
++        })
++    }
++
++    fn set_new_window_title(&self, title: &str) {
++        self.p.set_new_window_title(title)
++    }
 +}
 +
 +/// Why AppKit asked the application to quit; see [`ActiveEventLoopExtMacOS::intercept_quit`].
@@ -113,10 +146,10 @@ index 30623b01..65afa6a6 100644
  
  /// Option as alt behavior.
 diff --git a/src/platform_impl/macos/app_state.rs b/src/platform_impl/macos/app_state.rs
-index dd2ccd11..8128a862 100644
+index dd2ccd11..3c600c77 100644
 --- a/src/platform_impl/macos/app_state.rs
 +++ b/src/platform_impl/macos/app_state.rs
-@@ -1,14 +1,19 @@
+@@ -1,14 +1,20 @@
  use std::cell::{Cell, RefCell};
 -use std::mem;
 +use std::collections::VecDeque;
@@ -126,21 +159,22 @@ index dd2ccd11..8128a862 100644
  
  use objc2::rc::Retained;
 -use objc2::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
-+use objc2::{declare_class, msg_send, msg_send_id, mutability, ClassType, DeclaredClass};
++use objc2::runtime::AnyObject;
++use objc2::{declare_class, msg_send, msg_send_id, mutability, sel, ClassType, DeclaredClass};
  use objc2_app_kit::{
 -    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSRunningApplication,
 +    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-+    NSApplicationTerminateReply, NSRunningApplication,
++    NSApplicationTerminateReply, NSMenu, NSMenuItem, NSRunningApplication,
 +};
 +use objc2_foundation::{
 +    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSObject,
-+    NSObjectProtocol,
++    NSObjectProtocol, NSString,
  };
 -use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
  
  use super::event_handler::EventHandler;
  use super::event_loop::{notify_windows_of_exit, stop_app_immediately, ActiveEventLoop, PanicInfo};
-@@ -16,6 +21,7 @@ use super::observer::{EventLoopWaker, RunLoop};
+@@ -16,6 +22,7 @@ use super::observer::{EventLoopWaker, RunLoop};
  use super::{menu, WindowId, DEVICE_ID};
  use crate::event::{DeviceEvent, Event, StartCause, WindowEvent};
  use crate::event_loop::{ActiveEventLoop as RootActiveEventLoop, ControlFlow};
@@ -148,16 +182,17 @@ index dd2ccd11..8128a862 100644
  use crate::window::WindowId as RootWindowId;
  
  #[derive(Debug)]
-@@ -40,6 +46,8 @@ pub(super) struct AppState {
+@@ -40,6 +47,9 @@ pub(super) struct AppState {
      start_time: Cell<Option<Instant>>,
      wait_timeout: Cell<Option<Instant>>,
      pending_redraw: RefCell<Vec<WindowId>>,
 +    after_handler: AfterHandler,
 +    quit: QuitHook,
++    new_window: NewWindowHook,
      // NOTE: This is strongly referenced by our `NSWindowDelegate` and our `NSView` subclass, and
      // as such should be careful to not add fields that, in turn, strongly reference those.
  }
-@@ -66,6 +74,11 @@ declare_class!(
+@@ -66,10 +76,29 @@ declare_class!(
              self.did_finish_launching(notification)
          }
  
@@ -169,16 +204,35 @@ index dd2ccd11..8128a862 100644
          #[method(applicationWillTerminate:)]
          fn app_will_terminate(&self, notification: &NSNotification) {
              self.will_terminate(notification)
-@@ -98,6 +111,8 @@ impl ApplicationDelegate {
+         }
++
++        #[method_id(applicationDockMenu:)]
++        fn app_dock_menu(&self, _sender: &NSApplication) -> Option<Retained<NSMenu>> {
++            self.ivars().new_window.dock_menu.borrow().clone()
++        }
++    }
++
++    unsafe impl ApplicationDelegate {
++        #[method(winitNewWindow:)]
++        fn new_window_chosen(&self, _sender: Option<&AnyObject>) {
++            if let Some(request) = self.ivars().new_window.request.borrow().as_ref() {
++                request();
++            }
++        }
+     }
+ );
+ 
+@@ -98,6 +127,9 @@ impl ApplicationDelegate {
              start_time: Cell::new(None),
              wait_timeout: Cell::new(None),
              pending_redraw: RefCell::new(vec![]),
 +            after_handler: AfterHandler::default(),
 +            quit: QuitHook::default(),
++            new_window: NewWindowHook::default(),
          });
          unsafe { msg_send_id![super(this), init] }
      }
-@@ -163,6 +178,81 @@ impl ApplicationDelegate {
+@@ -163,6 +195,109 @@ impl ApplicationDelegate {
          }
      }
  
@@ -197,6 +251,34 @@ index dd2ccd11..8128a862 100644
 +        quit.state.set(QuitState::Finishing(reason));
 +        let this = self.retain();
 +        self.run_after_handler(move || this.complete_quit());
++    }
++
++    pub fn intercept_new_window(&self, request: impl Fn() + 'static) {
++        let mut slot = self.ivars().new_window.request.borrow_mut();
++        assert!(slot.is_none(), "New Window is already intercepted");
++        *slot = Some(Box::new(request));
++    }
++
++    pub fn set_new_window_title(&self, title: &str) {
++        let hook = &self.ivars().new_window;
++        let title = NSString::from_str(title);
++        let mut items = hook.items.borrow_mut();
++        if !items.is_empty() {
++            // SAFETY: On the main thread.
++            items.iter().for_each(|item| unsafe { item.setTitle(&title) });
++            return;
++        }
++        let mtm = MainThreadMarker::from(self);
++        let target: &AnyObject = self;
++        let item = || menu::action_item(mtm, &title, sel!(winitNewWindow:), target);
++        let dock_menu = NSMenu::new(mtm);
++        items.push(item());
++        dock_menu.addItem(&items[0]);
++        *hook.dock_menu.borrow_mut() = Some(dock_menu);
++        if self.ivars().default_menu {
++            items.push(item());
++            menu::insert_into_app_menu(&NSApplication::sharedApplication(mtm), &items[1]);
++        }
 +    }
 +
 +    fn complete_quit(&self) {
@@ -260,7 +342,7 @@ index dd2ccd11..8128a862 100644
      fn will_terminate(&self, _notification: &NSNotification) {
          trace_scope!("applicationWillTerminate:");
          let mtm = MainThreadMarker::from(self);
-@@ -321,7 +411,42 @@ impl ApplicationDelegate {
+@@ -321,7 +456,42 @@ impl ApplicationDelegate {
  
      #[track_caller]
      fn handle_event(&self, event: Event<HandlePendingUserEvents>) {
@@ -304,7 +386,7 @@ index dd2ccd11..8128a862 100644
      }
  
      /// dispatch `NewEvents(Init)` + `Resumed`
-@@ -415,6 +540,86 @@ impl ApplicationDelegate {
+@@ -415,6 +585,103 @@ impl ApplicationDelegate {
  #[derive(Debug)]
  pub(crate) struct HandlePendingUserEvents;
  
@@ -388,11 +470,28 @@ index dd2ccd11..8128a862 100644
 +    }
 +}
 +
++/// The New Window items installed by `set_new_window_title` and the request they send.
++#[derive(Default)]
++struct NewWindowHook {
++    request: RefCell<Option<Box<dyn Fn()>>>,
++    /// The Dock menu's item, then the application menu's if any.
++    items: RefCell<Vec<Retained<NSMenuItem>>>,
++    dock_menu: RefCell<Option<Retained<NSMenu>>>,
++}
++
++impl fmt::Debug for NewWindowHook {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("NewWindowHook")
++            .field("items", &self.items.borrow().len())
++            .finish_non_exhaustive()
++    }
++}
++
  /// Returns the minimum `Option<Instant>`, taking into account that `None`
  /// equates to an infinite timeout, not a zero timeout (so can't just use
  /// `Option::min`)
 diff --git a/src/platform_impl/macos/event_loop.rs b/src/platform_impl/macos/event_loop.rs
-index 5c093d5a..af6543a6 100644
+index 5c093d5a..65c846a4 100644
 --- a/src/platform_impl/macos/event_loop.rs
 +++ b/src/platform_impl/macos/event_loop.rs
 @@ -30,7 +30,7 @@ use crate::event::Event;
@@ -404,7 +503,7 @@ index 5c093d5a..af6543a6 100644
  use crate::platform::pump_events::PumpStatus;
  use crate::platform_impl::platform::cursor::CustomCursor;
  use crate::window::{CustomCursor as RootCustomCursor, CustomCursorSource, Theme};
-@@ -149,6 +149,18 @@ impl ActiveEventLoop {
+@@ -149,6 +149,26 @@ impl ActiveEventLoop {
          OwnedDisplayHandle
      }
  
@@ -420,9 +519,72 @@ index 5c093d5a..af6543a6 100644
 +        self.delegate.finish_quit()
 +    }
 +
++    pub(crate) fn intercept_new_window(&self, request: impl Fn() + 'static) {
++        self.delegate.intercept_new_window(request)
++    }
++
++    pub(crate) fn set_new_window_title(&self, title: &str) {
++        self.delegate.set_new_window_title(title)
++    }
++
      pub(crate) fn hide_application(&self) {
          NSApplication::sharedApplication(self.mtm).hide(None)
      }
+diff --git a/src/platform_impl/macos/menu.rs b/src/platform_impl/macos/menu.rs
+index cdebea0b..bd4d29b9 100644
+--- a/src/platform_impl/macos/menu.rs
++++ b/src/platform_impl/macos/menu.rs
+@@ -1,5 +1,5 @@
+ use objc2::rc::Retained;
+-use objc2::runtime::Sel;
++use objc2::runtime::{AnyObject, Sel};
+ use objc2::sel;
+ use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
+ use objc2_foundation::{ns_string, MainThreadMarker, NSProcessInfo, NSString};
+@@ -86,6 +86,43 @@ pub fn initialize(app: &NSApplication) {
+     app.setMainMenu(Some(&menubar));
+ }
+ 
++/// An item that sends `action` to `target`, with no key equivalent. AppKit holds `target`
++/// weakly, so the caller keeps it alive while the item is in a menu.
++pub fn action_item(
++    mtm: MainThreadMarker,
++    title: &NSString,
++    action: Sel,
++    target: &AnyObject,
++) -> Retained<NSMenuItem> {
++    let item = menu_item(mtm, title, Some(action), None);
++    // SAFETY: `target` implements `action`, and the caller keeps it alive.
++    unsafe { item.setTarget(Some(target)) };
++    item
++}
++
++/// Insert `item` and a separator into the application menu, after About and its separator as
++/// `initialize` lays them out. Does nothing without a main menu or an application menu.
++pub fn insert_into_app_menu(app: &NSApplication, item: &NSMenuItem) {
++    let mtm = MainThreadMarker::from(app);
++    // SAFETY: On the main thread; index 0 exists once the bar has an item.
++    let app_menu = unsafe {
++        app.mainMenu()
++            .filter(|bar| bar.numberOfItems() > 0)
++            .and_then(|bar| bar.itemAtIndex(0))
++            .and_then(|app_item| app_item.submenu())
++    };
++    let Some(app_menu) = app_menu else {
++        return;
++    };
++    // SAFETY: On the main thread; `index` is at most the item count, so both inserts are in
++    // range.
++    unsafe {
++        let index = app_menu.numberOfItems().min(2);
++        app_menu.insertItem_atIndex(item, index);
++        app_menu.insertItem_atIndex(&NSMenuItem::separatorItem(mtm), index + 1);
++    }
++}
++
+ fn menu_item(
+     mtm: MainThreadMarker,
+     title: &NSString,
 diff --git a/src/platform_impl/macos/observer.rs b/src/platform_impl/macos/observer.rs
 index 83398030..38b8b9d0 100644
 --- a/src/platform_impl/macos/observer.rs

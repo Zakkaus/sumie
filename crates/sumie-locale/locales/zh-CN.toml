@@ -154,6 +154,9 @@
 "hint.settings" = "设置"
 
 "search.prompt" = "搜索："
+
+"menu.new-window" = "新建窗口"
+
 "banner.loading" = "正在加载设置…"
 "banner.unreadable" = "无法读取设置文件。"
 "banner.invalid" = "设置无效。"

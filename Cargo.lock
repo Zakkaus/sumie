@@ -2786,7 +2786,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/Zakkaus/winit?rev=660fb5737becf01c7095ef2d3b932bcc8bd277cf#660fb5737becf01c7095ef2d3b932bcc8bd277cf"
+source = "git+https://github.com/Zakkaus/winit?rev=90568f2befe403afb1fb211855f573fdd405dafa#90568f2befe403afb1fb211855f573fdd405dafa"
 dependencies = [
  "android-activity",
  "atomic-waker",

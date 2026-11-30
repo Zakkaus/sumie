@@ -49,6 +49,8 @@ pub enum Event {
     /// `AppKit` asked to quit. Ordinary requests may await confirmation; a system request
     /// requires a reply after draining and can upgrade a pending ordinary Quit.
     Quit(Quit),
+    /// The user chose New Window from the application menu or the Dock menu.
+    NewWindow,
     Key(Key),
     /// The keyboard modifiers changed; winit reports empty modifiers when the window loses
     /// focus with any held.
@@ -76,7 +78,7 @@ pub fn run(callback: impl Callback) -> Result<()> {
     let event_loop = EventLoop::<Wake>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
     let bridge = Bridge::spawn(waker(proxy.clone(), Wake::Ready))?;
-    let mut handler = Handler::new(callback, bridge, intercept(proxy, Wake::Quit));
+    let mut handler = Handler::new(callback, bridge, hooks(proxy));
     event_loop.run_app(&mut handler)?;
     handler.result
 }
@@ -85,6 +87,7 @@ pub fn run(callback: impl Callback) -> Result<()> {
 enum Wake {
     Ready,
     Quit(Quit),
+    NewWindow,
 }
 
 /// The application callback: registrations go through the [`Readiness`] handle.
@@ -101,6 +104,21 @@ fn waker<T: Clone + Send + 'static>(proxy: EventLoopProxy<T>, event: T) -> impl 
 
 /// Installs the Quit hook once the loop runs; requests arrive as the loop's own user event.
 type Intercept = Box<dyn FnOnce(&WindowContext)>;
+
+/// The Quit hook and the New Window menu items' request.
+fn hooks(proxy: EventLoopProxy<Wake>) -> Intercept {
+    let quit = intercept(proxy.clone(), Wake::Quit);
+    Box::new(move |context| {
+        context.intercept_new_window(proxy, || Wake::NewWindow);
+        quit(context);
+    })
+}
+
+/// Show the application and Dock menus' New Window item with `title`, or retitle it. Choosing
+/// it delivers [`Event::NewWindow`]; the item has no key equivalent, so Cmd+N stays a key event.
+pub fn set_new_window_title(context: &WindowContext, title: &str) {
+    context.set_new_window_title(title);
+}
 
 fn intercept<T: 'static>(proxy: EventLoopProxy<T>, event: fn(Quit) -> T) -> Intercept {
     Box::new(move |context| {
@@ -188,6 +206,7 @@ impl<F: Callback> ApplicationHandler<Wake> for Handler<F> {
             }
             Wake::Ready => (),
             Wake::Quit(quit) => self.quit(context, quit),
+            Wake::NewWindow => self.emit(context, Event::NewWindow),
         }
     }
 

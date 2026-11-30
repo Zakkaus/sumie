@@ -155,6 +155,9 @@
 "hint.settings" = "設定"
 
 "search.prompt" = "搜尋："
+
+"menu.new-window" = "新增視窗"
+
 "banner.loading" = "正在載入設定…"
 "banner.unreadable" = "無法讀取設定檔。"
 "banner.invalid" = "設定無效。"

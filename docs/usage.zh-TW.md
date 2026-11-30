@@ -28,7 +28,7 @@
 
 在 Wayland 上，按 Ctrl+Shift+T 可新增分頁。按 Ctrl+Shift+E 可在目前窗格右側開啟新窗格，按 Ctrl+Shift+O 則在下方開啟。在兩個平台上，新分頁與新窗格都會沿用目前窗格透過 OSC 7 回報的本機目錄；若沒有可用的目錄，則從 `$HOME` 開始。
 
-在 Wayland 上按 Ctrl+Shift+N、在 macOS 上按 Cmd+N 可開啟新視窗。每個視窗都是獨立的 sumie 行程，關閉其中一個不影響其他視窗。新視窗的第一個 shell 與新分頁從同一個目錄開始。其他情況下，視窗的第一個 shell 從 `$HOME` 開始；以 `--working-directory DIR` 啟動 sumie 時則從 `DIR` 開始。在 macOS 上，每個視窗的行程在 Dock 中各有一個圖示。
+在 Wayland 上按 Ctrl+Shift+N、在 macOS 上按 Cmd+N 可開啟新視窗。在 macOS 上，從應用程式選單或 Dock 圖示的右鍵選單選擇「新增視窗」也會開啟新視窗。每個視窗都是獨立的 sumie 行程，關閉其中一個不影響其他視窗。新視窗的第一個 shell 與新分頁從同一個目錄開始。其他情況下，視窗的第一個 shell 從 `$HOME` 開始；以 `--working-directory DIR` 啟動 sumie 時則從 `DIR` 開始。在 macOS 上，每個視窗的行程在 Dock 中各有一個圖示。
 
 點選窗格即可輸入。未開啟搜尋時，預設以 Ctrl+Shift+方向鍵切換到相鄰窗格；這組綁定生效時，即使只有一個窗格，按鍵也不會送給前景程式。錄製快捷鍵時，設定編輯器會收到按鍵。搜尋欄開啟時，預設的左右切換鍵改為移動搜尋游標。
 

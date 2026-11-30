@@ -164,6 +164,11 @@ impl App {
                     session.clock.presented(at, refresh);
                 }
             }
+            event @ Event::NewWindow => {
+                if let (Some(session), Some(action)) = (&mut self.session, menu_action(&event)) {
+                    session.apply(action, window, &self.config)?;
+                }
+            }
             event => return self.handle_input(event, window),
         }
         Ok(false)
@@ -218,6 +223,15 @@ impl App {
         self.hint = super::first_run::hint(self.config.language());
         self.session = Some(session);
         Ok(())
+    }
+}
+
+/// The session action a menu item requests. New Window takes the shortcut's path, so the
+/// window starts in the focused pane's directory.
+fn menu_action(event: &Event) -> Option<tabs::Action> {
+    match event {
+        Event::NewWindow => Some(tabs::Action::NewWindow),
+        _ => None,
     }
 }
 
@@ -397,4 +411,18 @@ fn set_background(
     let changed =
         window.set_background_effects(transparent, transparent && settings.background_blur());
     (if transparent { alpha } else { u8::MAX }, changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Event, menu_action, tabs::Action};
+
+    #[test]
+    fn the_new_window_menu_item_opens_a_window_like_the_shortcut() {
+        assert!(matches!(
+            menu_action(&Event::NewWindow),
+            Some(Action::NewWindow)
+        ));
+        assert!(menu_action(&Event::CloseRequested).is_none());
+    }
 }
