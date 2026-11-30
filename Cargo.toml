@@ -34,7 +34,7 @@ license = "AGPL-3.0-or-later"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 fontconfig = { version = "0.11.0", features = ["dlopen"] }
 harfrust = "0.16.1"
-nix = { version = "0.31.3", default-features = false, features = ["event"] }
+nix = { version = "0.32.0", default-features = false, features = ["event"] }
 png = "0.18.1"
 pollster = "1.0.3"
 pty-process = { version = "0.5.4", default-features = false }
