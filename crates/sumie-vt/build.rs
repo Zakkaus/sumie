@@ -66,6 +66,7 @@ fn main() {
             "-Demit-xcframework=false",
             "-Dapp-runtime=none",
             "-Dlib-version-string=1.0.1",
+            "-Dversion-string=1.0.1", // Otherwise Ghostty asks git and panics on a sumie tag.
             "-Doptimize=ReleaseSafe",
             "-Dcpu=baseline",
         ])
@@ -79,8 +80,7 @@ fn main() {
             .arg(std::path::absolute(dir).expect("resolve GHOSTTY_ZIG_SYSTEM_DIR"));
     }
     run(&mut build, "build libghostty-vt with Zig");
-    // Darwin passes -lNAME even for a Rust static link. Give the archive a
-    // distinct name so ld cannot prefer Ghostty's public-ABI-only dylib.
+    // Darwin passes -lNAME even for a Rust static link; a distinct name keeps ld off Ghostty's dylib.
     let lib = prefix.join("lib");
     fs::rename(lib.join("libghostty-vt.a"), lib.join("libsumie-vt.a"))
         .expect("name the static archive for the Rust linker");

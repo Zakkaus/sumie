@@ -234,7 +234,8 @@ def frame_errors(name, frame, geometry, grid, columns, rows):
                    for y in range(top, min(top + int(cell_h), height))
                    for x in range(left, min(left + int(cell_w), width)))
 
-    bar = [column for column in range(grid[0] + 1) if (color := at(column, 0)) and near(color, GREEN)]
+    # The padding takes the edge cells' background, so probe only the grid.
+    bar = [column for column in range(grid[0]) if (color := at(column, 0)) and near(color, GREEN)]
     if bar != list(range(columns)):
         errors.append(f"{name}: the green bar covers {len(bar)} cells of row 1, the child has {columns} columns")
     if any(near(at(column, 1) or (0, 0, 0), GREEN) for column in range(grid[0])):
