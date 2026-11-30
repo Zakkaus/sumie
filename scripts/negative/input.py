@@ -118,8 +118,8 @@ def input_controls():
                        "PaneCommand::Text(_) => Effect::InputBell,"),
           "test app::tabs::tests::rejected_key_and_ime_commit_ring_the_input_bell ... FAILED")
     probe("a refused paste only flashes", "test", "src/input.rs",
-          replace_once("PaneCommand::Paste(_) => Effect::PasteRejected,",
-                       "PaneCommand::Paste(_) => Effect::InputBell,"),
+          replace_once("PaneCommand::Paste(_) | PaneCommand::PasteBytes(_) => Effect::PasteRejected,",
+                       "PaneCommand::Paste(_) | PaneCommand::PasteBytes(_) => Effect::InputBell,"),
           "test app::tabs::tests::confirm::rejected_paste_shows_a_localized_banner_without_the_clipboard_payload"
           " ... FAILED")
     shortcut_controls()
