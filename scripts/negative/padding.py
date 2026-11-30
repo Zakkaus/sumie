@@ -39,3 +39,6 @@ def padding_controls():
               replace_once("WindowState::MAXIMIZED | WindowState::FULLSCREEN | WindowState::TILED",
                            "WindowState::MAXIMIZED | WindowState::FULLSCREEN"),
               "test platform::cell_grid::tests::only_a_window_free_on_every_edge_floats ... FAILED")
+    probe("prompt rows extend into the padding", "test", "src/view/paint.rs",
+          replace_once("let pick = |cell| if extends(cells) {", "let pick = |cell| if !cells.is_empty() {"),
+          "test view::tests::padding::prompt_and_powerline_rows_keep_the_default_padding ... FAILED")

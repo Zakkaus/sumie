@@ -234,19 +234,32 @@ impl PanePainter<'_> {
             }
             color
         };
+        // As in Ghostty, a row with a default-background cell or a Powerline glyph, such as a
+        // prompt or a status line, keeps the default padding: its colors would draw bars there.
+        let extends = |cells: &[Cell]| {
+            !cells.iter().any(|cell| {
+                cell.default_background
+                    || cell
+                        .text
+                        .chars()
+                        .any(|ch| ('\u{e0a0}'..='\u{e0d7}').contains(&ch))
+            })
+        };
+        let default = self.pane.default_background;
         let last = (self.pane.grid[1] + self.pane.scroll.extra_rows).saturating_sub(1);
         let [left, right, top, bottom] = &mut self.pane.edges;
         for (row, cells) in rows {
             let (Some(first), Some(end)) = (cells.first(), cells.last()) else {
                 continue;
             };
-            left.push(own(first));
-            right.push(own(end));
+            let pick = |cell| if extends(cells) { own(cell) } else { default };
+            left.push(pick(first));
+            right.push(pick(end));
             if row == 0 {
-                top.extend(cells.iter().map(own));
+                top.extend(cells.iter().map(pick));
             }
             if row == last {
-                bottom.extend(cells.iter().map(own));
+                bottom.extend(cells.iter().map(pick));
             }
         }
     }
