@@ -87,7 +87,7 @@ edge_probe = {{ package = "{dep}", path = "../{dep}" }}
           "licenses: deny.toml allow differs from third_party/about.toml accepted: ['MPL-2.0']")
     for name, old, new, marker in (
         ("a negative-control group in no CI shard", " macos kwin]", " macos]", "group kwin is in 0 ci.yml"),
-        ("a negative-control group in two CI shards", " input,", " input kwin,", "group kwin is in 2 ci.yml"),
+        ("a negative-control group in two CI shards", " kitty,", " kitty kwin,", "group kwin is in 2 ci.yml"),
     ):
         probe(name, "structure", ".github/workflows/ci.yml", replace_once(old, new), marker)
     probe("missing unsafe forbid", "structure", CORE,
