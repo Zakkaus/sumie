@@ -334,8 +334,8 @@ impl App {
         Some((&view.preedit, view.preedit_cursor))
     }
 
-    /// The interface language of the active settings, which a reload diagnostic uses.
-    #[cfg(target_os = "linux")]
+    /// The interface language of the active settings, for reload diagnostics on Linux and the
+    /// macOS menu titles.
     pub(crate) fn language(&self) -> sumie_config::Language {
         self.config.language()
     }
