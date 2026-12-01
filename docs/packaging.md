@@ -151,8 +151,9 @@ Do not install the shell scripts into `/etc/profile.d`; sumie loads its own copy
 
 ## Configuration
 
-There is no system-wide configuration file. Users write `~/.config/sumie/sumie.toml`
-(or `$XDG_CONFIG_HOME/sumie/sumie.toml`). `sumie config show --defaults` prints a complete
+There is no system-wide configuration file. sumie writes a commented
+`~/.config/sumie/sumie.toml` (or `$XDG_CONFIG_HOME/sumie/sumie.toml`) on its first start, and
+[configuration.md](configuration.md) documents every key. `sumie config show --defaults` prints a complete
 example and `sumie config schema` prints the JSON Schema; ship either as documentation if you
 like.
 

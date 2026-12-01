@@ -8,6 +8,14 @@ On Linux Wayland, drag with the left mouse button to select text. When the progr
 
 Middle-click in a terminal pane to paste the primary selection. If the program tracks the mouse, it receives the middle click instead. Without the Wayland primary-selection protocol, middle-click paste is disabled.
 
+When bracketed paste is off, pasting text with a line break into the terminal asks for confirmation because the text may run as commands. Press Enter or `y` to confirm the paste. Escape and `n` cancel either prompt.
+
+If a terminal paste does not fit in the input queue, sumie shows a localized banner without the clipboard text and sends none of the paste to the terminal program.
+
+## Text attributes
+
+SGR 2 dims the foreground to 50% opacity. Underlines can be single, double, curly, dotted or dashed; SGR 58 sets their color independently of text. Strikethrough and overline can appear together with an underline.
+
 ## Links
 
 On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag to another cell selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI to `xdg-open` and rejects bare paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.

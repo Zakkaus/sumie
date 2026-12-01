@@ -67,7 +67,7 @@ or `Config` in `lib.rs` for a top-level key.
    `Config::changes` and apply the change in `App::apply_config`.
 4. Test defaults, overrides, and invalid values in `sumie-config`. Check the
    generated defaults and schema with the commands in
-   [Configure sumie](README.md#configure-sumie).
+   [docs/configuration.md](docs/configuration.md#commands), and document the key there.
 
 ## Commit and pull request flow
 
