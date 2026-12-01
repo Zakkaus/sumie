@@ -21,7 +21,7 @@ index 71f7c581..e9131594 100644
      "NSAttributedString",
      "NSData",
 diff --git a/src/platform/macos.rs b/src/platform/macos.rs
-index 30623b01..56e21966 100644
+index 30623b01..6a63bc56 100644
 --- a/src/platform/macos.rs
 +++ b/src/platform/macos.rs
 @@ -87,7 +87,7 @@ use std::os::raw::c_void;
@@ -33,7 +33,7 @@ index 30623b01..56e21966 100644
  use crate::monitor::MonitorHandle;
  use crate::window::{Window, WindowAttributes};
  
-@@ -170,6 +170,11 @@ pub trait WindowExtMacOS {
+@@ -170,6 +170,18 @@ pub trait WindowExtMacOS {
  
      /// Getter for the [`WindowExtMacOS::set_borderless_game`].
      fn is_borderless_game(&self) -> bool;
@@ -42,10 +42,17 @@ index 30623b01..56e21966 100644
 +    /// bar with it, so a translucent color keeps the title bar matching translucent content.
 +    /// [`Window::set_transparent`] resets it, so set it after that call.
 +    fn set_background_color(&self, color: [u8; 4]);
++
++    /// Snap each step of a live resize to `snap`'s grid: the content keeps `base` plus whole
++    /// cells. AppKit keeps window frames in whole points, so a grid size that is not a whole
++    /// number of points is rounded up, leaving less than one point over. `None` leaves live
++    /// resizes to the system. Zoom, fullscreen and tiling are not live resizes and keep the
++    /// size the system picks.
++    fn set_resize_snap(&self, snap: Option<ResizeSnap>);
  }
  
  impl WindowExtMacOS for Window {
-@@ -252,6 +257,11 @@ impl WindowExtMacOS for Window {
+@@ -252,6 +264,40 @@ impl WindowExtMacOS for Window {
      fn is_borderless_game(&self) -> bool {
          self.window.maybe_wait_on_main(|w| w.is_borderless_game())
      }
@@ -54,10 +61,39 @@ index 30623b01..56e21966 100644
 +    fn set_background_color(&self, color: [u8; 4]) {
 +        self.window.maybe_queue_on_main(move |w| w.set_background_color(color))
 +    }
++
++    #[inline]
++    fn set_resize_snap(&self, snap: Option<ResizeSnap>) {
++        self.window.maybe_queue_on_main(move |w| w.set_resize_snap(snap))
++    }
++}
++
++/// The grid a live resize snaps to; see [`WindowExtMacOS::set_resize_snap`]. Both fields are in
++/// physical pixels, as `[width, height]`.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
++pub struct ResizeSnap {
++    /// The content size around the cells, such as padding.
++    pub base: [u32; 2],
++    /// One cell.
++    pub cell: [u32; 2],
++}
++
++impl ResizeSnap {
++    /// The largest size within `size` that is `base` plus at least one whole cell. An axis too
++    /// small for one cell keeps its size.
++    pub(crate) fn fit(&self, size: [u32; 2]) -> [u32; 2] {
++        std::array::from_fn(|axis| {
++            let cell = self.cell[axis].max(1);
++            match size[axis].checked_sub(self.base[axis]) {
++                Some(room) if room >= cell => self.base[axis] + room / cell * cell,
++                _ => size[axis],
++            }
++        })
++    }
  }
  
  /// Corresponds to `NSApplicationActivationPolicy`.
-@@ -490,6 +500,63 @@ pub trait ActiveEventLoopExtMacOS {
+@@ -490,6 +536,63 @@ pub trait ActiveEventLoopExtMacOS {
      fn set_allows_automatic_window_tabbing(&self, enabled: bool);
      /// Returns whether the system can automatically organize windows into tabs.
      fn allows_automatic_window_tabbing(&self) -> bool;
@@ -121,7 +157,7 @@ index 30623b01..56e21966 100644
  }
  
  impl ActiveEventLoopExtMacOS for ActiveEventLoop {
-@@ -508,6 +575,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
+@@ -508,6 +611,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
      fn allows_automatic_window_tabbing(&self) -> bool {
          self.p.allows_automatic_window_tabbing()
      }
@@ -907,10 +943,63 @@ index c7ca5bc6..e97389a5 100644
 +    unsafe { event.modifierFlags() }.contains(NSEventModifierFlags::NSEventModifierFlagCommand)
 +}
 diff --git a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
-index e293505e..0dfbda2a 100644
+index e293505e..bc17c5e5 100644
 --- a/src/platform_impl/macos/window_delegate.rs
 +++ b/src/platform_impl/macos/window_delegate.rs
-@@ -1867,6 +1867,19 @@ impl WindowExtMacOS for WindowDelegate {
+@@ -14,7 +14,7 @@ use objc2_app_kit::{
+     NSAppKitVersionNumber, NSAppKitVersionNumber10_12, NSAppearance, NSAppearanceCustomization,
+     NSAppearanceNameAqua, NSApplication, NSApplicationPresentationOptions, NSBackingStoreType,
+     NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
+-    NSRequestUserAttentionType, NSScreen, NSView, NSWindowButton, NSWindowDelegate,
++    NSRequestUserAttentionType, NSScreen, NSView, NSWindow, NSWindowButton, NSWindowDelegate,
+     NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
+     NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
+ };
+@@ -36,7 +36,7 @@ use super::{ffi, Fullscreen, MonitorHandle, OsError, WindowId};
+ use crate::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
+ use crate::error::{ExternalError, NotSupportedError, OsError as RootOsError};
+ use crate::event::{InnerSizeWriter, WindowEvent};
+-use crate::platform::macos::{OptionAsAlt, WindowExtMacOS};
++use crate::platform::macos::{OptionAsAlt, ResizeSnap, WindowExtMacOS};
+ use crate::window::{
+     Cursor, CursorGrabMode, Icon, ImePurpose, ResizeDirection, Theme, UserAttentionType,
+     WindowAttributes, WindowButtons, WindowLevel,
+@@ -95,6 +95,8 @@ pub(crate) struct State {
+ 
+     /// The current resize increments for the window content.
+     resize_increments: Cell<NSSize>,
++    /// The grid each live resize step snaps to.
++    resize_snap: Cell<Option<ResizeSnap>>,
+     /// Whether the window is showing decorations.
+     decorations: Cell<bool>,
+     resizable: Cell<bool>,
+@@ -167,6 +169,17 @@ declare_class!(
+             self.emit_move_event();
+         }
+ 
++        #[method(windowWillResize:toSize:)]
++        fn window_will_resize(&self, sender: &NSWindow, frame_size: NSSize) -> NSSize {
++            trace_scope!("windowWillResize:toSize:");
++            match self.ivars().resize_snap.get() {
++                Some(snap) if unsafe { sender.inLiveResize() } => {
++                    snap_frame_size(sender, snap, frame_size)
++                },
++                _ => frame_size,
++            }
++        }
++
+         #[method(windowWillStartLiveResize:)]
+         fn window_will_start_live_resize(&self, _: Option<&AnyObject>) {
+             trace_scope!("windowWillStartLiveResize:");
+@@ -723,6 +736,7 @@ impl WindowDelegate {
+             previous_position: Cell::new(flip_window_screen_coordinates(window.frame())),
+             previous_scale_factor: Cell::new(scale_factor),
+             resize_increments: Cell::new(resize_increments),
++            resize_snap: Cell::new(None),
+             decorations: Cell::new(attrs.decorations),
+             resizable: Cell::new(attrs.resizable),
+             maximized: Cell::new(attrs.maximized),
+@@ -1867,6 +1881,37 @@ impl WindowExtMacOS for WindowDelegate {
      fn is_borderless_game(&self) -> bool {
          self.ivars().is_borderless_game.get()
      }
@@ -927,6 +1016,24 @@ index e293505e..0dfbda2a 100644
 +        };
 +        self.window().setBackgroundColor(Some(&color));
 +    }
++
++    fn set_resize_snap(&self, snap: Option<ResizeSnap>) {
++        self.ivars().resize_snap.set(snap);
++    }
++}
++
++/// The frame size whose content is `frame_size`'s content snapped to `snap` in pixels, then
++/// rounded up to whole points: AppKit keeps window frames in whole points, and rounding down
++/// could drop a cell.
++fn snap_frame_size(window: &NSWindow, snap: ResizeSnap, frame_size: NSSize) -> NSSize {
++    let scale = window.backingScaleFactor();
++    let frame = NSRect::new(window.frame().origin, frame_size);
++    let content = window.contentRectForFrameRect(frame);
++    let pixels = |points: CGFloat| (points * scale).round().max(0.0) as u32;
++    let size = snap.fit([pixels(content.size.width), pixels(content.size.height)]);
++    let [width, height] = size.map(|pixels| (CGFloat::from(pixels) / scale).ceil());
++    let content = NSRect::new(content.origin, NSSize::new(width, height));
++    unsafe { window.frameRectForContentRect(content) }.size
  }
  
  const DEFAULT_STANDARD_FRAME: NSRect =

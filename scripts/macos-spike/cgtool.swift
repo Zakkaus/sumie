@@ -2,8 +2,9 @@
 // Usage:
 //   cgtool front PID            activate PID, print the frontmost PID
 //   cgtool bounds PID           print x y w h onscreen(0/1) of PID's layer-0 window
-//   cgtool drag X0 Y0 X1 Y1 MS  press, drag over MS milliseconds, release
-//   cgtool clickown PID X Y     the same, only if PID is frontmost and owns the topmost window there
+//   cgtool drag X0 Y0 X1 Y1 MS PID  press, drag over MS milliseconds, release, only if PID is
+//                               frontmost and owns the topmost window at X0 Y0
+//   cgtool clickown PID X Y     click, with the same condition at X Y
 //   cgtool cmdq PID             post Cmd+Q to the HID tap if PID is frontmost
 //   cgtool axquit PID           press the application menu's Quit item through AX
 //   cgtool closebutton PID      print the centre of the window's close button
@@ -22,6 +23,22 @@ func windowInfo(_ pid: Int32) -> [String: Any]? {
     let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[String: Any]]
     return list.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid
         && ($0[kCGWindowName as String] as? String) == "sumie / CI runner probe" }
+}
+
+/// Whether `pid` is frontmost and owns the topmost window at `point`: never press the mouse on
+/// another application's window.
+func owns(_ pid: Int32, _ point: CGPoint) -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
+    // The Dock's full-screen layer and transparent windows let clicks through.
+    let top = list.first { info in
+        guard let b = info[kCGWindowBounds as String] as? [String: Double],
+              (info[kCGWindowOwnerPID as String] as? Int32) != dock,
+              ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0 else { return false }
+        return CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(point)
+    }
+    return NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        && (top?[kCGWindowOwnerPID as String] as? Int32) == pid
 }
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -72,6 +89,7 @@ case "bounds":
     print(Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!), onscreen ? 1 : 0)
 case "drag":
     let (x0, y0, x1, y1, ms) = (Double(args[2])!, Double(args[3])!, Double(args[4])!, Double(args[5])!, Double(args[6])!)
+    guard owns(Int32(args[7])!, CGPoint(x: x0, y: y0)) else { print("covered"); exit(1) }
     post(.mouseMoved, CGPoint(x: x0, y: y0))
     usleep(100_000)
     post(.leftMouseDown, CGPoint(x: x0, y: y0))
@@ -84,20 +102,7 @@ case "drag":
     post(.leftMouseUp, CGPoint(x: x1, y: y1))
 case "clickown":
     let (pid, point) = (Int32(args[2])!, CGPoint(x: Double(args[3])!, y: Double(args[4])!))
-    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-    let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
-    // The Dock's full-screen layer and transparent windows let clicks through.
-    let top = list.first { info in
-        guard let b = info[kCGWindowBounds as String] as? [String: Double],
-              (info[kCGWindowOwnerPID as String] as? Int32) != dock,
-              ((info[kCGWindowAlpha as String] as? Double) ?? 1) > 0 else { return false }
-        return CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(point)
-    }
-    // Never click another application's window.
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-          (top?[kCGWindowOwnerPID as String] as? Int32) == pid else {
-        print("covered"); exit(1)
-    }
+    guard owns(pid, point) else { print("covered"); exit(1) }
     post(.mouseMoved, point)
     usleep(100_000)
     post(.leftMouseDown, point)

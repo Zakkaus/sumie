@@ -17,7 +17,7 @@ use winit::{
     },
     keyboard::{ModifiersKeyState, ModifiersState},
     platform::macos::{
-        ActiveEventLoopExtMacOS as _, MonitorHandleExtMacOS as _, OptionAsAlt,
+        ActiveEventLoopExtMacOS as _, MonitorHandleExtMacOS as _, OptionAsAlt, ResizeSnap,
         WindowAttributesExtMacOS as _, WindowExtMacOS as _,
     },
     window::{CursorIcon, Theme, Window},
@@ -118,15 +118,15 @@ impl Platform {
             .unwrap_or(FALLBACK_FPS)
     }
 
-    /// Step live resizes by whole cells of `grid` (`contentResizeIncrements`, in points).
-    /// With `fit`, also shrink the content to the grid's base plus whole cells, unless the
-    /// window is fullscreen or zoomed.
+    /// Snap each live resize step to `grid`, absolutely and in device pixels, as
+    /// [`CellGrid::fit`] does. `contentResizeIncrements` would step by whole points and keep
+    /// any off-grid offset. With `fit`, also shrink the content to the grid's base plus whole
+    /// cells, unless the window is fullscreen or zoomed.
     pub fn set_cell_grid(&self, grid: CellGrid, fit: bool) {
-        let [width, height] = grid
-            .cell
-            .map(|px| f64::from(px) * 120.0 / f64::from(grid.scale));
-        self.0
-            .set_resize_increments(Some(LogicalSize::new(width, height)));
+        self.0.set_resize_snap(Some(ResizeSnap {
+            base: grid.base,
+            cell: grid.cell,
+        }));
         let device = self.device_size();
         let [width, height] = grid.fit(device);
         if fit

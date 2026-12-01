@@ -8,8 +8,10 @@ HOME, cursor blink off and /bin/sh as the login shell, and pings the main thread
 through the runner's proxy wake. Exit 0 on a pass, 1 on a violation, 2 if it cannot check.
 With SUMIE_TIMING=record (hosted runners), ping, acquire-time and throughput limits are reported, not
 enforced.
-  resize   A wgpu submission is held on an MTLSharedEvent while the window is dragged: no
-           configure runs on a non-empty queue, a configure waits for it, pings stay <= 100 ms.
+  resize   The window is resized 3 points off the grid, then a wgpu submission is held on an
+           MTLSharedEvent while the window is dragged: no configure runs on a non-empty queue,
+           a configure waits for it, pings stay <= 100 ms, and the drag snaps back to whole
+           cells: the grid starts where it did at launch.
   idle     60 s with nothing changing: no present. Then a typed character, and after another
            idle second a preedit, each presents within 50 ms.
   flood    `seq` output, continuous and then in short bursts from idle: at most one present
@@ -163,6 +165,13 @@ class Runner:
         report["pwd"] = " ".join(fields[2 + len(names):])
         return report
 
+    def geometry(self):
+        """The window's device size, the grid's top-left corner and the cell, in pixels."""
+        asked = time.monotonic()
+        self.send("geometry")
+        _, fields = self.wait_for("runner", "geometry", since=asked)
+        return [float(field) for field in fields[2:8]]
+
     def close(self):
         self.pinging = False
         time.sleep(0.05)
@@ -191,6 +200,14 @@ def ping_errors(runner, start, end, name):
 
 
 def case_resize(runner, cg, result):
+    # Leave the grid as a script or zoom can: the drag must snap back to whole cells, not keep
+    # the offset as resize increments would. The first grid's padding settles after the first frame.
+    time.sleep(1.0)
+    width, height, *origin, _, _ = runner.geometry()
+    scale = width / int(cg("bounds").split()[2])
+    asked = time.monotonic()
+    runner.send(f"resize {round(width / scale) + 3} {round(height / scale) + 3}")
+    runner.wait_for("runner", "resized", since=asked)
     runner.start_pings()
     time.sleep(1.0)
     before = runner.report()
@@ -199,15 +216,21 @@ def case_resize(runner, cg, result):
     runner.send("type echo held")
     gated, _ = runner.wait_for("hook", "gated", since=start)
     x, y, w, h, _ = map(int, cg("bounds").split())
-    drag = threading.Thread(target=cg, args=("drag", x + w - 2, y + h - 2, x + w + 158, y + h + 98, 1200))
+    dragged = []
+    drag = threading.Thread(target=lambda: dragged.append(
+        cg("drag", x + w - 6, y + h - 6, x + w + 154, y + h + 94, 1200)))
     drag.start()
     time.sleep(0.8)
     runner.poke("R")
     drag.join()
+    if dragged != [""]:
+        raise CannotCheck("the runner window was not frontmost or another window covered its corner")
     time.sleep(1.0)
     end = time.monotonic()
     after = runner.report()
-    result.update(before=before, after=after, held_from=gated - start, bounds_after=cg("bounds"))
+    *_, left, top, _, _ = runner.geometry()
+    result.update(before=before, after=after, held_from=gated - start, bounds_after=cg("bounds"),
+                  origin=origin, origin_after=[left, top])
     print(f"resize: {after['deferred_configures'] - before['deferred_configures']} deferred, "
           f"{after['configures'] - before['configures']} configures, {after['busy_configures']} on a busy queue")
     errors = ping_errors(runner, start, end, "resize")
@@ -215,6 +238,10 @@ def case_resize(runner, cg, result):
         errors.append(f"resize: {after['busy_configures']} configures ran while GPU work was pending")
     if after["configures"] == before["configures"]:
         errors.append("resize: the window resized but the surface was never configured")
+    # An odd leftover pixel goes to the bottom and right, so the corner does not move.
+    if max(abs(left - origin[0]), abs(top - origin[1])) > 0.5:
+        errors.append(f"resize: after the drag the grid starts at {left:g},{top:g} px, not "
+                      f"{origin[0]:g},{origin[1]:g}: the drag did not snap to whole cells")
     if not errors and after["deferred_configures"] == before["deferred_configures"]:
         raise CannotCheck("no configure met the held queue; the drag did not overlap the hold")
     return errors
@@ -473,7 +500,7 @@ def main():
             return 2
 
         def cg(*args):
-            pid = [runner.process.pid] if args[0] == "bounds" else []
+            pid = [runner.process.pid] if args[0] in ("bounds", "drag") else []
             out = subprocess.run([tool, *map(str, (*args, *pid))], capture_output=True, text=True,
                                  check=False).stdout.strip()
             if args[0] == "bounds" and len(out.split()) != 5:

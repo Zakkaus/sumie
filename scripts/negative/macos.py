@@ -356,6 +356,12 @@ def macos_window_controls():
                            "session.request_resize(scale, logical, device);\n"
                            "                    self.gpu.resize(device);\n"),
               "configures ran while GPU work was pending")
+        probe("step live resizes by resize increments", "macos-resize", "crates/sumie-macos/src/window.rs",
+              replace_once("        self.0.set_resize_snap(Some(ResizeSnap {\n",
+                           "        let [width, height] = grid.cell.map(|px| f64::from(px) * 120.0 / f64::from(grid.scale));\n"
+                           "        self.0.set_resize_increments(Some(LogicalSize::new(width, height)));\n"
+                           "        std::convert::identity(Some(ResizeSnap {\n"),
+              "the drag did not snap to whole cells")
         probe("present every turn even when clean", "macos-idle", "src/macos/window.rs",
               replace_once("    fn background_commit_needed(&self) -> bool {\n        false",
                            "    fn background_commit_needed(&self) -> bool {\n        true"),
