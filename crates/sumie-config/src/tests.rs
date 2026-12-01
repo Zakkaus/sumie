@@ -109,7 +109,7 @@ fn load_configuration() {
             "[font]\nfamily = 'Monospace'\nsize = 18\nweight = 600\nhinting = 'normal'\n",
             Ok(|config| {
                 assert_eq!(config.scrollback_limit(), 50_000_000);
-                assert_font(config.font, "Monospace", 24.0, 600, Hinting::Normal);
+                assert_font(config.font, "Monospace", 18.0, 600, Hinting::Normal);
             }),
         ),
         ("[font]\nunknown = true\n", Err((2, 1, "unknown field"))),
@@ -122,7 +122,7 @@ fn load_configuration() {
             Ok(|config| {
                 assert_eq!(config.minimum_contrast().to_bits(), 7.0_f32.to_bits());
                 assert_eq!(config.scrollback_limit(), 104_857_600);
-                assert_font(config.font, "Iosevka", 20.0, 700, Hinting::Off);
+                assert_font(config.font, "Iosevka", 15.0, 700, Hinting::Off);
             }),
         ),
         (
@@ -183,8 +183,8 @@ fn assert_invalid(error: Error, main: &Path, (line, column, reason): (usize, usi
     assert!(message.to_string().contains(reason), "{message}");
 }
 
-fn assert_font(font: Font, family: &str, px: f32, weight: u16, hinting: Hinting) {
-    assert_eq!(font.logical_px().to_bits(), px.to_bits());
+fn assert_font(font: Font, family: &str, points: f32, weight: u16, hinting: Hinting) {
+    assert_eq!(font.logical_px().to_bits(), (points * POINT_TO_PX).to_bits());
     assert_eq!(font.weight(), Some(weight));
     assert_eq!(font.hinting(), hinting);
     assert_eq!(font.into_family(), family);
@@ -219,7 +219,10 @@ fn assert_defaults(config: Config) {
     assert_eq!(config.colors.selection_foreground(), Some([0xcc; 3]));
     assert_eq!(config.colors.selection_background(), Some([0x44; 3]));
     assert_eq!(config.colors.palette()[1], [0xc5, 0x0f, 0x1f]);
-    assert_eq!(config.font.logical_px().to_bits(), 20.0_f32.to_bits());
+    assert_eq!(
+        config.font.logical_px().to_bits(),
+        (15.0 * POINT_TO_PX).to_bits()
+    );
     assert_eq!(config.font.weight(), None);
     assert_eq!(config.font.hinting(), Hinting::Light);
     assert_eq!(config.font.into_family(), "monospace");
