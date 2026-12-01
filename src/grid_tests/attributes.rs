@@ -41,7 +41,7 @@ pub(super) fn assert_decorations(
     let origin = view.draw_list(true).origin;
     let [left, top] = origin.map(|n| n.cast_unsigned() as usize);
     let pixels = &pixels[4 * (top * pitch + left)..];
-    assert_link_hint(pixels, pitch, CASES.len() * w, w, h);
+    assert_link_hint(pixels, pitch, [left, CASES.len() * w], w, h);
     let mut single_y = 0;
     for (column, (name, _)) in CASES.into_iter().enumerate() {
         let red = |x, y| pixels[4 * (y * pitch + column * w + x)];
@@ -74,8 +74,10 @@ pub(super) fn assert_decorations(
                     "underline entered the next row"
                 );
             }
+            // A gap column may hold the faint anti-aliased rim of a dot centred on a
+            // pixel, so a gap is a column below half the dot's peak, not an empty one.
             "dotted" => assert!(
-                (0..w).any(|x| top_at(x).is_none())
+                (0..w).any(|x| (first..=last).all(|y| red(x, y) < 128))
                     && (first..=last).any(|y| (0..w).any(|x| (1..255).contains(&red(x, y))))
             ),
             "dashed" => assert!(top_at(0) == Some(single_y) && middle.is_none()),
@@ -162,7 +164,9 @@ fn wide_link_snapshot(vt: &mut Terminal, column: usize) -> sumie_vt::Snapshot {
     snapshot
 }
 
-fn assert_link_hint(pixels: &[u8], pitch: usize, start: usize, w: usize, h: usize) {
+/// Checks the link dots of the four cells from grid column `start`. The renderer phases
+/// the dots by absolute device x, so the expected phase counts the grid origin `left`.
+fn assert_link_hint(pixels: &[u8], pitch: usize, [left, start]: [usize; 2], w: usize, h: usize) {
     let rows = (0..h).map(|y| {
         let offset = 4 * (y * pitch + start);
         pixels[offset..offset + 4 * 5 * w].as_chunks::<4>().0.iter()
@@ -171,18 +175,17 @@ fn assert_link_hint(pixels: &[u8], pitch: usize, start: usize, w: usize, h: usiz
     let row = ink.next().expect("idle OSC 8 link must be visible");
     assert!(ink.next().is_none(), "hint must be one device pixel thick");
     for (x, pixel) in row.enumerate() {
-        if x < 4 * w && (start + x) % 3 == 1 {
+        let device_x = left + start + x;
+        if x < 4 * w && device_x % 3 == 1 {
             assert!(
                 pixel[0] <= 1 && (60..100).contains(&pixel[1]) && (145..185).contains(&pixel[2]),
-                "missing hint dot at x={}",
-                start + x
+                "missing hint dot at device x={device_x}"
             );
         } else {
             assert_eq!(
                 pixel[..3],
                 [0, 0, 0],
-                "unexpected hint dot at x={}",
-                start + x
+                "unexpected hint dot at device x={device_x}"
             );
         }
     }
