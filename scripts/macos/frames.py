@@ -19,7 +19,9 @@ enforced.
   timeout  Two nil drawables: no acquire for 1 s, then 2 s; pings stay <= 100 ms.
   throughput  `head -c 64M /dev/zero | base64` through the pane reaches 20 MB/s.
   loading  The settings include a FIFO with no writer: the window presents the defaults under
-           a loading banner within 1 s (the driver waits 500 ms). Once a file replaces the
+           a loading banner within 1 s (the driver waits 500 ms). Until that first frame the
+           window stays transparent (CGWindowList alpha 0); it turns opaque within 250 ms after
+           it. Once a file replaces the
            FIFO and a writer releases the child, the settings apply and the banner clears.
            A malformed save then presents a diagnostic without changing the grid; restoring
            the same effective settings presents the grid again without the banner.
@@ -49,6 +51,7 @@ CONFIG = '[font]\nfamily = "Menlo"\n\n[cursor]\nblink = false\n\n[window]\nconfi
 LOADING_CONFIG = 'include = ["slow.toml"]\n'
 LOADING_INCLUDE = CONFIG.replace('"Menlo"\n', '"Menlo"\nsize = 24\n')
 LOADING_BLANK_MS = 1000.0
+REVEAL_LIMIT_MS = 250.0
 LOADING_WAIT = 5.0
 RECORD_TIMING = os.environ.get("SUMIE_TIMING") == "record"
 
@@ -411,11 +414,54 @@ def case_throughput(runner, _cg, result):
     return []
 
 
-def case_loading(runner, _cg, result):
+def watch_alpha(cg):
+    """Sample the window's alpha as (query start, query end, alpha) until it is opaque."""
+    samples = []
+
+    def loop():
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            start = time.monotonic()
+            out = cg("alpha")
+            if out != "none":
+                samples.append((start, time.monotonic(), float(out)))
+                if samples[-1][2] > 0:
+                    return
+            time.sleep(0.005)
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    return samples, thread
+
+
+def check_reveal(samples, first_at, result):
+    """No query that ended before the first present saw the window, and one saw it soon after."""
+    before = [sample for sample in samples if sample[1] < first_at]
+    if not before:
+        raise CannotCheck("no alpha sample of the window before its first frame")
+    errors = []
+    early = [sample for sample in before if sample[2] > 0]
+    if early:
+        errors.append(f"loading: the window was visible {(first_at - early[0][1]) * 1000:.0f} ms before "
+                      f"its first frame")
+    shown = next((sample for sample in samples if sample[2] > 0), None)
+    if shown is None:
+        return errors + ["loading: the window stayed transparent after its first frame"]
+    reveal = (shown[1] - first_at) * 1000
+    result.update(alpha_samples_before_first=len(before), reveal_ms=reveal)
+    print(f"loading: {len(before)} alpha samples before the first frame; first seen opaque {reveal:+.0f} ms from it")
+    return errors + timing([f"loading: the window turned opaque {reveal:.0f} ms after its first frame "
+                            f"(limit {REVEAL_LIMIT_MS:.0f} ms)"] if reveal > REVEAL_LIMIT_MS else [])
+
+
+def case_loading(runner, cg, result):
+    samples, watcher = watch_alpha(cg)
     window = int(runner.wait_for("runner", "window", timeout=30)[1][2]) / 1e6
     if not runner.first.wait(LOADING_WAIT):
         return [f"loading: no present within {LOADING_WAIT:.0f} s while an include blocks the settings"]
-    blank = int(runner.wait_for("runner", "first")[1][2]) / 1e6 - window
+    first_at, first = runner.wait_for("runner", "first")
+    blank = int(first[2]) / 1e6 - window
+    watcher.join(LOADING_WAIT)
+    reveal_errors = check_reveal(samples, first_at, result)
     loading = runner.report()
     # The child opens the include to watch it and again to read it, so a file takes the FIFO's
     # path before a writer, through a second link, releases the first open.
@@ -438,8 +484,9 @@ def case_loading(runner, _cg, result):
     result.update(blank_ms=blank, loading=loading, loaded=loaded)
     print(f"loading: blank for {blank:.0f} ms, then {loading['columns']} columns under the banner; "
           f"{loaded['columns']} columns once the include was written")
-    errors = timing([f"loading: the window stayed blank for {blank:.0f} ms (limit {LOADING_BLANK_MS:.0f} ms)"]
-                    if blank > LOADING_BLANK_MS else [])
+    errors = reveal_errors + timing(
+        [f"loading: the window stayed blank for {blank:.0f} ms (limit {LOADING_BLANK_MS:.0f} ms)"]
+        if blank > LOADING_BLANK_MS else [])
     if not loading["banner"]:
         errors.append("loading: the defaults presented without the loading banner")
     if loaded["banner"]:
@@ -493,14 +540,14 @@ def main():
     result = {"case": name, "load": os.getloadavg()}
     with tempfile.TemporaryDirectory(prefix="sumie-frames.", ignore_cleanup_errors=True) as scratch:
         try:
-            hook, tool = build_tools(Path(scratch), name == "resize")
+            hook, tool = build_tools(Path(scratch), name in ("resize", "loading"))
             runner = Runner(binary, hook, str(Path(scratch) / "home"), loading=name == "loading")
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"frames: could not start: {error}", file=sys.stderr)
             return 2
 
         def cg(*args):
-            pid = [runner.process.pid] if args[0] in ("bounds", "drag") else []
+            pid = [runner.process.pid] if args[0] in ("bounds", "drag", "alpha") else []
             out = subprocess.run([tool, *map(str, (*args, *pid))], capture_output=True, text=True,
                                  check=False).stdout.strip()
             if args[0] == "bounds" and len(out.split()) != 5:

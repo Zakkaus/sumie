@@ -378,6 +378,12 @@ def macos_window_controls():
         probe("wait for the first settings without a deadline", "macos-loading", "src/macos/driver.rs",
               replace_once("None if Instant::now() >= *first_by =>", "None if false && Instant::now() >= *first_by =>"),
               "loading: no present within")
+        probe("show the window before its first frame", "macos-loading", "crates/sumie-macos/src/window.rs",
+              replace_once("        window.set_alpha(0.0);\n", ""),
+              "loading: the window was visible")
+        probe("never reveal the window", "macos-loading", "src/macos/window.rs",
+              replace_once("            self.platform.show();\n", ""),
+              "loading: the window stayed transparent after its first frame")
         probe("discard the hot-reload diagnostic", "macos-loading", "src/app/window_events.rs",
               replace_once("if show_error(&mut self.banner, message)",
                            "if !message.is_empty() && false"),

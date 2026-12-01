@@ -407,7 +407,9 @@ impl Open {
         if app.frame(window, animation)? {
             return Ok(true);
         }
-        wake_at(readiness, app.wake_deadline(window.frame_slot_available()))?;
+        let reveal = window.reveal();
+        let deadline = app.wake_deadline(window.frame_slot_available());
+        wake_at(readiness, deadline.into_iter().chain(reveal).min())?;
         Ok(false)
     }
 }

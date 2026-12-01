@@ -2,6 +2,7 @@
 // Usage:
 //   cgtool front PID            activate PID, print the frontmost PID
 //   cgtool bounds PID           print x y w h onscreen(0/1) of PID's layer-0 window
+//   cgtool alpha PID            print the alpha it is seen with: 0 off screen or before sumie's first frame
 //   cgtool drag X0 Y0 X1 Y1 MS PID  press, drag over MS milliseconds, release, only if PID is
 //                               frontmost and owns the topmost window at X0 Y0
 //   cgtool clickown PID X Y     click, with the same condition at X Y
@@ -87,6 +88,11 @@ case "bounds":
     }
     let onscreen = (info[kCGWindowIsOnscreen as String] as? Bool) ?? false
     print(Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!), onscreen ? 1 : 0)
+case "alpha":
+    guard let info = windowInfo(Int32(args[2])!), let alpha = info[kCGWindowAlpha as String] as? Double else {
+        print("none"); exit(1)
+    }
+    print((info[kCGWindowIsOnscreen as String] as? Bool) ?? false ? alpha : 0)
 case "drag":
     let (x0, y0, x1, y1, ms) = (Double(args[2])!, Double(args[3])!, Double(args[4])!, Double(args[5])!, Double(args[6])!)
     guard owns(Int32(args[7])!, CGPoint(x: x0, y: y0)) else { print("covered"); exit(1) }

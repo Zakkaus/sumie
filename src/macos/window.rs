@@ -18,6 +18,7 @@ use sumie_macos::{
 
 use super::{
     pasteboard::{Pasteboard, Request},
+    reveal::Reveal,
     sources::Watches,
     surface::FrameSlot,
 };
@@ -82,6 +83,7 @@ pub(super) struct MacWindow {
     cell_grid: Option<sumie_core::CellGrid>,
     title: Option<String>,
     text_cursor: Option<bool>,
+    reveal: Reveal,
     /// Set by the runner, which names its window for the controller: terminal titles do not
     /// apply.
     #[cfg(feature = "macos-ci")]
@@ -110,6 +112,7 @@ impl MacWindow {
             cell_grid: None,
             title: None,
             text_cursor: None,
+            reveal: Reveal::new(Instant::now()),
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
             stats: Stats::default(),
@@ -122,6 +125,14 @@ impl MacWindow {
         });
         window.resized();
         Ok(window)
+    }
+
+    /// Show the window once its reveal is due. Returns the pending reveal, for the loop's wake.
+    pub(super) fn reveal(&mut self) -> Option<Instant> {
+        if self.reveal.take_due(Instant::now()) {
+            self.platform.show();
+        }
+        self.reveal.deadline()
     }
 
     pub(super) const fn platform(&self) -> &Platform {
@@ -384,6 +395,7 @@ impl FrameWindow for MacWindow {
     fn arm_frame_callback(&mut self) {
         self.platform.before_present();
         let wake = self.slot.present(Instant::now());
+        self.reveal.presented(wake);
         self.hold_slot(wake);
     }
 }

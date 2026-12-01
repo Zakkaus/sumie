@@ -8,6 +8,7 @@ mod driver;
 pub(crate) mod login;
 mod pasteboard;
 mod reload;
+mod reveal;
 #[cfg(feature = "macos-ci")]
 mod runner;
 mod sources;

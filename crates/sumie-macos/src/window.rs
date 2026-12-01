@@ -3,8 +3,10 @@
 
 use std::{sync::Arc, time::Instant};
 
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace};
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace,
+};
 use objc2_foundation::{NSNumber, ns_string};
 use sumie_core::{
     CellGrid, KeyModifiers,
@@ -20,6 +22,7 @@ use winit::{
         ActiveEventLoopExtMacOS as _, MonitorHandleExtMacOS as _, OptionAsAlt, ResizeSnap,
         WindowAttributesExtMacOS as _, WindowExtMacOS as _,
     },
+    raw_window_handle::{HasWindowHandle as _, RawWindowHandle},
     window::{CursorIcon, Theme, Window},
 };
 
@@ -59,7 +62,10 @@ pub enum Scroll {
 pub struct Platform(pub(super) Arc<Window>);
 
 impl Platform {
-    /// Create the window during the event loop's resume callback; `size` is in points.
+    /// Create the window during the event loop's resume callback; `size` is in points. It is
+    /// on screen and key but fully transparent, so the user never sees it before its first
+    /// frame; [`Self::show`] makes it opaque. It is not ordered out instead: wgpu acquires no
+    /// drawable while the window is occluded, and an ordered-out window is.
     ///
     /// # Errors
     /// Returns the window server's creation error.
@@ -67,8 +73,12 @@ impl Platform {
         let attributes = Window::default_attributes()
             .with_title(title)
             .with_inner_size(LogicalSize::new(size[0], size[1]))
+            .with_visible(false)
             .with_option_as_alt(OptionAsAlt::OnlyLeft);
-        Ok(Self(Arc::new(context.create_window(attributes)?)))
+        let window = Self(Arc::new(context.create_window(attributes)?));
+        window.set_alpha(0.0);
+        window.0.set_visible(true);
+        Ok(window)
     }
 
     #[must_use]
@@ -206,6 +216,35 @@ impl Platform {
 
     pub fn before_present(&self) {
         self.0.pre_present_notify();
+    }
+
+    /// Make the window created by [`Self::create`] opaque.
+    pub fn show(&self) {
+        self.set_alpha(1.0);
+    }
+
+    /// Set `NSWindow.alphaValue`. winit exposes no `NSWindow`; the application's window whose
+    /// content view is the window handle's view is this one.
+    fn set_alpha(&self, alpha: f64) {
+        let Ok(RawWindowHandle::AppKit(handle)) =
+            self.0.window_handle().map(|handle| handle.as_raw())
+        else {
+            return;
+        };
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let windows = NSApplication::sharedApplication(mtm).windows();
+        if let Some(window) = (0..windows.count())
+            .map(|index| windows.objectAtIndex(index))
+            .find(|window| {
+                window.contentView().is_some_and(|view| {
+                    std::ptr::eq(Retained::as_ptr(&view).cast(), handle.ns_view.as_ptr())
+                })
+            })
+        {
+            window.setAlphaValue(alpha);
+        }
     }
 
     /// Take the window off screen (`orderOut:`) once no winit handler runs, then call `done`.

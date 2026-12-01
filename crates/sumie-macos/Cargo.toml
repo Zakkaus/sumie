@@ -8,12 +8,8 @@ license.workspace = true
 [features]
 macos-ci = [
     "dep:objc2-core-graphics",
-    "objc2-app-kit/NSApplication",
     "objc2-app-kit/objc2-core-graphics",
     "objc2-app-kit/NSGraphicsContext",
-    "objc2-app-kit/NSResponder",
-    "objc2-app-kit/NSView",
-    "objc2-app-kit/NSWindow",
     "objc2-foundation/NSAppleEventDescriptor",
     "objc2-foundation/NSArray",
     "objc2-foundation/NSDate",
@@ -27,7 +23,7 @@ macos-ci = [
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["fs"] }
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSEvent", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSScreen", "NSTextInputContext", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSEvent", "NSGraphics", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSScreen", "NSTextInputContext", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation"] }
 objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "libc"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSString", "NSValue"] }
 signal-hook = { version = "0.4.6", default-features = false }

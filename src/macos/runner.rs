@@ -50,6 +50,7 @@ fn run_wake() -> Result<()> {
             (None, Event::Resumed) => {
                 let window = Platform::create(context, "sumie", WAKE_SIZE)?;
                 native::name_window(&window);
+                window.show();
                 wake = Some(wake::Wake::start(context, readiness, window)?);
             }
             (Some(wake), Event::Ready) => return wake.ready(),
