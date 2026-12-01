@@ -2,8 +2,10 @@
 //!
 //! The shell is the requester's `SHELL` when that is an absolute path to an executable file,
 //! else the account's shell from the user database; with neither, no pane can start. Unless
-//! the requester set `LC_ALL`, a character locale that is not UTF-8 (`C` and `POSIX`
-//! included) or does not exist gets a UTF-8 `LC_CTYPE` that exists on this system: the
+//! A requester without `LANG`, such as an app opened from the Finder, gets the system's language
+//! and region in UTF-8 as `LANG`, or `en_US.UTF-8` when this system lacks that locale, as Ghostty
+//! sets it. Unless the requester set `LC_ALL`, a character locale that is not UTF-8 (`C` and
+//! `POSIX` included) or does not exist gets a UTF-8 `LC_CTYPE` that exists on this system: the
 //! terminal speaks UTF-8. Everything else passes through unchanged, including agent sockets
 //! and a `ZDOTDIR`.
 
@@ -37,6 +39,9 @@ pub(crate) fn prepare() -> Result<Environment> {
 pub(crate) fn apply(mut env: BTreeMap<OsString, OsString>) -> Result<BTreeMap<OsString, OsString>> {
     let shell = shell(env.get(OsStr::new("SHELL")), account_shell)?;
     env.insert("SHELL".into(), shell.into());
+    if let Some(lang) = missing_lang(&env, sumie_macos::system_locale, locale_exists) {
+        env.insert("LANG".into(), lang.into());
+    }
     if let Some(locale) = missing_locale(&env, locale_exists) {
         env.insert("LC_CTYPE".into(), locale.into());
     }
@@ -66,6 +71,25 @@ fn executable(path: &Path) -> bool {
 
 fn account_shell() -> Result<Option<PathBuf>> {
     Ok(User::from_uid(getuid())?.map(|user| user.shell))
+}
+
+/// `LANG` for a requester that set none: the system's language and region in UTF-8 when this
+/// system has that locale, else `en_US.UTF-8`.
+fn missing_lang(
+    env: &BTreeMap<OsString, OsString>,
+    system: impl FnOnce() -> Option<String>,
+    exists: impl Fn(&str) -> bool,
+) -> Option<String> {
+    if env
+        .get(OsStr::new("LANG"))
+        .is_some_and(|lang| !lang.is_empty())
+    {
+        return None;
+    }
+    system()
+        .map(|name| format!("{name}.UTF-8"))
+        .filter(|name| utf8(name, &exists))
+        .or_else(|| exists(UTF8_LOCALES[0]).then(|| UTF8_LOCALES[0].to_owned()))
 }
 
 /// The locale to set as `LC_CTYPE`, or `None` if the requester's character locale is UTF-8.

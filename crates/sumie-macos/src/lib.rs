@@ -220,3 +220,17 @@ impl<F: Callback> ApplicationHandler<Wake> for Handler<F> {
         self.emit(context, Event::AboutToWait);
     }
 }
+
+/// The user's language and region from the system settings as a locale name such as `en_US`,
+/// or `None` when the settings name no region. The identifier may carry a script and keywords,
+/// as in `zh-Hant_TW@rg=twzzzz`; both are dropped.
+#[must_use]
+pub fn system_locale() -> Option<String> {
+    let identifier = objc2_foundation::NSLocale::currentLocale()
+        .localeIdentifier()
+        .to_string();
+    let (language, region) = identifier.split('@').next()?.split_once('_')?;
+    let language = language.split('-').next()?;
+    let region = region.split('_').next()?;
+    (!language.is_empty() && !region.is_empty()).then(|| format!("{language}_{region}"))
+}

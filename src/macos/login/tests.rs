@@ -11,6 +11,11 @@ mod session;
 
 const NOT_A_LOCALE: &str = "xx_YY.UTF-8";
 
+/// The `LANG` a requester without one gets on this Mac.
+fn system_lang() -> String {
+    missing_lang(&BTreeMap::new(), sumie_macos::system_locale, locale_exists).unwrap()
+}
+
 fn no_account() -> Result<Option<PathBuf>> {
     panic!("the requested shell was usable")
 }
@@ -92,6 +97,34 @@ fn a_utf8_locale_is_added_unless_one_is_in_effect() {
     }
 }
 
+#[test]
+fn lang_follows_the_system_locale_when_the_requester_set_none() {
+    let exists = |name: &str| name != NOT_A_LOCALE && locale_exists(name);
+    let lang = |vars: &[(&str, &str)], system: Option<&str>| {
+        let env = vars
+            .iter()
+            .map(|&(key, value)| (key.into(), value.into()))
+            .collect();
+        missing_lang(&env, || system.map(str::to_owned), exists)
+    };
+    assert_eq!(lang(&[], Some("fr_FR")).as_deref(), Some("fr_FR.UTF-8"));
+    assert_eq!(
+        lang(&[("LANG", "")], Some("fr_FR")).as_deref(),
+        Some("fr_FR.UTF-8")
+    );
+    assert_eq!(
+        lang(&[], Some("xx_YY")).as_deref(),
+        Some("en_US.UTF-8"),
+        "missing locale"
+    );
+    assert_eq!(lang(&[], None).as_deref(), Some("en_US.UTF-8"), "no region");
+    assert_eq!(
+        lang(&[("LANG", "C")], Some("fr_FR")),
+        None,
+        "the requester's LANG stays"
+    );
+}
+
 /// Startup files that log each read and define a command only a profile defines.
 fn bash_profile(home: &Home) {
     home.write(
@@ -164,13 +197,16 @@ fn bash_3_2_login_shell_reads_its_profile_once_and_marks_prompts() {
 
     let output = assert_command(
         &mut session,
-        r#"shopt login_shell; echo "zero=$0 bash=${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} ps0=${PS0-unset} ctype=${LC_CTYPE-unset}"; profile_only"#,
+        r#"shopt login_shell; echo "zero=$0 bash=${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]} ps0=${PS0-unset} ctype=${LC_CTYPE-unset} lang=$LANG"; profile_only"#,
         0,
         "[0]$ ",
     );
     assert!(output.contains("login_shell    \ton"), "{output:?}");
     assert!(
-        output.contains("zero=-bash bash=3.2 ps0=unset ctype=en_US.UTF-8"),
+        output.contains(&format!(
+            "zero=-bash bash=3.2 ps0=unset ctype=unset lang={}",
+            system_lang()
+        )),
         "{output:?}"
     );
     assert!(output.contains("PROFILE-ONLY"), "{output:?}");
@@ -222,13 +258,14 @@ fn zsh_login_shell_keeps_its_zdotdir_and_marks_prompts() {
 
     let output = assert_command(
         &mut session,
-        r#"[[ -o login ]] && echo "login zero=$0 zdotdir=$ZDOTDIR ctype=$LC_CTYPE"; profile_only"#,
+        r#"[[ -o login ]] && echo "login zero=$0 zdotdir=$ZDOTDIR ctype=${LC_CTYPE-unset} lang=$LANG"; profile_only"#,
         0,
         "[0]% ",
     );
     let expected = format!(
-        "login zero=-zsh zdotdir={} ctype=en_US.UTF-8",
-        zdotdir.display()
+        "login zero=-zsh zdotdir={} ctype=unset lang={}",
+        zdotdir.display(),
+        system_lang()
     );
     assert!(output.contains(&expected), "{output:?}");
     assert!(output.contains("PROFILE-ONLY"), "{output:?}");
