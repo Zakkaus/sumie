@@ -129,7 +129,7 @@ def main():
     name, binary = sys.argv[1], sys.argv[2]
     evidence = Path(sys.argv[3]) if len(sys.argv) == 4 else None
     result = {"case": name, "load": os.getloadavg()}
-    with tempfile.TemporaryDirectory(prefix="sumie-routes.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sumie-routes.", ignore_cleanup_errors=True) as scratch:
         try:
             tool = cgtool(scratch)
             # The routes, not the confirmation, are under test; macos-repeat covers asking.

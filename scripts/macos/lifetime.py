@@ -563,7 +563,7 @@ def main():
     name, binary = sys.argv[1], sys.argv[2]
     evidence = Path(sys.argv[3]) if len(sys.argv) == 4 else None
     result = {"case": name, "trigger": TRIGGER, "load": os.getloadavg()}
-    with tempfile.TemporaryDirectory(prefix="sumie-lifetime.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sumie-lifetime.", ignore_cleanup_errors=True) as scratch:
         try:
             tool = cgtool(scratch)
             runner = Runner(binary, str(Path(scratch) / "home"), name in ("repeat", "system"))

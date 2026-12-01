@@ -357,7 +357,7 @@ def main():
     binary = sys.argv[1]
     evidence = Path(sys.argv[2]) if len(sys.argv) == 3 else None
     result = {"load": os.getloadavg()}
-    with tempfile.TemporaryDirectory(prefix="sumie-shell.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sumie-shell.", ignore_cleanup_errors=True) as scratch:
         tool = Path(scratch) / "cgtool"
         try:
             subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-O", SCRIPTS.parent / "macos-spike/cgtool.swift",

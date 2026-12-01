@@ -322,7 +322,7 @@ def main():
     binary = sys.argv[1]
     evidence = Path(sys.argv[2]) if len(sys.argv) == 3 else None
     errors = []
-    with tempfile.TemporaryDirectory(prefix="sumie-pasteboard.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sumie-pasteboard.", ignore_cleanup_errors=True) as scratch:
         board = Board(Path(scratch) / "pbfixture", f"org.sumie.check.{os.getpid()}.{time.monotonic_ns()}")
         try:
             subprocess.run(["xcrun", "clang", "-arch", "arm64", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",

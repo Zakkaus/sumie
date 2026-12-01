@@ -464,7 +464,7 @@ def main():
     name, binary = sys.argv[1], sys.argv[2]
     evidence = Path(sys.argv[3]) if len(sys.argv) == 4 else None
     result = {"case": name, "load": os.getloadavg()}
-    with tempfile.TemporaryDirectory(prefix="sumie-frames.") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sumie-frames.", ignore_cleanup_errors=True) as scratch:
         try:
             hook, tool = build_tools(Path(scratch), name == "resize")
             runner = Runner(binary, hook, str(Path(scratch) / "home"), loading=name == "loading")
