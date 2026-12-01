@@ -2,12 +2,14 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
-## What's new in 0.1.2
+## What's new in 0.1.3
 
-- New Window opens a separate sumie window in the focused pane's directory: Ctrl+Shift+N on Linux, Cmd+N on macOS, and on macOS also the application menu and the Dock menu.
-- On macOS, `background-opacity` below `1.0` lets the desktop show through, `background-blur` blurs it, and the title bar takes the terminal background at the same opacity.
-- A floating window resizes in whole cells, so only the configured padding surrounds the grid. Maximized, fullscreen and tiled windows keep the size the compositor gives them.
-- Pane padding takes the terminal background again by default. Set `padding-color = "extend"` under `[window]` to extend the edge cells' backgrounds into the padding, as 0.1.1 did, so full-screen programs such as btop reach the window edge; prompt rows and Powerline status lines keep the background. The pixels left over after whole cells are split evenly around the grid instead of collecting at the right and bottom.
+- On macOS, text has the weight of other macOS apps: glyph outlines widen as Core Text's font smoothing widens them, instead of drawing thin and soft beside Terminal.app.
+- On macOS, a prompt with Nerd Font icons appears about 200 ms sooner: icons look in installed Nerd Font faces before scanning every installed font.
+- On macOS, the window appears together with its first frame, without an empty window before it.
+- On macOS, dragging a window edge lands on whole cells, so the padding no longer grows with each drag, and the first drag after a font size change snaps again.
+- When the configured font family is not installed, a banner names the face used in its place.
+- The shell integration passes `TERMINFO` through `sudo`, so programs run as root find `xterm-sumie` instead of reporting an unknown terminal.
 
 ## What's in 0.1
 
