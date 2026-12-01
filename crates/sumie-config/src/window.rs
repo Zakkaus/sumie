@@ -44,8 +44,13 @@ pub struct Window {
         title = "Title bar color"
     )]
     titlebar_color: Option<TitlebarColor>,
-    /// Ask the Wayland compositor to blur the area behind a translucent window.
-    #[schemars(with = "bool", default = "bool::default", title = "Background blur")]
+    /// Blur what is behind a translucent window: through the window server on macOS, and on
+    /// Linux where the Wayland compositor offers it.
+    #[schemars(
+        with = "bool",
+        default = "default_background_blur",
+        title = "Background blur"
+    )]
     background_blur: Option<bool>,
     /// Ask before closing a window, tab, or pane that still has a running program.
     #[schemars(
@@ -103,7 +108,7 @@ impl Window {
 
     #[must_use]
     pub fn background_blur(&self) -> bool {
-        self.background_blur.unwrap_or_default()
+        self.background_blur.unwrap_or_else(default_background_blur)
     }
 
     #[must_use]
@@ -130,13 +135,19 @@ const fn default_padding_y() -> u16 {
     6
 }
 
+/// Translucent and blurred by default, so the near-black background does not read as solid
+/// black.
 const fn default_background_opacity() -> f32 {
-    0.96
+    0.9
 }
 
-/// The same default as an `f64`, which the schema and `config show --defaults` print as 0.96.
+/// The same default as an `f64`, which the schema and `config show --defaults` print as 0.9.
 const fn schema_background_opacity() -> f64 {
-    0.96
+    0.9
+}
+
+const fn default_background_blur() -> bool {
+    true
 }
 
 const fn default_confirm_close() -> bool {

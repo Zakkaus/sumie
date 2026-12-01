@@ -127,8 +127,8 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 | `padding-x` | `4` | 各窗格左右兩側的內距，以邏輯畫素為單位。 |
 | `padding-y` | `6` | 各窗格上下兩側的內距，以邏輯畫素為單位。 |
 | `padding-color` | `"background"` | `"background"` 以預設背景色填滿內距。`"extend"` 將最外側字元格的背景色延伸到內距，與 Ghostty 的 `window-padding-color = extend` 相同；含預設背景字元格或 Powerline 符號的列仍使用預設背景色。兩種模式都會將整格以外剩餘的畫素平均分配到格線兩側。 |
-| `background-opacity` | `1.0` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。在 macOS 上，低於 `1.0` 時視窗本身也會變成半透明，透出後方的桌面。 |
-| `background-blur` | `false` | 模糊半透明視窗後方的內容。Linux 需要 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，不支援時背景仍為半透明，但不會模糊。macOS 與其他終端機一樣使用視窗伺服器的私有介面。 |
+| `background-opacity` | `0.9` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。在 macOS 上，低於 `1.0` 時視窗本身也會變成半透明，透出後方的桌面。 |
+| `background-blur` | `true` | 模糊半透明視窗後方的內容。Linux 需要 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，不支援時背景仍為半透明，但不會模糊。macOS 與其他終端機一樣使用視窗伺服器的私有介面。 |
 | `confirm-close` | `true` | 關閉視窗、分頁或窗格時，若仍有前景程式在執行，先要求確認。 |
 
 按 `y` 確認關閉，按 Enter 取消。macOS 的 Cmd+Q 和結束選單也會詢問；登出或關機時不詢問。

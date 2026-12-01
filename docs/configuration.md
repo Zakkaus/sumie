@@ -51,8 +51,7 @@ foreground = "#ffffff"
 background = "#122738"
 
 [window]
-background-opacity = 0.9
-background-blur = true
+background-opacity = 0.8
 ```
 
 ### The settings editor
@@ -148,9 +147,9 @@ The defaults are Windows Terminal's Campbell palette.
 | `padding-x` | integer, 0–65535 | `4` | Left and right padding per pane, in logical pixels. |
 | `padding-y` | integer, 0–65535 | `6` | Top and bottom padding per pane, in logical pixels. |
 | `padding-color` | choice: `background`, `extend` | `"background"` | `background` fills the padding with the default background. `extend` extends the edge cells' backgrounds into it, as Ghostty's `window-padding-color = extend` does; rows with a default-background cell or a Powerline glyph keep the default background. Either way, the pixels left over after whole cells are split evenly around the grid. |
-| `background-opacity` | number, 0.0–1.0 | `0.96` | Opacity of the default background, the padding and the split gutters. Text, the tab bar and backgrounds set by terminal programs keep their colors. Below `1.0` the desktop shows through the window. |
+| `background-opacity` | number, 0.0–1.0 | `0.9` | Opacity of the default background, the padding and the split gutters. Text, the tab bar and backgrounds set by terminal programs keep their colors. Below `1.0` the desktop shows through the window. |
 | `titlebar-color` | choice: `background`, `system` | `"background"` | macOS only; see [Title bar](#title-bar-macos). Linux accepts and ignores it. |
-| `background-blur` | bool | `false` | Blur what is behind a translucent window. On Linux this needs a Wayland compositor that advertises `ext-background-effect-v1`; otherwise the window stays translucent without blur. macOS uses a private window-server call, as other terminals do. |
+| `background-blur` | bool | `true` | Blur what is behind a translucent window. On Linux this needs a Wayland compositor that advertises `ext-background-effect-v1`; otherwise the window stays translucent without blur. macOS uses a private window-server call, as other terminals do. |
 | `confirm-close` | bool | `true` | Ask before closing a window, tab or pane that still runs a foreground program. |
 
 Press `y` to confirm closing; Enter cancels. On macOS this also applies to Cmd+Q and the Quit

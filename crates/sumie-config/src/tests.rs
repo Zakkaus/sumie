@@ -213,9 +213,9 @@ fn assert_defaults(config: Config) {
     assert_eq!(config.window.padding(), [4, 6]);
     assert_eq!(
         config.window.background_opacity().to_bits(),
-        0.96_f32.to_bits()
+        0.9_f32.to_bits()
     );
-    assert!(!config.window.background_blur());
+    assert!(config.window.background_blur());
     assert_eq!(config.colors.foreground(), [0xcc; 3]);
     assert_eq!(config.colors.background(), [0x0c; 3]);
     assert_eq!(config.colors.cursor(), Some([0xcc; 3]));

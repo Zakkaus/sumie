@@ -423,7 +423,11 @@ mod tests {
         }
         assert!(assignments > 20, "{assignments}");
         assert!(
-            starter.contains("\n# background-opacity = 0.96\n"),
+            starter.contains("\n# background-opacity = 0.9\n"),
+            "{starter}"
+        );
+        assert!(
+            starter.contains("\n# background-blur = true\n"),
             "{starter}"
         );
         assert!(

@@ -103,7 +103,7 @@ foreground = "#ffffff"
 background = "#122738"
 
 [window]
-background-opacity = 0.9 # default 0.96; 1.0 is opaque
+background-opacity = 0.8 # default 0.9; 1.0 is opaque
 ```
 
 [docs/configuration.md](docs/configuration.md) lists every setting with its type and default.
