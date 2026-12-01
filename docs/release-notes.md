@@ -2,6 +2,15 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.4
+
+- On macOS, the title bar shares the terminal's background, opacity and blur, with the title centered and dimmed as in native windows. Set `window.titlebar-color = "system"` to keep the system title bar.
+- The window is slightly translucent and blurred by default: `background-opacity` is now 0.9 and `background-blur` is on. Linux blurs where the compositor supports it.
+- On macOS, a font point is one logical pixel, as in Terminal.app and Ghostty, so a font size matches the same size in other macOS terminals. Configurations written for 0.1.3 render smaller on macOS; raise `font.size` to keep the old look.
+- On macOS, a shell started without `LANG` gets the system language and region, such as `en_AU.UTF-8`, instead of the C locale.
+- The first start writes a commented settings file listing every option with its default, and the first-start notice names that file and the settings shortcut.
+- [docs/configuration.md](https://github.com/Zakkaus/sumie/blob/main/docs/configuration.md) documents every setting.
+
 ## What's new in 0.1.3
 
 - On macOS, text has the weight of other macOS apps: glyph outlines widen as Core Text's font smoothing widens them, instead of drawing thin and soft beside Terminal.app.
