@@ -34,10 +34,12 @@ pub(crate) fn write_starter() {
             let _ = STARTER.set(path);
         }
         Ok(false) => {}
-        Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "cannot write a settings file");
-        }
+        Err(error) => warn_unwritten(&path, &error),
     }
+}
+
+fn warn_unwritten(path: &Path, error: &io::Error) {
+    tracing::warn!(path = %path.display(), %error, "cannot write a settings file");
 }
 
 /// The hint for this start: the settings file if this start wrote it, else the shortcuts if
