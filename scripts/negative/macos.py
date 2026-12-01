@@ -352,8 +352,8 @@ def macos_window_controls():
     if sys.platform == "darwin":
         ime_controls()
         probe("configure on Resized", "macos-resize", "src/app/window_events.rs",
-              replace_once("session.view.request_resize(scale, logical, device);\n",
-                           "session.view.request_resize(scale, logical, device);\n"
+              replace_once("session.request_resize(scale, logical, device);\n",
+                           "session.request_resize(scale, logical, device);\n"
                            "                    self.gpu.resize(device);\n"),
               "configures ran while GPU work was pending")
         probe("present every turn even when clean", "macos-idle", "src/macos/window.rs",

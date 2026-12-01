@@ -404,7 +404,8 @@ def case_loading(runner, _cg, result):
         raise CannotCheck(f"the configuration child is not opening the include: {error}") from error
     end = time.monotonic() + LOADING_WAIT
     loaded = runner.report()
-    while loaded["banner"] and time.monotonic() < end:
+    # The grid in a report can trail the banner by a frame, so wait for both.
+    while (loaded["banner"] or loaded["columns"] >= loading["columns"]) and time.monotonic() < end:
         time.sleep(0.05)
         loaded = runner.report()
     result.update(blank_ms=blank, loading=loading, loaded=loaded)
