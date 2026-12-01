@@ -24,7 +24,7 @@ Check the files against [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases
 Other versions are on the [releases page](https://github.com/Zakkaus/sumie/releases).
 [Install](#install) covers setup and the macOS Gatekeeper warning.
 
-![sumie with two tabs and a vertical split: git log and ls output on the left, Chinese, Japanese and Korean text on the right](docs/images/screenshot.png)
+![sumie on macOS with the title bar in the terminal background, running fastfetch under a Starship prompt](docs/images/screenshot.png)
 
 ## Features
 

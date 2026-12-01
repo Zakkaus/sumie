@@ -20,7 +20,7 @@ sumie 目前為預覽版，功能仍有未完善之處，各版本之間的行�
 
 下載後請以 [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases/download/v0.1.3/SHA256SUMS) 核對。其他版本見[發行頁面](https://github.com/Zakkaus/sumie/releases)。安裝步驟與 macOS Gatekeeper 警告的處理方式見[安裝](#安裝)。
 
-![sumie 開啟兩個分頁並左右分割窗格：左側為 git log 與 ls 的輸出，右側為中文、日文與韓文文字](docs/images/screenshot.png)
+![macOS 上的 sumie：標題列與終端機背景同色，在 Starship 提示字元下執行 fastfetch](docs/images/screenshot.png)
 
 ## 功能
 
