@@ -166,5 +166,6 @@
 "banner.unreadable" = "無法讀取設定檔。"
 "banner.invalid" = "設定無效。"
 "banner.font" = "無法載入字型。"
+"banner.font-substitute" = "找不到字型 {family}，改用 {substitute}。"
 "banner.too-large" = "設定內容過大，無法載入。"
 "banner.watcher-stopped" = "已停止監看設定檔。重新啟動 sumie 後才會套用變更。"

@@ -196,6 +196,10 @@ def test_controls():
     probe("OSC 8 banner truncates before the host", "test", "src/view/overlays.rs",
           replace_once("width_needed > columns", "width_needed > columns && false"),
           "test view::tests::banner::osc8_target_is_drawn_in_the_banner_row ... FAILED")
+    probe("font substitution notice ignores the substitution", "test", "src/view/settings.rs",
+          replace_once("        self.font\n            .substituted()\n",
+                       "        (!self.font.substituted())\n"),
+          "test view::tests::banner::a_missing_font_family_shows_its_substitute_until_a_reload_resolves_it ... FAILED")
     probe("tab title truncation splits a cluster", "test", "crates/sumie-font/src/layout/text.rs",
           replace_once("            &self.glyphs[..count],", "            &self.glyphs[..count + 1],"),
           "test view::tabs::tests::cjk_and_combining_titles_truncate_at_whole_clusters ... FAILED")

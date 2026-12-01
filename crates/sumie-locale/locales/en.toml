@@ -59,5 +59,6 @@
 "banner.unreadable" = "Could not read the settings file."
 "banner.invalid" = "Invalid setting."
 "banner.font" = "Could not load the font."
+"banner.font-substitute" = "Font \"{family}\" is not installed; using {substitute}."
 "banner.too-large" = "The settings are too large to load."
 "banner.watcher-stopped" = "Stopped watching the settings file. Restart sumie to apply changes."

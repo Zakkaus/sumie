@@ -7,6 +7,8 @@ use std::{fmt, path::Path};
 use sumie_config::{Config, Error};
 use sumie_locale::Locale;
 
+use crate::view::View;
+
 #[cfg(target_os = "macos")]
 pub(crate) mod frame;
 #[cfg(target_os = "linux")]
@@ -29,10 +31,25 @@ pub(crate) fn diagnostic(error: &Error, locale: Locale) -> String {
 /// Use the location from the same parse that supplied the font settings.
 pub(crate) fn font_diagnostic(error: &dyn fmt::Display, config: &Config, locale: Locale) -> String {
     tracing::warn!("cannot load the font: {error}");
+    font_located(config, locale.text("banner.font"))
+}
+
+/// The banner for a configured family that is not installed, naming the face drawn instead,
+/// in the language of `config`.
+pub(crate) fn font_substitute(view: &View, config: &Config) -> Option<String> {
+    let (family, substitute) = view.font_substitute()?;
+    let text = Locale::from_language(config.language())
+        .text("banner.font-substitute")
+        .replace("{family}", family)
+        .replace("{substitute}", substitute);
+    Some(font_located(config, &text))
+}
+
+fn font_located(config: &Config, text: &str) -> String {
     let (file, line) = config
         .font_source()
         .map_or(("sumie.toml", None), |(file, line)| (file, Some(line)));
-    located(Path::new(file), line, locale.text("banner.font"))
+    located(Path::new(file), line, text)
 }
 
 /// `file:line: text`, or `file: text` without a line.

@@ -4,6 +4,7 @@ use sumie_config::POINT_TO_PX;
 use sumie_core::FontZoom;
 use sumie_font::{FontError, FontOptions, FontSystem, Hinting};
 
+use super::View;
 use crate::Result;
 
 pub(crate) struct FontSettings {
@@ -79,5 +80,15 @@ impl FontSettings {
             "terminal font"
         );
         Ok(font)
+    }
+}
+
+impl View {
+    /// The requested family and the face drawn in its place, when that family is not installed.
+    pub(crate) fn font_substitute(&self) -> Option<(&str, &str)> {
+        let used = self.font.family(self.font.primary_face())?;
+        self.font
+            .substituted()
+            .then(|| (&*self.font_settings.family, used))
     }
 }

@@ -183,25 +183,27 @@ pub(crate) struct Discovery {
     fc: fontconfig::Fontconfig,
     family: std::ffi::CString,
     weight: Option<u16>,
+    substituted: bool,
 }
 
 #[cfg(target_os = "linux")]
 impl Discovery {
     pub fn new(family: &str, weight: Option<u16>) -> Result<Self, FontError> {
+        let fc = fontconfig::Fontconfig::new().ok_or(FontError::FontconfigInit)?;
+        let name = std::ffi::CString::new(family).map_err(|_| FontError::InvalidFamily)?;
+        let substituted = !is_generic_family(family) && !installed(&fc, &name)?;
         Ok(Self {
-            fc: fontconfig::Fontconfig::new().ok_or(FontError::FontconfigInit)?,
-            family: std::ffi::CString::new(family).map_err(|_| FontError::InvalidFamily)?,
+            fc,
+            family: name,
             weight,
+            substituted,
         })
     }
 
-    /// Fontconfig's own rules pick the face for a family that is not installed.
-    #[expect(
-        clippy::unused_self,
-        reason = "same signature as the Core Text discovery"
-    )]
+    /// Whether no installed face names the requested family, so fontconfig's rules picked
+    /// another one. Generic names such as `monospace` always resolve through those rules.
     pub const fn substituted(&self) -> bool {
-        false
+        self.substituted
     }
 
     pub fn find(&mut self, codepoint: Option<char>, style: FontStyle) -> Result<Match, FontError> {
@@ -286,6 +288,39 @@ fn to_match(matched: &fontconfig::Pattern<'_>, request: Request) -> Result<Match
         index,
         request,
     })
+}
+
+/// Whether any installed face lists `family` among its family names. Fontconfig's listing
+/// compares family names without regard to case and does not apply its alias rules.
+#[cfg(target_os = "linux")]
+fn installed(fc: &fontconfig::Fontconfig, family: &std::ffi::CStr) -> Result<bool, FontError> {
+    let mut pattern = fontconfig::Pattern::new(fc)?;
+    pattern.add_string(c"family", family)?;
+    let mut objects = fontconfig::ObjectSet::new(fc)?;
+    objects.add(c"family")?;
+    Ok(fontconfig::list_fonts(&pattern, Some(&objects))?
+        .iter()
+        .next()
+        .is_some())
+}
+
+/// The generic names that fontconfig's configuration maps to installed families.
+#[cfg(target_os = "linux")]
+fn is_generic_family(family: &str) -> bool {
+    [
+        "monospace",
+        "mono",
+        "sans-serif",
+        "sans",
+        "serif",
+        "system-ui",
+        "cursive",
+        "fantasy",
+        "emoji",
+        "math",
+    ]
+    .iter()
+    .any(|generic| family.eq_ignore_ascii_case(generic))
 }
 
 #[cfg(target_os = "linux")]

@@ -64,3 +64,34 @@ fn banner_row_covers_terminal_with_opaque_terminal_colors() {
             .any(|glyph| glyph.color == super::super::rgba(snap.background))
     );
 }
+
+#[test]
+fn a_missing_font_family_shows_its_substitute_until_a_reload_resolves_it() {
+    use sumie_config::Config;
+
+    use super::{FontSettings, View};
+    use crate::reload::font_substitute;
+
+    let dir = std::env::temp_dir().join(format!("sumie-font-substitute-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sumie.toml");
+    std::fs::write(
+        &path,
+        "language = 'en'\n[font]\nfamily = 'Sumie Missing Family'\n",
+    )
+    .unwrap();
+    let missing = sumie_config::load(&path);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let missing = missing.unwrap();
+    let default = Config::default();
+
+    assert_eq!(font_substitute(&view(), &default), None);
+    let font = FontSettings::from_config(missing.font.clone()).unwrap();
+    let mut view = View::new(150, [800, 500], [1000, 625], font, &missing.colors, [0, 0]).unwrap();
+    let (_, used) = view.font_substitute().unwrap();
+    let expected =
+        format!("sumie.toml:3: Font \"Sumie Missing Family\" is not installed; using {used}.");
+    assert_eq!(font_substitute(&view, &missing), Some(expected));
+    view.set_font(default.font.clone()).unwrap();
+    assert_eq!(font_substitute(&view, &default), None);
+}

@@ -16,7 +16,8 @@ use crate::{
 
 impl App {
     /// Apply a settings result. A diagnostic shows in the banner and keeps the active settings;
-    /// any settings, even identical ones, remove the banner.
+    /// any settings, even identical ones, replace the banner with the font substitution notice,
+    /// or remove it.
     pub(crate) fn apply_config(
         &mut self,
         next: Result<Config, String>,
@@ -34,6 +35,7 @@ impl App {
             }
         };
         let changes = self.config.changes(&next);
+        let mut banner = None;
         if let Some(session) = &mut self.session {
             let mut resize_grid = changes.padding;
             if changes.font {
@@ -91,13 +93,14 @@ impl App {
                 let redraw = set_background(&mut self.gpu, window, &mut session.view, &next);
                 session.active_mut().frame_dirty |= redraw;
             }
+            banner = reload::font_substitute(&session.view, &next);
             session.active_mut().frame_dirty |=
-                changes.selection_colors || changes.minimum_contrast || self.banner.is_some();
+                changes.selection_colors || changes.minimum_contrast || self.banner != banner;
         }
         if changes.minimum_contrast {
             self.gpu.set_minimum_contrast(next.minimum_contrast());
         }
-        self.banner = None;
+        self.banner = banner;
         self.config = next;
         Ok(())
     }
@@ -219,6 +222,9 @@ impl App {
         set_background(gpu, window, &mut session.view, &self.config);
         session.view.set_atlas_limit(gpu.image_dimension_limit());
         gpu.resize(device);
+        if self.banner.is_none() {
+            self.banner = reload::font_substitute(&session.view, &self.config);
+        }
         self.hint = super::first_run::hint(self.config.language());
         self.session = Some(session);
         Ok(())

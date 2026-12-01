@@ -278,8 +278,8 @@ impl FontSystem {
             .map(|face| face.matched.family.as_str())
     }
 
-    /// Whether the requested family was not found and a monospaced system face replaced it.
-    /// Only Core Text substitutes here; on Linux, fontconfig's rules choose.
+    /// Whether the requested family is not installed and another face replaced it: a
+    /// monospaced system face on macOS, fontconfig's choice on Linux.
     #[must_use]
     pub const fn substituted(&self) -> bool {
         self.discovery.substituted()
