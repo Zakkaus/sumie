@@ -1,6 +1,6 @@
 //! Apply window events and reloaded settings to the session, GPU and window.
 
-use sumie_config::{Config, Language};
+use sumie_config::{Config, Language, TitlebarColor};
 use sumie_core::KeyAction;
 use sumie_locale::Locale;
 
@@ -9,7 +9,7 @@ use crate::{
     Result,
     gpu::{self, Gpu},
     pane::set_cursor_defaults,
-    platform::{Event, LogicalKey, WindowOps},
+    platform::{Effects, Event, LogicalKey, WindowOps},
     reload,
     view::{self, View},
 };
@@ -416,11 +416,19 @@ fn set_background(
     let alpha = gpu::background_alpha(config.window.background_opacity());
     let transparent = gpu.set_transparent(alpha != u8::MAX);
     let background = config.colors.background();
-    let (backdrop, alpha, painted) = backdrop(background, transparent.then_some(alpha));
+    let (backdrop, alpha, painted) = backdrop(
+        background,
+        transparent.then_some(alpha),
+        config.window.titlebar_color(),
+    );
     let changed = window.set_background_effects(
         backdrop,
-        !view::is_light(background),
-        transparent && config.window.background_blur(),
+        Effects {
+            dark: !view::is_light(background),
+            title: (config.window.titlebar_color() == TitlebarColor::Background)
+                .then(|| config.colors.foreground()),
+            blur: transparent && config.window.background_blur(),
+        },
     );
     view.set_background(alpha, painted) || changed
 }
@@ -428,14 +436,24 @@ fn set_background(
 /// For the terminal `background` at `alpha`, `None` while opaque: the window's backdrop as
 /// straight sRGB with the opacity in alpha, the view's default-background alpha, and the color
 /// the window paints behind the surface. A macOS window paints the backdrop itself, title bar
-/// included, so the view must not composite that color again.
-fn backdrop(background: [u8; 3], alpha: Option<u8>) -> (Option<[u8; 4]>, u8, Option<[u8; 3]>) {
+/// included, so the view must not composite that color again. An opaque window has a backdrop
+/// only for a title bar in the background color; `TitlebarColor::System` keeps the system's.
+fn backdrop(
+    background: [u8; 3],
+    alpha: Option<u8>,
+    titlebar: TitlebarColor,
+) -> (Option<[u8; 4]>, u8, Option<[u8; 3]>) {
     let [red, green, blue] = background;
     let painted = alpha
         .filter(|_| cfg!(target_os = "macos"))
         .map(|_| background);
+    let window = match (alpha, titlebar) {
+        (Some(alpha), _) => Some(alpha),
+        (None, TitlebarColor::Background) => Some(u8::MAX),
+        (None, TitlebarColor::System) => None,
+    };
     (
-        alpha.map(|alpha| [red, green, blue, alpha]),
+        window.map(|alpha| [red, green, blue, alpha]),
         alpha.unwrap_or(u8::MAX),
         painted,
     )
@@ -443,6 +461,8 @@ fn backdrop(background: [u8; 3], alpha: Option<u8>) -> (Option<[u8; 4]>, u8, Opt
 
 #[cfg(test)]
 mod tests {
+    use sumie_config::TitlebarColor;
+
     use super::{Event, backdrop, menu_action, tabs::Action};
 
     #[test]
@@ -459,11 +479,21 @@ mod tests {
         let background = [30, 30, 46];
         let alpha = crate::gpu::background_alpha(0.8);
         let painted = cfg!(target_os = "macos").then_some(background);
+        for titlebar in [TitlebarColor::Background, TitlebarColor::System] {
+            assert_eq!(
+                backdrop(background, Some(alpha), titlebar),
+                (Some([30, 30, 46, 204]), 204, painted)
+            );
+        }
+        // An opaque window paints the title bar in the background unless it keeps the system's.
         assert_eq!(
-            backdrop(background, Some(alpha)),
-            (Some([30, 30, 46, 204]), 204, painted)
+            backdrop(background, None, TitlebarColor::Background),
+            (Some([30, 30, 46, 255]), 255, None)
         );
-        assert_eq!(backdrop(background, None), (None, 255, None));
+        assert_eq!(
+            backdrop(background, None, TitlebarColor::System),
+            (None, 255, None)
+        );
         // The title bar takes the appearance that stays readable on that background.
         assert!(!crate::view::is_light([30, 30, 46]));
         assert!(crate::view::is_light([250, 250, 250]));

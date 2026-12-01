@@ -161,6 +161,7 @@
 "hint.copy-paste" = "複製/貼上"
 "hint.find" = "搜尋"
 "hint.settings" = "設定"
+"hint.settings-file" = "設定檔：{path} · {chord} 開啟設定編輯器"
 
 "search.prompt" = "搜尋："
 

@@ -160,6 +160,7 @@
 "hint.copy-paste" = "コピペ"
 "hint.find" = "検索"
 "hint.settings" = "設定"
+"hint.settings-file" = "設定ファイル: {path} · {chord} で設定エディタを開きます"
 
 "search.prompt" = "検索："
 

@@ -116,7 +116,7 @@ impl WindowOps for TestWindow {
     fn notify(&mut self, request: Notification) {
         self.notifications.push(request);
     }
-    fn set_background_effects(&mut self, _: Option<[u8; 4]>, _: bool, _: bool) -> bool {
+    fn set_background_effects(&mut self, _: Option<[u8; 4]>, _: crate::platform::Effects) -> bool {
         false
     }
     fn background_commit_needed(&self) -> bool {

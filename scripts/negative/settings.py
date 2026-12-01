@@ -42,6 +42,11 @@ def settings_controls():
     probe("first top-level key lands above the schema line", "test", "crates/sumie-config/src/edit.rs",
           replace_once("                keep_leading_comments(document.as_table_mut(), name);\n", ""),
           "test tests::a_starter_file_keeps_its_header_first_when_edited ... FAILED")
+    probe("opaque title bar keeps the system material", "test", "src/app/window_events.rs",
+          replace_once("(None, TitlebarColor::Background) => Some(u8::MAX),",
+                       "(None, TitlebarColor::Background) => None,"),
+          "test app::window_events::tests::a_translucent_window_takes_the_terminal_background_at_the_opacity"
+          " ... FAILED")
     if sys.platform.startswith("linux"):
         probe("settings tab starts the wrong command", "settings-app-test", "src/pane.rs",
               replace_once('let args = ["config".into()];', 'let args = ["schema".into()];'),

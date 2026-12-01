@@ -86,3 +86,36 @@ fn an_input_method_commit_dismisses_without_being_consumed() {
     assert!(!consume(&mut hint, &commit));
     assert!(hint.is_none());
 }
+
+#[test]
+fn the_settings_file_hint_names_the_file_and_the_editor_chord() {
+    let path = "~/.config/sumie/sumie.toml";
+    let macos = starter_text(Locale::En, Platform::MacOS, path);
+    assert_eq!(
+        macos,
+        "Settings: ~/.config/sumie/sumie.toml · Cmd+, opens the settings editor"
+    );
+    let linux = starter_text(Locale::En, Platform::Linux, path);
+    assert!(
+        linux.ends_with(" · Ctrl+, opens the settings editor"),
+        "{linux}"
+    );
+    for locale in [Locale::En, Locale::ZhTw, Locale::ZhCn, Locale::Ja] {
+        for platform in [Platform::Linux, Platform::MacOS] {
+            let text = starter_text(locale, platform, path);
+            assert!(text.contains(path), "{text}");
+            let width: u32 = text.chars().map(|ch| u32::from(codepoint_width(ch))).sum();
+            assert!(width <= 80, "{width} columns: {text}");
+        }
+    }
+}
+
+#[test]
+fn the_home_directory_is_shown_as_a_tilde() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    assert_eq!(
+        shown(&home.join(".config/sumie/sumie.toml")),
+        "~/.config/sumie/sumie.toml"
+    );
+    assert_eq!(shown(Path::new("/etc/sumie.toml")), "/etc/sumie.toml");
+}

@@ -50,6 +50,7 @@
 "hint.copy-paste" = "copy/paste"
 "hint.find" = "find"
 "hint.settings" = "settings"
+"hint.settings-file" = "Settings: {path} · {chord} opens the settings editor"
 
 "search.prompt" = "Search: "
 

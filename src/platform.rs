@@ -30,6 +30,17 @@ pub(crate) struct LogicalRect {
     pub(crate) height: i32,
 }
 
+/// How the window shows a backdrop, besides its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Effects {
+    /// The backdrop needs the dark appearance.
+    pub(crate) dark: bool,
+    /// The title color, when the title bar shows the backdrop (macOS).
+    pub(crate) title: Option<[u8; 3]>,
+    /// Blur what is behind a translucent window.
+    pub(crate) blur: bool,
+}
+
 /// Main-thread window operations. User copy belongs to the event being delivered;
 /// terminal clipboard requests use keyboard focus independently of input dispatch.
 pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
@@ -58,11 +69,10 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     fn queue_title(&mut self, title: String);
     /// Queue a desktop notification without waiting. A platform without a service drops it.
     fn notify(&mut self, request: sumie_core::notify::Notification);
-    /// Make the window translucent over `backdrop`, the terminal background as straight sRGB
-    /// with the background opacity in alpha, or opaque for `None`. `dark` says whether that
-    /// background needs the dark appearance. Returns whether a commit is needed.
-    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, dark: bool, blur: bool)
-    -> bool;
+    /// Paint the window with `backdrop`, the terminal background as straight sRGB with the
+    /// background opacity in alpha, translucent below full alpha, or opaque with the system's
+    /// colors for `None`. Returns whether a commit is needed.
+    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, effects: Effects) -> bool;
     /// Size a floating window in whole cells of `grid` from its next resize on. If the
     /// window resizes itself to the first grid, returns that `Event::Resized`.
     fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {

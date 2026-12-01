@@ -191,6 +191,7 @@ fn close_link_opener_fds() -> Result<()> {
 fn run_app(args: impl Iterator<Item = std::ffi::OsString>) -> Result<()> {
     let capture = capture::Options::parse(args)?;
     log_to_stderr();
+    app::write_starter();
 
     #[cfg(target_os = "linux")]
     return linux::run(capture);

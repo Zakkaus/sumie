@@ -26,8 +26,8 @@ use crate::{
     Result,
     frame_window::FrameWindow,
     platform::{
-        CaretBounds, CursorIcon, Event, ExitWatches, LogicalRect, PaneWatches, PointerEvent, Ready,
-        WindowOps,
+        CaretBounds, CursorIcon, Effects, Event, ExitWatches, LogicalRect, PaneWatches,
+        PointerEvent, Ready, WindowOps,
     },
     view,
 };
@@ -497,14 +497,10 @@ impl WindowOps for MacWindow {
     /// Applies at once and needs no commit; the layer's alpha mode changes with the GPU
     /// surface. Runs only at start and when the background settings change, so it sets the
     /// window each time instead of tracking its state.
-    fn set_background_effects(
-        &mut self,
-        backdrop: Option<[u8; 4]>,
-        dark: bool,
-        blur: bool,
-    ) -> bool {
-        self.platform.set_backdrop(backdrop, dark);
-        self.platform.set_blur(blur);
+    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, effects: Effects) -> bool {
+        self.platform
+            .set_backdrop(backdrop, effects.dark, effects.title);
+        self.platform.set_blur(effects.blur);
         false
     }
 

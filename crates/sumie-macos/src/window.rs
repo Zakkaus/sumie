@@ -5,9 +5,11 @@ use std::{sync::Arc, time::Instant};
 
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace,
+    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFont, NSLineBreakMode, NSScreen,
+    NSTextField, NSTextInputContext, NSView, NSWindow, NSWindowButton, NSWindowTitleVisibility,
+    NSWorkspace,
 };
-use objc2_foundation::{NSNumber, ns_string};
+use objc2_foundation::{NSNumber, NSString, ns_string};
 use sumie_core::{
     CellGrid, KeyModifiers,
     mouse::{Button, MousePhase},
@@ -27,6 +29,9 @@ use winit::{
 };
 
 use super::{Event, Result, WindowContext, ime::Ime};
+
+/// Tag of the label that shows the title over a title bar painted with the backdrop.
+const TITLE_TAG: isize = 0x7375_6d69;
 
 /// Used when the window has no screen or the screen reports no rate.
 const FALLBACK_FPS: u32 = 60;
@@ -150,17 +155,28 @@ impl Platform {
 
     pub fn set_title(&self, title: &str) {
         self.0.set_title(title);
+        if let Some(label) = self.ns_window().as_deref().and_then(title_label) {
+            label.setStringValue(&NSString::from_str(title));
+        }
     }
 
-    /// Let the desktop show through a non-opaque Metal layer over `background`, straight sRGB
-    /// whose alpha is the background opacity. `AppKit` draws the title bar with the window's
-    /// background color, so the whole window reads as one translucent sheet; `dark` gives the
-    /// title and window controls the appearance that stays readable on it. `None` restores the
-    /// opaque window, its background color and the system appearance.
-    pub fn set_backdrop(&self, background: Option<[u8; 4]>, dark: bool) {
-        self.0.set_transparent(background.is_some());
+    /// Paint the window with `background`, straight sRGB whose alpha is the background
+    /// opacity. Below full alpha the desktop shows through a non-opaque Metal layer. With a
+    /// `title` color, `AppKit` draws no title bar material, so the title bar shows the
+    /// background too and the window reads as one sheet, with the title centered in that color;
+    /// without it, the title bar keeps its material. `dark` gives the window controls the
+    /// appearance that stays readable on the background. `None` restores the opaque window,
+    /// its system background color and the system appearance.
+    pub fn set_backdrop(&self, background: Option<[u8; 4]>, dark: bool, title: Option<[u8; 3]>) {
+        self.0
+            .set_transparent(background.is_some_and(|[.., alpha]| alpha < u8::MAX));
         if let Some(color) = background {
             self.0.set_background_color(color);
+        }
+        if let Some(window) = self.ns_window() {
+            let title = title.filter(|_| background.is_some());
+            window.setTitlebarAppearsTransparent(title.is_some());
+            set_title_label(&window, title);
         }
         self.0
             .set_theme(background.map(|_| if dark { Theme::Dark } else { Theme::Light }));
@@ -223,28 +239,29 @@ impl Platform {
         self.set_alpha(1.0);
     }
 
-    /// Set `NSWindow.alphaValue`. winit exposes no `NSWindow`; the application's window whose
-    /// content view is the window handle's view is this one.
+    /// Set `NSWindow.alphaValue`.
     fn set_alpha(&self, alpha: f64) {
+        if let Some(window) = self.ns_window() {
+            window.setAlphaValue(alpha);
+        }
+    }
+
+    /// winit exposes no `NSWindow`; the application's window whose content view is the window
+    /// handle's view is this one.
+    fn ns_window(&self) -> Option<Retained<NSWindow>> {
         let Ok(RawWindowHandle::AppKit(handle)) =
             self.0.window_handle().map(|handle| handle.as_raw())
         else {
-            return;
+            return None;
         };
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let windows = NSApplication::sharedApplication(mtm).windows();
-        if let Some(window) = (0..windows.count())
+        let windows = NSApplication::sharedApplication(MainThreadMarker::new()?).windows();
+        (0..windows.count())
             .map(|index| windows.objectAtIndex(index))
             .find(|window| {
                 window.contentView().is_some_and(|view| {
                     std::ptr::eq(Retained::as_ptr(&view).cast(), handle.ns_view.as_ptr())
                 })
             })
-        {
-            window.setAlphaValue(alpha);
-        }
     }
 
     /// Take the window off screen (`orderOut:`) once no winit handler runs, then call `done`.
@@ -403,6 +420,72 @@ fn with_caps_lock(modifiers: KeyModifiers, flags: NSEventModifierFlags) -> KeyMo
         caps_lock: flags.contains(NSEventModifierFlags::CapsLock),
         ..modifiers
     }
+}
+
+/// The view that holds the window controls: the closest view the close and minimize buttons
+/// share. objc2 marks `superview` unsafe, and `sumie-macos` stays free of unsafe code.
+fn titlebar(window: &NSWindow) -> Option<Retained<NSView>> {
+    let close = window.standardWindowButton(NSWindowButton::CloseButton)?;
+    let minimize = window.standardWindowButton(NSWindowButton::MiniaturizeButton)?;
+    close.ancestorSharedWithView(&minimize)
+}
+
+fn title_label(window: &NSWindow) -> Option<Retained<NSTextField>> {
+    titlebar(window)?.viewWithTag(TITLE_TAG)?.downcast().ok()
+}
+
+/// Center the title in `color` in place of `AppKit`'s, which sits beside the window controls
+/// in the system's label color; `None` gives the title back to `AppKit`.
+fn set_title_label(window: &NSWindow, color: Option<[u8; 3]>) {
+    let Some(bar) = titlebar(window) else {
+        return;
+    };
+    let label = title_label(window);
+    let Some([red, green, blue]) = color else {
+        if let Some(label) = label {
+            label.removeFromSuperview();
+        }
+        window.setTitleVisibility(NSWindowTitleVisibility::Visible);
+        return;
+    };
+    let channel = |value: u8| f64::from(value) / 255.0;
+    let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+        channel(red),
+        channel(green),
+        channel(blue),
+        1.0,
+    );
+    if let Some(label) = label {
+        label.setTextColor(Some(&color));
+        return;
+    }
+    let (Some(mtm), Some(close)) = (
+        MainThreadMarker::new(),
+        window.standardWindowButton(NSWindowButton::CloseButton),
+    ) else {
+        return;
+    };
+    let label = NSTextField::labelWithString(&window.title(), mtm);
+    label.setTag(TITLE_TAG);
+    label.setFont(Some(&NSFont::titleBarFontOfSize(0.0)));
+    label.setTextColor(Some(&color));
+    label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    bar.addSubview(&label);
+    for constraint in [
+        label
+            .centerXAnchor()
+            .constraintEqualToAnchor(&bar.centerXAnchor()),
+        label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&close.centerYAnchor()),
+        label
+            .widthAnchor()
+            .constraintLessThanOrEqualToAnchor_multiplier(&bar.widthAnchor(), 0.6),
+    ] {
+        constraint.setActive(true);
+    }
+    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ use crate::{
     Result,
     frame_window::FrameWindow,
     gpu::Gpu,
-    platform::{CaretBounds, CursorIcon, Event, LogicalRect, WindowOps},
+    platform::{CaretBounds, CursorIcon, Effects, Event, LogicalRect, WindowOps},
     view,
 };
 
@@ -198,9 +198,10 @@ impl WindowOps for LinuxWindow {
         self.notifier.send(request);
     }
 
-    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, _: bool, blur: bool) -> bool {
+    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, effects: Effects) -> bool {
+        let transparent = backdrop.is_some_and(|[.., alpha]| alpha < u8::MAX);
         self.platform
-            .set_background_effects(backdrop.is_some(), blur)
+            .set_background_effects(transparent, effects.blur)
     }
 
     fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {

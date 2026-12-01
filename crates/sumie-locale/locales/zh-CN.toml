@@ -160,6 +160,7 @@
 "hint.copy-paste" = "复制/粘贴"
 "hint.find" = "搜索"
 "hint.settings" = "设置"
+"hint.settings-file" = "设置文件：{path} · {chord} 打开设置编辑器"
 
 "search.prompt" = "搜索："
 
