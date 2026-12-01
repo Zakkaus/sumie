@@ -170,6 +170,10 @@ impl Rasterizer {
                 *command = command.transform(&oblique);
             }
         }
+        let dilation = dilation(key.ppem());
+        if dilation > 0.0 {
+            dilate(&mut self.path.0, dilation);
+        }
         let mut bounds = self.scratch.bounds(&self.path.0, Fill::NonZero, None);
         if face.synthetic.bold && !bounds.is_empty() {
             let stroke = self.scratch.bounds(&self.path.0, bold_stroke(key), None);
@@ -332,6 +336,90 @@ fn bold_stroke(key: GlyphKey) -> Stroke<'static> {
     }
 }
 
+/// How far each outline edge moves out, in device pixels. On macOS, Core Text's font
+/// smoothing, which Terminal.app and other `AppKit` text use, widens every edge of light text
+/// on a dark background by ppem/64 px, up to 0.3 px; bare outlines look thin and soft beside it.
+#[cfg(target_os = "macos")]
+fn dilation(ppem: f32) -> f32 {
+    (ppem / 64.0).min(0.3)
+}
+
+#[cfg(not(target_os = "macos"))]
+const fn dilation(_ppem: f32) -> f32 {
+    0.0
+}
+
+/// Move every edge of the outline out by `distance`: each point, control points included,
+/// moves along the bisector of its two edges' outward normals, as `FT_Outline_EmboldenXY`
+/// does. Counters shrink by the same amount because the outline's orientation, not each
+/// contour's, decides which side is outside.
+fn dilate(path: &mut [Command], distance: f32) {
+    let mut contours: Vec<Vec<Vector>> = Vec::new();
+    for command in path.iter() {
+        match *command {
+            Command::MoveTo(point) => contours.push(vec![point]),
+            Command::LineTo(point) => contours.last_mut().into_iter().for_each(|c| c.push(point)),
+            Command::QuadTo(control, point) => contours
+                .last_mut()
+                .into_iter()
+                .for_each(|c| c.extend([control, point])),
+            Command::CurveTo(first, second, point) => contours
+                .last_mut()
+                .into_iter()
+                .for_each(|c| c.extend([first, second, point])),
+            Command::Close => {}
+        }
+    }
+    let area: f32 = contours
+        .iter()
+        .flat_map(|points| points.iter().zip(points.iter().cycle().skip(1)))
+        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .sum();
+    // Positive area keeps the filled side on the left of each edge.
+    let side = if area < 0.0 { -1.0 } else { 1.0 };
+    let outward = |from: Vector, to: Vector| {
+        let edge = to - from;
+        Vector::new(edge.y, -edge.x).normalize() * side
+    };
+    let shifts: Vec<Vector> = contours
+        .iter()
+        .flat_map(|points| {
+            let n = points.len();
+            (0..n).map(move |i| {
+                let point = points[i];
+                let distinct = |step: usize| {
+                    (1..n)
+                        .map(|k| points[(i + k * step) % n])
+                        .find(|other| (*other - point).length_squared() > 1e-12)
+                };
+                let (Some(previous), Some(next)) = (distinct(n - 1), distinct(1)) else {
+                    return Vector::ZERO;
+                };
+                let (incoming, outgoing) = (outward(previous, point), outward(point, next));
+                // The miter of two offset edges, limited to twice the distance at sharp turns.
+                (incoming + outgoing) * (distance / (1.0 + incoming.dot(outgoing)).max(0.5))
+            })
+        })
+        .collect();
+    let mut shifts = shifts.into_iter();
+    let mut shift = |point: &mut Vector| *point = *point + shifts.next().unwrap_or(Vector::ZERO);
+    for command in path {
+        match command {
+            Command::MoveTo(point) | Command::LineTo(point) => shift(point),
+            Command::QuadTo(control, point) => {
+                shift(control);
+                shift(point);
+            }
+            Command::CurveTo(first, second, point) => {
+                shift(first);
+                shift(second);
+                shift(point);
+            }
+            Command::Close => {}
+        }
+    }
+}
+
 #[derive(Default)]
 struct Path(Vec<Command>);
 
@@ -359,5 +447,59 @@ impl PathSink for Path {
 
     fn close(&mut self) {
         self.0.push(Command::Close);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(min: f32, max: f32, reversed: bool) -> Vec<Command> {
+        let mut corners = vec![[min, min], [max, min], [max, max], [min, max]];
+        if reversed {
+            corners.reverse();
+        }
+        let mut path: Vec<_> = corners
+            .into_iter()
+            .map(|corner| Command::LineTo(corner.into()))
+            .collect();
+        if let Some(Command::LineTo(first)) = path.first().copied() {
+            path[0] = Command::MoveTo(first);
+        }
+        path.push(Command::Close);
+        path
+    }
+
+    #[test]
+    fn dilation_grows_the_outline_and_shrinks_its_counters() {
+        for reversed in [false, true] {
+            let mut path = square(0.0, 10.0, reversed);
+            path.extend(square(3.0, 7.0, !reversed));
+            dilate(&mut path, 0.25);
+            let points: Vec<_> = path
+                .iter()
+                .filter_map(|command| match *command {
+                    Command::MoveTo(point) | Command::LineTo(point) => Some([point.x, point.y]),
+                    _ => None,
+                })
+                .collect();
+            let extent = |points: &[[f32; 2]]| {
+                let xs = points.iter().flat_map(|point| *point);
+                (
+                    xs.clone().fold(f32::MAX, f32::min),
+                    xs.fold(f32::MIN, f32::max),
+                )
+            };
+            assert_eq!(
+                extent(&points[..4]),
+                (-0.25, 10.25),
+                "outline, reversed {reversed}"
+            );
+            assert_eq!(
+                extent(&points[4..]),
+                (3.25, 6.75),
+                "counter, reversed {reversed}"
+            );
+        }
     }
 }
