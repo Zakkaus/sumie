@@ -1,6 +1,7 @@
 //! Map window and pane coordinates to the terminal grid, and between the platform's
 //! coordinate spaces and the buffer's device pixels.
 
+use sumie_config::PaddingColor;
 use sumie_core::{CellPosition, splits::Rect};
 use sumie_pty::Size;
 
@@ -38,6 +39,15 @@ impl View {
         self.device_padding
     }
 
+    pub(crate) fn set_padding_color(&mut self, color: PaddingColor) -> bool {
+        if color == self.padding_color {
+            return false;
+        }
+        self.padding_color = color;
+        self.repaint_all = true;
+        true
+    }
+
     /// The centre of a cell of the pane at `rect`, in window device pixels: where the runner
     /// points its mouse.
     #[cfg(feature = "macos-ci")]
@@ -52,15 +62,28 @@ impl View {
         ]
     }
 
-    pub(super) fn pane_grid(&self, rect: Rect) -> Rect {
+    pub(crate) fn pane_grid(&self, rect: Rect) -> Rect {
         // Drop padding before clipping the terminal's minimum one-cell grid.
         let x = self.device_padding[0].min(rect.width.saturating_sub(self.cell[0]) / 2);
         let y = self.device_padding[1].min(rect.height.saturating_sub(self.cell[1]) / 2);
-        Rect {
+        let inner = Rect {
             x: rect.x + x,
             y: rect.y + y,
             width: rect.width - 2 * x,
             height: rect.height - 2 * y,
+        };
+        // Split the pixels left over after whole cells evenly around the grid, as Ghostty's
+        // `window-padding-balance` does; the far side takes the odd pixel.
+        let [columns, rows] = grid_size(inner, self.cell);
+        let spare = [
+            inner.width.saturating_sub(columns * self.cell[0]),
+            inner.height.saturating_sub(rows * self.cell[1]),
+        ];
+        Rect {
+            x: inner.x + spare[0] / 2,
+            y: inner.y + spare[1] / 2,
+            width: inner.width - spare[0],
+            height: inner.height - spare[1],
         }
     }
 

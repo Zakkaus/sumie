@@ -1,5 +1,6 @@
-"""Pane padding takes the edge cells' own backgrounds, never an overlay color, and a floating
-window holds whole cells inside it."""
+"""Pane padding shows the background by default and, with `padding-color = "extend"`, the edge
+cells' own backgrounds, never an overlay color. The leftover is split around the grid,
+and a floating window holds whole cells."""
 import sys
 
 from negative.probe import probe, replace_once
@@ -18,7 +19,9 @@ def padding_controls():
                        "            write(self.place(strip([left, y0, x, y0 + height], first)));"),
           marker)
     probe("edges copied from the overlaid backgrounds", "test", "src/view/paint.rs",
-          lambda source: replace_once("        self.record_edges(rows.clone().chain(below));\n", "")(
+          lambda source: replace_once("        if self.extend_padding {\n"
+                                      "            self.record_edges(rows.clone().chain(below));\n"
+                                      "        }\n", "")(
               replace_once("            self.set_cursor(snapshot, composed, banner.is_some());\n        }\n",
                            "            self.set_cursor(snapshot, composed, banner.is_some());\n        }\n"
                            "        let (columns, cells) = (self.pane.grid[0] as usize, &self.pane.backgrounds);\n"
@@ -42,3 +45,15 @@ def padding_controls():
     probe("prompt rows extend into the padding", "test", "src/view/paint.rs",
           replace_once("let pick = |cell| if extends(cells) {", "let pick = |cell| if !cells.is_empty() {"),
           "test view::tests::padding::prompt_and_powerline_rows_keep_the_default_padding ... FAILED")
+    default = "test view::tests::padding::background_padding_records_no_edges_until_a_reload_extends_it ... FAILED"
+    probe("padding extends by default", "test", "src/view/paint.rs",
+          replace_once("if self.extend_padding {", "if true {"), default)
+    probe("a padding color reload keeps the clean paint", "test", "src/view/geometry.rs",
+          replace_once("        self.padding_color = color;\n        self.repaint_all = true;\n",
+                       "        self.padding_color = color;\n"), default)
+    probe("leftover stays at the right and bottom", "test", "src/view/geometry.rs",
+          replace_once("x: inner.x + spare[0] / 2,", "x: inner.x,"),
+          "test view::tests::padding::leftover_pixels_are_split_around_the_grid ... FAILED")
+    probe("Ghostty extend-always is skipped", "test", "src/config_import/ghostty.rs",
+          replace_once('"extend" | "extend-always" => "extend",', '"extend" => "extend",'),
+          "test translates_ghostty_config_and_keybinds ... FAILED")

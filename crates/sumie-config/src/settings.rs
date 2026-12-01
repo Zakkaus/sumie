@@ -289,7 +289,7 @@ mod tests {
     fn every_leaf_has_title_and_category() {
         let settings = settings();
         let paths: Vec<_> = settings.iter().map(|info| info.path.as_str()).collect();
-        assert_eq!(paths.len(), 26 + sumie_core::BINDINGS.len(), "{paths:?}");
+        assert_eq!(paths.len(), 27 + sumie_core::BINDINGS.len(), "{paths:?}");
         assert_eq!(
             paths[..9],
             [
@@ -323,7 +323,7 @@ mod tests {
                 .count()
         };
         let counts = Category::ALL.map(count);
-        assert_eq!(counts, [7, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
+        assert_eq!(counts, [8, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
     }
 
     #[test]
@@ -377,6 +377,22 @@ mod tests {
             assert!(keybinds.contains(&entry), "{entry}");
         }
         assert!(!keybinds.contains("(unset)"), "{keybinds}");
+    }
+
+    #[test]
+    fn padding_color_is_an_appearance_choice_defaulting_to_the_background() {
+        let settings = settings();
+        let info = settings
+            .iter()
+            .find(|info| info.path == "window.padding-color")
+            .unwrap();
+        assert_eq!(info.category, Category::Appearance);
+        let Kind::Choice(choices) = &info.kind else {
+            panic!("padding-color is not a choice");
+        };
+        let values: Vec<_> = choices.iter().map(|choice| choice.value.as_str()).collect();
+        assert_eq!(values, ["background", "extend"]);
+        assert_eq!(info.default, Some("background".into()));
     }
 
     #[test]

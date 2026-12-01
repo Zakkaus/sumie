@@ -452,8 +452,8 @@ fn tracked_thumbnail_click_survives_motion_within_the_cell() {
         .write(format!("\x1b_Ga=T,i=7,f=24,s=12,v=80,q=2;{pixels}\x1b\\").as_bytes());
     let rect = pane.rect;
     draw_surface(&mut session, &mut window, PRESENTED);
-    let [px, py] = session.view.pane_padding();
-    let [x, y] = [rect.x + px, rect.y + py];
+    let grid = session.view.pane_grid(rect);
+    let [x, y] = [grid.x, grid.y];
     let bounds = sumie_render::PixelRect {
         origin: [x.cast_signed(), y.cast_signed()],
         size: [6, 72],

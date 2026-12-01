@@ -287,7 +287,16 @@ fn rejected_paste_shows_a_localized_banner_without_the_clipboard_payload() {
     assert!(session.active().pane.pty.input_fd().is_none());
     app.frame(&mut window, &mut wake).unwrap();
     let session = app.session.as_mut().unwrap();
-    let painted = session.view.draw_list(false).glyphs.to_vec();
+    // The split pane centres its grid differently from the whole content rect.
+    let glyphs = |view: &crate::view::View| {
+        let list = view.draw_list(false);
+        let mut glyphs = list.glyphs.to_vec();
+        for glyph in &mut glyphs {
+            glyph.dest.origin = [0, 1].map(|axis| glyph.dest.origin[axis] - list.origin[axis]);
+        }
+        glyphs
+    };
+    let painted = glyphs(&session.view);
     let snapshot = session
         .active_mut()
         .pane
@@ -297,7 +306,7 @@ fn rejected_paste_shows_a_localized_banner_without_the_clipboard_payload() {
     session
         .view
         .build(&snapshot, None, &[], Some("輸入佇列已滿，未貼上"), false);
-    assert_eq!(painted, session.view.draw_list(false).glyphs);
+    assert_eq!(painted, glyphs(&session.view));
     session.paste_notice.as_mut().unwrap().1 = Instant::now();
     app.frame(&mut window, &mut wake).unwrap();
     let view = &app.session.as_ref().unwrap().view;

@@ -49,6 +49,8 @@ impl App {
             if changes.padding {
                 session.view.set_padding(next.window.padding());
             }
+            session.active_mut().frame_dirty |=
+                session.view.set_padding_color(next.window.padding_color());
             if resize_grid {
                 session.resize_grid()?;
             }

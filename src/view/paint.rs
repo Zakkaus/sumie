@@ -115,6 +115,7 @@ pub(super) struct PanePainter<'a> {
     pub(super) composition: &'a mut [Line; 3],
     pub(super) cell: [u32; 2],
     pub(super) background_alpha: u8,
+    pub(super) extend_padding: bool,
     pub(super) link_hint: Rgba,
     pub(super) selection_foreground: Option<Rgb>,
     pub(super) selection_background: Option<Rgb>,
@@ -280,7 +281,9 @@ impl PanePainter<'_> {
             .as_ref()
             .filter(|_| self.pane.scroll.extra_rows != 0)
             .map(|cells| (self.pane.grid[1], cells));
-        self.record_edges(rows.clone().chain(below));
+        if self.extend_padding {
+            self.record_edges(rows.clone().chain(below));
+        }
         for (row, cells) in rows.skip(first_row).chain(below) {
             let selected = selection.and_then(|range| range.columns(row));
             let columns = overlay

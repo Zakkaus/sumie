@@ -29,11 +29,9 @@ fn pointer_hits_use_the_old_scroll_offset_until_presented() {
     let mut session = session(&mut TestWindow::default(), &sumie_config::Config::default());
     let rect = session.active().rect;
     let row_height = session.view.cell[1];
-    let [pad_x, pad_y] = session.view.pane_padding();
-    let near_row_end = Position::DevicePx(
-        f64::from(rect.x + pad_x + 1),
-        f64::from(rect.y + pad_y + row_height - 1),
-    );
+    let grid = session.view.pane_grid(rect);
+    let near_row_end =
+        Position::DevicePx(f64::from(grid.x + 1), f64::from(grid.y + row_height - 1));
     let terminal = &mut session.active_mut().pane.terminal;
     terminal.write(b"one\r\n".repeat(40).as_slice());
     terminal.scroll_rows(-2).unwrap();

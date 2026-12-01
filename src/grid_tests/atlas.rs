@@ -87,9 +87,12 @@ fn overfull_frame_keeps_fitting_glyphs_and_the_cached_kitty_image() {
         let source = (!overflow).then_some(&vt as &dyn ImageSource);
         renderer.draw_frame(&view.frame(true, |_| source), &target);
         let pixels = super::readback(&device, &queue, target.texture());
-        assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+        let origin = view.draw_list(true).origin;
+        let [x, y] = origin.map(|n| n.cast_unsigned() as usize);
+        let at = 4 * (y * BUFFER[0] as usize + x);
+        assert_eq!(&pixels[at..at + 4], &[255, 0, 0, 255]);
         let bounds = PixelRect {
-            origin: [0; 2],
+            origin,
             size: [1; 2],
         };
         view.images_presented(std::iter::once((0, 0, bounds)));

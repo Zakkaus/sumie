@@ -66,10 +66,11 @@ pub(super) fn assert_tab_bar(renderer: &mut Renderer, device: &wgpu::Device, que
             let at = (y * DEVICE[0] + x) as usize * 4;
             frame[at..at + 4].try_into().unwrap()
         };
-        let top = DEVICE[1] - u32::from(size.height_px);
+        let top = view.content_rect().y;
         assert_eq!(top > 0, count > 1, "only multiple tabs displace the grid");
+        let grid_top = view.pane_grid(view.content_rect()).y;
         let background = [bg[0], bg[1], bg[2], 255];
-        assert_eq!(pixel(590, top + 10), background);
+        assert_eq!(pixel(590, grid_top + 10), background);
         assert_eq!(
             view.tab_hit(Position::SurfaceLogical(475.0, 16.0)),
             None,
@@ -80,7 +81,7 @@ pub(super) fn assert_tab_bar(renderer: &mut Renderer, device: &wgpu::Device, que
             close = Some(hits[0]);
             new = Some(hits[1]);
             assert_colors(pixel, top, background, light);
-            assert_grid_origin(&view, &snapshot, top);
+            assert_grid_origin(&view, &snapshot, grid_top);
         }
     }
 }

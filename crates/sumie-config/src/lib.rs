@@ -39,7 +39,7 @@ pub use toml::Value;
 pub use watch::Watch;
 #[cfg(target_os = "macos")]
 pub use watch::WatchEvent;
-pub use window::Window;
+pub use window::{PaddingColor, Window};
 #[cfg(unix)]
 pub use write::{Refusal, Snapshot};
 

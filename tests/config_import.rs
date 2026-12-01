@@ -7,6 +7,7 @@ use std::{
     process::{self, Command, Output},
 };
 
+use sumie_config::PaddingColor;
 use sumie_core::{
     Chord, KeyAction, KeyCode, KeyModifiers, PhysicalKey, Platform, Shortcut, Shortcuts,
 };
@@ -76,6 +77,7 @@ palette = 1=#ee1122
 keybind = ctrl+k=copy_to_clipboard
 keybind = ctrl+j=text:not-supported
 window-padding-x = 4
+window-padding-color = extend-always
 "#,
     );
     let summary = stdout(&fixture.import(Some(&source)));
@@ -93,6 +95,7 @@ window-padding-x = 4
     assert_eq!(config.colors.background(), [0xaa, 0xbb, 0xcc]);
     assert_eq!(config.colors.foreground(), [0x11, 0x22, 0x33]);
     assert_eq!(config.colors.palette()[1], [0xee, 0x11, 0x22]);
+    assert_eq!(config.window.padding_color(), PaddingColor::Extend);
     let path = source.display();
     for skipped in [4, 5, 11, 12] {
         assert!(

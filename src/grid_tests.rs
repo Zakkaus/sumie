@@ -56,9 +56,13 @@ fn font_zoom_reflows_grid_and_reset_restores_config_size() {
     assert!(view.zoom(FontZoom::Increase).unwrap());
     let zoomed = view.size();
     assert!(view.cell[1] > cell[1] && zoomed.rows < initial.rows);
+    // The PTY's pixel size covers the whole cells, without the leftover around them.
     assert_eq!(
         [zoomed.width_px, zoomed.height_px].map(u32::from),
-        [800, height]
+        [
+            u32::from(zoomed.cols) * view.cell[0],
+            u32::from(zoomed.rows) * view.cell[1]
+        ]
     );
 
     assert!(view.zoom(FontZoom::Reset).unwrap());
@@ -229,7 +233,7 @@ fn assert_padded_grid(renderer: &mut Renderer, device: &wgpu::Device, queue: &wg
     use crate::view::{FontSettings, View};
 
     const DEVICE: [u32; 2] = [200, 150];
-    const ORIGIN: [u32; 2] = [5, 8];
+    const PADDING: [u32; 2] = [5, 8];
     let config = sumie_config::Config::default();
     let font = FontSettings::from_config(config.font).unwrap();
     let mut view = View::new(
@@ -242,7 +246,11 @@ fn assert_padded_grid(renderer: &mut Renderer, device: &wgpu::Device, queue: &wg
     )
     .unwrap();
     let size = view.size();
-    assert_eq!([size.width_px, size.height_px], [190, 134]);
+    // The padding leaves 190 x 134; the leftover after whole cells is split around the grid.
+    let grid = [size.cols, size.rows].map(u32::from);
+    let used: [u32; 2] = std::array::from_fn(|i| grid[i] * view.cell[i]);
+    assert_eq!([size.width_px, size.height_px].map(u32::from), used);
+    let origin: [u32; 2] = std::array::from_fn(|i| PADDING[i] + ([190, 134][i] - used[i]) / 2);
     let mut terminal = sumie_vt::Terminal::new(size.cols, size.rows).unwrap();
     terminal
         .resize_pixels(size.cols, size.rows, view.cell)
@@ -257,7 +265,7 @@ fn assert_padded_grid(renderer: &mut Renderer, device: &wgpu::Device, queue: &wg
     let frame = view.frame(true, |_| Some(&terminal));
     assert_eq!(
         frame.panes.clone().next().unwrap().draw.origin,
-        ORIGIN.map(u32::cast_signed)
+        origin.map(u32::cast_signed)
     );
     renderer.draw_frame(&frame, &target);
     let pixels = readback(device, queue, target.texture());
@@ -267,7 +275,7 @@ fn assert_padded_grid(renderer: &mut Renderer, device: &wgpu::Device, queue: &wg
         let index = ((y * DEVICE[0] + x) * 4) as usize;
         &pixels[index..index + 4]
     };
-    let [x, y] = ORIGIN;
+    let [x, y] = origin;
     assert_eq!(pixel(x, y - 1), bg);
     assert_eq!(pixel(x - 1, y), bg);
     assert!(

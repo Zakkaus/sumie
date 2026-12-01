@@ -98,6 +98,7 @@ scrollback-limit = 50000000
 [window]
 padding-x = 4
 padding-y = 6
+padding-color = "background"
 
 [font]
 family = "JetBrains Mono"
@@ -125,6 +126,7 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 | --- | ---: | --- |
 | `padding-x` | `4` | 各窗格左右兩側的內距，以邏輯畫素為單位。 |
 | `padding-y` | `6` | 各窗格上下兩側的內距，以邏輯畫素為單位。 |
+| `padding-color` | `"background"` | `"background"` 以預設背景色填滿內距。`"extend"` 將最外側字元格的背景色延伸到內距，與 Ghostty 的 `window-padding-color = extend` 相同；含預設背景字元格或 Powerline 符號的列仍使用預設背景色。兩種模式都會將整格以外剩餘的畫素平均分配到格線兩側。 |
 | `background-opacity` | `1.0` | 預設背景、窗格內距與窗格間隙的不透明度，範圍從 `0.0`（完全透明）到 `1.0`（完全不透明）。文字、分頁列及程式指定的背景色不受影響。在 macOS 上，低於 `1.0` 時視窗本身也會變成半透明，透出後方的桌面。 |
 | `background-blur` | `false` | 模糊半透明視窗後方的內容。Linux 需要 Wayland 合成器透過 `ext-background-effect-v1` 提供模糊效果，不支援時背景仍為半透明，但不會模糊。macOS 與其他終端機一樣使用視窗伺服器的私有介面。 |
 | `confirm-close` | `true` | 關閉視窗、分頁或窗格時，若仍有前景程式在執行，先要求確認。 |
@@ -153,7 +155,7 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 
 若另一個 sumie 正在儲存，請等儲存完成再試。若設定檔的符號連結已指向別處，請重新開啟編輯項目再儲存。
 
-執行 `sumie config import ghostty [PATH]` 可匯入 Ghostty 的字型、配色與快捷鍵。未指定路徑時，Linux 會在 `$XDG_CONFIG_HOME/ghostty`（預設為 `~/.config/ghostty`）依序尋找 `config.ghostty`、`config`，並讀取先找到的檔案。macOS 則先讀 `config` 再讀 `config.ghostty`，依此順序讀取 XDG 目錄，再讀 `~/Library/Application Support/com.mitchellh.ghostty`。指定路徑時只讀取該檔案。
+執行 `sumie config import ghostty [PATH]` 可匯入 Ghostty 的字型、配色、內距顏色與快捷鍵。未指定路徑時，Linux 會在 `$XDG_CONFIG_HOME/ghostty`（預設為 `~/.config/ghostty`）依序尋找 `config.ghostty`、`config`，並讀取先找到的檔案。macOS 則先讀 `config` 再讀 `config.ghostty`，依此順序讀取 XDG 目錄，再讀 `~/Library/Application Support/com.mitchellh.ghostty`。指定路徑時只讀取該檔案。
 
 sumie 只會寫入尚未設定的項目，遇到衝突的快捷鍵會略過，並列出所有略過的行。重複的單值設定、同一索引的色碼或同一按鍵組合的設定，都取最後一筆。`font-family` 則取最後一次清空後指定的第一個字型。`theme` 最先讀取，所以設定檔會蓋過它；絕對路徑直接讀取，名稱則先找 `$XDG_CONFIG_HOME/ghostty/themes`，再找 Ghostty 安裝的主題（macOS 為 `/Applications/Ghostty.app/Contents/Resources/ghostty/themes`，Linux 為 `/usr/share/ghostty/themes`）。找不到的主題和 `light:…,dark:…` 的組合會略過。不讀取引入檔和連續按鍵的快捷鍵。
 

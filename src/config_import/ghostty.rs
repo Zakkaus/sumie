@@ -89,11 +89,20 @@ fn translate(key: &str, value: &str) -> Option<(Target, Value)> {
         "cursor-color" => "colors.cursor",
         "selection-background" => "colors.selection-background",
         "selection-foreground" => "colors.selection-foreground",
+        "window-padding-color" => "window.padding-color",
         _ => return None,
     };
     let value = match target {
         "font.family" => Value::String(value.to_owned()),
         "font.size" => Value::Float(value.parse().ok()?),
+        "window.padding-color" => Value::String(
+            match value {
+                "background" => "background",
+                "extend" | "extend-always" => "extend",
+                _ => return None,
+            }
+            .to_owned(),
+        ),
         _ => color_value(value)?,
     };
     Some((Target::Key(target.to_owned()), value))
