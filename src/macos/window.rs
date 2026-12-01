@@ -172,6 +172,7 @@ impl MacWindow {
                         self.batch.push_back(Queued::FocusLost);
                     }
                     self.platform.set_ime_allowed(self.ime.enabled && focused);
+                    self.platform.sync_title_focus();
                     self.push(Event::KeyboardFocus(focused));
                 }
                 self.configured();

@@ -33,6 +33,14 @@ use super::{Event, Result, WindowContext, ime::Ime};
 /// Tag of the label that shows the title over a title bar painted with the backdrop.
 const TITLE_TAG: isize = 0x7375_6d69;
 
+/// Alpha of the title over the foreground color in the key window: the alpha of
+/// `secondaryLabelColor` (0.55 in the dark appearance, 0.50 in the light one), so the title
+/// recedes behind the terminal as the system title does.
+const TITLE_ALPHA_KEY: f64 = 0.55;
+
+/// Alpha of the title in a window that is not key, the alpha of `tertiaryLabelColor`.
+const TITLE_ALPHA_INACTIVE: f64 = 0.25;
+
 /// Used when the window has no screen or the screen reports no rate.
 const FALLBACK_FPS: u32 = 60;
 
@@ -150,6 +158,16 @@ impl Platform {
             && !self.0.is_maximized()
         {
             let _ = self.0.request_inner_size(PhysicalSize::new(width, height));
+        }
+    }
+
+    /// Dim the centered title while the window is not key, as `AppKit` dims its own.
+    pub fn sync_title_focus(&self) {
+        if let Some(window) = self.ns_window()
+            && let Some(label) = title_label(&window)
+            && let Some(color) = label.textColor()
+        {
+            label.setTextColor(Some(&color.colorWithAlphaComponent(title_alpha(&window))));
         }
     }
 
@@ -434,8 +452,17 @@ fn title_label(window: &NSWindow) -> Option<Retained<NSTextField>> {
     titlebar(window)?.viewWithTag(TITLE_TAG)?.downcast().ok()
 }
 
-/// Center the title in `color` in place of `AppKit`'s, which sits beside the window controls
-/// in the system's label color; `None` gives the title back to `AppKit`.
+fn title_alpha(window: &NSWindow) -> f64 {
+    if window.isKeyWindow() {
+        TITLE_ALPHA_KEY
+    } else {
+        TITLE_ALPHA_INACTIVE
+    }
+}
+
+/// Center the title in `color`, in the system title bar font and dimmed like a secondary
+/// label, in place of `AppKit`'s, which sits beside the window controls in the system's
+/// label color; `None` gives the title back to `AppKit`.
 fn set_title_label(window: &NSWindow, color: Option<[u8; 3]>) {
     let Some(bar) = titlebar(window) else {
         return;
@@ -453,7 +480,7 @@ fn set_title_label(window: &NSWindow, color: Option<[u8; 3]>) {
         channel(red),
         channel(green),
         channel(blue),
-        1.0,
+        title_alpha(window),
     );
     if let Some(label) = label {
         label.setTextColor(Some(&color));
