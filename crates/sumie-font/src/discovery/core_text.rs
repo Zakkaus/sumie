@@ -3,29 +3,31 @@
 use std::{
     cell::OnceCell,
     collections::{HashMap, HashSet},
-    ffi::c_void,
     path::PathBuf,
-    ptr,
     sync::mpsc,
     thread,
     time::Duration,
 };
 
 use objc2_core_foundation::{
-    CFArray, CFCharacterSet, CFCharacterSetPredefinedSet, CFDictionary, CFRange, CFRetained, CFSet,
-    CFString, CFURL, CFURLPathStyle, Type, kCFTypeSetCallBacks,
+    CFCharacterSet, CFCharacterSetPredefinedSet, CFRange, CFRetained, CFString, CFURL,
+    CFURLPathStyle,
 };
 use objc2_core_text::{
-    CTFont, CTFontCollection, CTFontDescriptor, CTFontSymbolicTraits, kCTFontCharacterSetAttribute,
-    kCTFontFamilyNameAttribute, kCTFontURLAttribute,
+    CTFont, CTFontSymbolicTraits, kCTFontFamilyNameAttribute, kCTFontURLAttribute,
 };
 use skrifa::{FontRef, raw::TableProvider as _};
 
 use super::{Font, FontError, FontStyle, Match, Request, Style, is_nerd_family, is_private_use};
 use crate::Rejection;
+use descriptors::{
+    Descriptors, character_descriptors, descriptor_font, family_descriptors,
+    installed_character_sets, nerd_character_sets,
+};
 pub(super) use file::has_sbix;
 use file::{FontFile, covers};
 
+mod descriptors;
 mod file;
 mod primary;
 #[cfg(test)]
@@ -63,6 +65,7 @@ struct Matcher {
     files: HashMap<PathBuf, FontFile>,
     families: HashMap<String, Descriptors>,
     cascade: OnceCell<Descriptors>,
+    nerd_fonts: OnceCell<Vec<(CFRetained<CTFont>, CFRetained<CFCharacterSet>)>>,
     pua_fonts: OnceCell<Vec<(CFRetained<CTFont>, CFRetained<CFCharacterSet>)>>,
 }
 
@@ -255,6 +258,7 @@ impl Matcher {
             files: HashMap::new(),
             families: HashMap::new(),
             cascade: OnceCell::new(),
+            nerd_fonts: OnceCell::new(),
             pua_fonts: OnceCell::new(),
         }
     }
@@ -315,15 +319,39 @@ impl Matcher {
             .clone()
     }
 
+    /// A private-use character tries the Nerd Font faces alone first. They rank first anyway,
+    /// and reading the character set of every installed face takes about 200 ms on the
+    /// calling thread, which is the main thread when a prompt draws its first icon.
     fn installed(
         &mut self,
         ch: char,
         request: Request,
         rejected: &mut Vec<Rejection>,
     ) -> Option<Match> {
+        if is_private_use(ch)
+            && let Some(matched) = self.search(ch, request, rejected, true)
+        {
+            return Some(matched);
+        }
+        self.search(ch, request, rejected, false)
+    }
+
+    fn search(
+        &mut self,
+        ch: char,
+        request: Request,
+        rejected: &mut Vec<Rejection>,
+        nerd_only: bool,
+    ) -> Option<Match> {
         let private = is_private_use(ch);
         let descriptors = (!private).then(|| character_descriptors(ch)).flatten();
-        let pua_fonts = private.then(|| self.pua_fonts.get_or_init(installed_character_sets));
+        let pua_fonts = private.then(|| {
+            if nerd_only {
+                self.nerd_fonts.get_or_init(nerd_character_sets)
+            } else {
+                self.pua_fonts.get_or_init(installed_character_sets)
+            }
+        });
         let cascade = descriptors.as_ref().and_then(|_| self.cascade_list());
         let cascade: Vec<_> = cascade
             .iter()
@@ -406,56 +434,6 @@ fn missing_glyph(ch: char, rejected: Vec<Rejection>, pending: bool) -> FontError
     }
 }
 
-type Descriptors = Option<CFRetained<CFArray<CTFontDescriptor>>>;
-
-fn descriptor_font(descriptor: &CTFontDescriptor) -> CFRetained<CTFont> {
-    // SAFETY: the descriptor is retained and null selects the identity transform.
-    unsafe { CTFont::with_font_descriptor(descriptor, 0.0, ptr::null()) }
-}
-
-fn installed_character_sets() -> Vec<(CFRetained<CTFont>, CFRetained<CFCharacterSet>)> {
-    // SAFETY: no options are passed. The collection returns an array of CTFontDescriptors;
-    // each font is retained while Core Text copies its character set.
-    unsafe {
-        CTFontCollection::from_available_fonts(None)
-            .matching_font_descriptors()
-            .map(|list| CFRetained::cast_unchecked::<CFArray<CTFontDescriptor>>(list))
-            .iter()
-            .flat_map(|list| list.iter())
-            .map(|descriptor| {
-                let font = descriptor_font(&descriptor);
-                let characters = font.character_set();
-                (font, characters)
-            })
-            .collect()
-    }
-}
-
-fn character_descriptors(ch: char) -> Descriptors {
-    let range = CFRange {
-        location: u32::from(ch).try_into().ok()?,
-        length: 1,
-    };
-    // SAFETY: the default allocator is valid and the range is one Unicode scalar value.
-    let characters = unsafe { CFCharacterSet::with_characters_in_range(None, range) }?;
-    // SAFETY: the set holds the exported, immutable character-set key, and the CFType
-    // callbacks retain it for the set's lifetime.
-    let mandatory = unsafe {
-        let mut keys = [ptr::from_ref::<CFString>(kCTFontCharacterSetAttribute).cast::<c_void>()];
-        CFSet::new(None, keys.as_mut_ptr(), 1, &raw const kCFTypeSetCallBacks)
-    }?;
-    // SAFETY: the mandatory key is the character-set attribute and its value is a CFCharacterSet.
-    unsafe {
-        matching_descriptors(
-            &CFDictionary::<CFString, CFCharacterSet>::from_slices(
-                &[kCTFontCharacterSetAttribute],
-                &[&characters],
-            ),
-            Some(&mandatory),
-        )
-    }
-}
-
 fn matching_face(
     font: &CTFont,
     request: Request,
@@ -491,41 +469,6 @@ fn matching_face(
         }
     }
     best.map_or_else(|| require_coverage(original, ch), Ok)
-}
-
-fn family_descriptors(family: &str) -> Descriptors {
-    let family = CFString::from_str(family);
-    // SAFETY: the dictionary maps the documented family-name key to a string.
-    unsafe {
-        matching_descriptors(
-            &CFDictionary::<CFString, CFString>::from_slices(
-                &[kCTFontFamilyNameAttribute],
-                &[&family],
-            ),
-            None,
-        )
-    }
-}
-
-/// Matches installed faces against `attributes`. Faces must match every attribute named in
-/// `mandatory` exactly; Core Text may relax the others.
-///
-/// # Safety
-///
-/// Each key must be a Core Text descriptor attribute and its value must have that key's type.
-/// `mandatory` must contain only such keys.
-unsafe fn matching_descriptors<V: Type>(
-    attributes: &CFDictionary<CFString, V>,
-    mandatory: Option<&CFSet>,
-) -> Descriptors {
-    // SAFETY: the caller guarantees the attribute types and keys, and both collections are
-    // retained throughout the call. Matching returns an immutable array of CTFontDescriptor
-    // objects.
-    unsafe {
-        CTFontDescriptor::with_attributes(attributes.as_opaque())
-            .matching_font_descriptors(mandatory)
-            .map(|list| CFRetained::cast_unchecked(list))
-    }
 }
 
 fn rank(matched: &Match, ch: Option<char>) -> Option<(bool, bool, f32)> {

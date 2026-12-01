@@ -91,6 +91,10 @@ fn installed_font_supplies_private_use_icons() {
         assert!(covers(&matched, ch));
         if covering.iter().any(|font| is_nerd_family(&font.family)) {
             assert!(is_nerd_family(&matched.family), "{}", matched.family);
+            assert!(
+                discovery.matcher.pua_fonts.get().is_none(),
+                "a Nerd Font icon read every installed face"
+            );
         }
         checked = true;
     }
