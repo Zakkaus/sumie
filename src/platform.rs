@@ -59,6 +59,12 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     /// Queue a desktop notification without waiting. A platform without a service drops it.
     fn notify(&mut self, request: sumie_core::notify::Notification);
     fn set_background_effects(&mut self, transparent: bool, blur: bool) -> bool;
+    /// Size a floating window in whole cells of `grid` from its next resize on. If the
+    /// window resizes itself to the first grid, returns that `Event::Resized`.
+    fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {
+        let _ = grid;
+        None
+    }
     fn background_commit_needed(&self) -> bool;
     /// Whether pending geometry may configure the surface at this frame slot.
     /// `queue_empty` polls the GPU. A platform that declines frees the slot again later.

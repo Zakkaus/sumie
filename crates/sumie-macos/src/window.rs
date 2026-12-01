@@ -7,11 +7,11 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSScreen, NSTextInputContext, NSWorkspace};
 use objc2_foundation::{NSNumber, ns_string};
 use sumie_core::{
-    KeyModifiers,
+    CellGrid, KeyModifiers,
     mouse::{Button, MousePhase},
 };
 use winit::{
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::{
         ElementState, Ime as WinitIme, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
     },
@@ -116,6 +116,26 @@ impl Platform {
             .and_then(|screen| u32::try_from(screen.maximumFramesPerSecond()).ok())
             .filter(|&fps| fps > 0)
             .unwrap_or(FALLBACK_FPS)
+    }
+
+    /// Step live resizes by whole cells of `grid` (`contentResizeIncrements`, in points).
+    /// With `fit`, also shrink the content to the grid's base plus whole cells, unless the
+    /// window is fullscreen or zoomed.
+    pub fn set_cell_grid(&self, grid: CellGrid, fit: bool) {
+        let [width, height] = grid
+            .cell
+            .map(|px| f64::from(px) * 120.0 / f64::from(grid.scale));
+        self.0
+            .set_resize_increments(Some(LogicalSize::new(width, height)));
+        let device = self.device_size();
+        let [width, height] = grid.fit(device);
+        if fit
+            && [width, height] != device
+            && self.0.fullscreen().is_none()
+            && !self.0.is_maximized()
+        {
+            let _ = self.0.request_inner_size(PhysicalSize::new(width, height));
+        }
     }
 
     pub fn set_title(&self, title: &str) {

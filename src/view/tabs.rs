@@ -140,6 +140,17 @@ impl View {
         self.tabs.height
     }
 
+    /// Padding on both sides and the tab bar around whole cells of one unsplit pane. A split
+    /// pane still balances its own leftover.
+    pub(crate) const fn cell_grid(&self) -> sumie_core::CellGrid {
+        let [x, y] = self.device_padding;
+        sumie_core::CellGrid {
+            scale: self.scale,
+            base: [2 * x, 2 * y + self.bar_height()],
+            cell: self.cell,
+        }
+    }
+
     /// A layout change must not turn a hit on old chrome into an action on a different tab.
     pub(crate) fn reset_hits(&mut self) {
         self.tabs.presented = None;

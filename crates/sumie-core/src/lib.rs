@@ -10,6 +10,7 @@
 //! use sumie_core::wgpu;
 //! ```
 
+mod cell_grid;
 pub mod graphics;
 mod keys;
 mod link;
@@ -20,6 +21,7 @@ mod selection;
 mod shortcuts;
 pub mod splits;
 mod tabs;
+pub use cell_grid::CellGrid;
 pub use keys::{KeyCode, PhysicalKey};
 pub use link::LinkUri;
 pub use selection::{CellPosition, CellRange, Selection, SelectionPoint};

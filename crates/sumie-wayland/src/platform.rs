@@ -46,6 +46,7 @@ use crate::{
 };
 
 mod background_effects;
+mod cell_grid;
 mod dispatch;
 
 #[derive(Debug, thiserror::Error)]
@@ -299,6 +300,8 @@ pub(crate) struct State {
     frame_pending: Option<WlCallback>,
     pending_title: Option<String>,
     geometry_dirty: bool,
+    cell_grid: Option<sumie_core::CellGrid>,
+    floating: bool,
 }
 
 impl State {
@@ -373,6 +376,8 @@ impl State {
             frame_pending: None,
             pending_title: None,
             geometry_dirty: true,
+            cell_grid: None,
+            floating: true,
         })
     }
 
@@ -399,11 +404,16 @@ impl State {
     pub(crate) fn emit_resize(&mut self) {
         self.geometry_dirty = true;
         if self.configured {
-            self.events.push_back(Event::Resized {
-                logical: self.logical,
-                device: self.scale.device_size(self.logical),
-                scale: self.scale.units(),
-            });
+            let resized = self.resized();
+            self.events.push_back(resized);
+        }
+    }
+
+    fn resized(&self) -> Event {
+        Event::Resized {
+            logical: self.logical,
+            device: self.scale.device_size(self.logical),
+            scale: self.scale.units(),
         }
     }
 
@@ -441,7 +451,7 @@ impl WindowHandler for State {
         _: u32,
     ) {
         let first = !self.configured;
-        let logical = (
+        let suggested = (
             configure
                 .new_size
                 .0
@@ -451,6 +461,7 @@ impl WindowHandler for State {
                 .1
                 .map_or(self.logical.1, std::num::NonZeroU32::get),
         );
+        let logical = self.configured_size(configure.state, suggested);
         let server_decorated = configure.decoration_mode == DecorationMode::Server;
         if first && !server_decorated {
             tracing::info!(

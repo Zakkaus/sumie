@@ -79,6 +79,7 @@ pub(super) struct MacWindow {
     occluded: bool,
     screen: Option<u32>,
     size: ([u32; 2], u32),
+    cell_grid: Option<sumie_core::CellGrid>,
     title: Option<String>,
     text_cursor: Option<bool>,
     /// Set by the runner, which names its window for the controller: terminal titles do not
@@ -106,6 +107,7 @@ impl MacWindow {
             occluded: false,
             screen: platform.screen(),
             size: ([0; 2], 0),
+            cell_grid: None,
             title: None,
             text_cursor: None,
             #[cfg(feature = "macos-ci")]
@@ -491,6 +493,17 @@ impl WindowOps for MacWindow {
 
     fn background_commit_needed(&self) -> bool {
         false
+    }
+
+    /// The window resizes itself only to fit the first grid, and reports that as a winit
+    /// resize.
+    fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {
+        if self.cell_grid != Some(grid) {
+            let fit = self.cell_grid.is_none() && grid.scale == self.size.1;
+            self.platform.set_cell_grid(grid, fit);
+            self.cell_grid = Some(grid);
+        }
+        None
     }
 
     fn may_configure(&mut self, queue_empty: impl FnOnce() -> bool) -> bool {

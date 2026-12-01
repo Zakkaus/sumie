@@ -1,4 +1,7 @@
-"""Pane padding takes the edge cells' own backgrounds, never an overlay color."""
+"""Pane padding takes the edge cells' own backgrounds, never an overlay color, and a floating
+window holds whole cells inside it."""
+import sys
+
 from negative.probe import probe, replace_once
 
 
@@ -27,3 +30,12 @@ def padding_controls():
                            "        top.extend_from_slice(&cells[..columns]);\n"
                            "        bottom.extend_from_slice(&cells[cells.len() - columns..]);\n")(source)),
           "test view::tests::padding::padding_takes_edge_cells_own_backgrounds_under_overlays ... FAILED")
+    probe("cell grid ignores the tab bar", "test", "src/view/tabs.rs",
+          replace_once("base: [2 * x, 2 * y + self.bar_height()],", "base: [2 * x, 2 * y],"),
+          "test view::tests::cell_grid::a_window_fitted_to_the_cell_grid_leaves_whole_cells_with_and_without_"
+          "the_tab_bar ... FAILED")
+    if sys.platform.startswith("linux"):
+        probe("a tiled window snaps to cells", "test", "crates/sumie-wayland/src/platform/cell_grid.rs",
+              replace_once("WindowState::MAXIMIZED | WindowState::FULLSCREEN | WindowState::TILED",
+                           "WindowState::MAXIMIZED | WindowState::FULLSCREEN"),
+              "test platform::cell_grid::tests::only_a_window_free_on_every_edge_floats ... FAILED")

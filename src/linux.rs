@@ -202,6 +202,11 @@ impl WindowOps for LinuxWindow {
         self.platform.set_background_effects(transparent, blur)
     }
 
+    fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {
+        let resized = self.platform.set_cell_grid(grid)?;
+        events::convert(resized).map(|(event, _)| event)
+    }
+
     fn background_commit_needed(&self) -> bool {
         self.platform.background_commit_needed()
     }

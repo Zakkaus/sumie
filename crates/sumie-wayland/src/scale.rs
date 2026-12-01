@@ -10,6 +10,8 @@ use wayland_protocols::wp::{
     viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
 };
 
+use sumie_core::CellGrid;
+
 use crate::platform::State;
 
 const UNIT: u32 = 120;
@@ -36,6 +38,26 @@ impl Scale {
             device_pixels(width, self.units),
             device_pixels(height, self.units),
         )
+    }
+
+    /// The largest size within `logical` whose buffer is the grid's base plus whole cells,
+    /// or `logical` while the grid is from another scale. A fractional scale cannot reach
+    /// every buffer size, so the buffer may keep less than one logical pixel more.
+    pub(crate) fn snap(&self, (width, height): (u32, u32), grid: &CellGrid) -> (u32, u32) {
+        if grid.scale != self.units {
+            return (width, height);
+        }
+        let [x, y] = grid.fit([
+            device_pixels(width, self.units),
+            device_pixels(height, self.units),
+        ]);
+        // The smallest logical size whose rounded buffer holds `target` pixels.
+        let logical = |target: u32, limit: u32| {
+            let size = (u64::from(target) * u64::from(UNIT) - u64::from(UNIT / 2))
+                .div_ceil(u64::from(self.units));
+            u32::try_from(size).map_or(limit, |size| size.min(limit))
+        };
+        (logical(x, width), logical(y, height))
     }
 
     pub(crate) fn set_fractional(&mut self, units: u32) -> bool {
@@ -135,6 +157,52 @@ mod tests {
         assert!(scale.set_integer(true, 6, 2));
         assert!(!scale.set_integer(false, 6, 3));
         assert_eq!(scale.device_size((800, 600)), (1600, 1200));
+    }
+
+    #[test]
+    fn snap_leaves_whole_cells_inside_the_padding_and_tab_bar() {
+        let scale = |units| Scale {
+            viewport: None,
+            units,
+        };
+        // 10 logical pixels of padding per side, 13 device pixels at 1.25×.
+        let grid = |units, pad: u32, cell, bar| CellGrid {
+            scale: units,
+            base: [2 * pad, 2 * pad + bar],
+            cell,
+        };
+        assert_eq!(
+            scale(UNIT).snap((800, 600), &grid(UNIT, 10, [9, 20], 0)),
+            (20 + 86 * 9, 20 + 29 * 20)
+        );
+        assert_eq!(
+            scale(UNIT).snap((800, 600), &grid(UNIT, 10, [9, 20], 30)),
+            (20 + 86 * 9, 50 + 27 * 20)
+        );
+        // 2×: whole device cells of 18 × 40 are whole logical cells of 9 × 20.
+        assert_eq!(
+            scale(240).snap((800, 600), &grid(240, 20, [18, 40], 0)),
+            (20 + 86 * 9, 20 + 29 * 20)
+        );
+        // 1.25×: the buffer of 1000 × 750 holds 81 × 26 cells of 12 × 27.
+        let snapped = scale(150).snap((800, 600), &grid(150, 13, [12, 27], 0));
+        assert_eq!(snapped, (798, 582));
+        assert_eq!(
+            scale(150).device_size(snapped),
+            (26 + 81 * 12, 26 + 26 * 27)
+        );
+        // 1.25× reaches no buffer width of 992: the next one keeps a pixel more.
+        let snapped = scale(150).snap((800, 600), &grid(150, 13, [14, 27], 0));
+        assert_eq!(scale(150).device_size(snapped), (26 + 69 * 14 + 1, 728));
+        // A grid of the previous scale, or a window narrower than one cell, is left alone.
+        assert_eq!(
+            scale(150).snap((800, 600), &grid(UNIT, 10, [9, 20], 0)),
+            (800, 600)
+        );
+        assert_eq!(
+            scale(UNIT).snap((28, 600), &grid(UNIT, 10, [9, 20], 0)).0,
+            28
+        );
     }
 
     #[test]

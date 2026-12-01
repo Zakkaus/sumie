@@ -147,9 +147,7 @@ impl App {
                 let logical = logical.into();
                 let device = [width, height];
                 if let Some(session) = &mut self.session {
-                    session.view.request_resize(scale, logical, device);
-                    let tab = session.tabs.active_mut().unwrap();
-                    tab.layout_revision = tab.layout_revision.wrapping_add(1);
+                    session.request_resize(scale, logical, device);
                 } else {
                     self.start_session(scale, logical, device, window)?;
                 }

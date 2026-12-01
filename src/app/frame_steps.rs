@@ -9,7 +9,7 @@ use crate::{
     Result, capture,
     gpu::Gpu,
     login::Environment,
-    platform::{PaneWatches, TimerSource, WindowOps},
+    platform::{Event, PaneWatches, TimerSource, WindowOps},
 };
 
 /// The window's session and the state that outlives it on one event-loop thread.
@@ -196,6 +196,14 @@ where
         let Some(session) = &mut self.session else {
             return Ok(false);
         };
+        if let Some(Event::Resized {
+            logical,
+            device,
+            scale,
+        }) = window.set_cell_grid(session.view.cell_grid())
+        {
+            session.request_resize(scale, logical.into(), device.into());
+        }
         if session
             .paste_notice
             .is_some_and(|(_, at)| Instant::now() >= at)
@@ -357,6 +365,13 @@ impl App {
 }
 
 impl Session {
+    /// Resize every grid at the next free frame slot.
+    pub(super) fn request_resize(&mut self, scale: u32, logical: [u32; 2], device: [u32; 2]) {
+        self.view.request_resize(scale, logical, device);
+        let tab = self.tabs.active_mut().unwrap();
+        tab.layout_revision = tab.layout_revision.wrapping_add(1);
+    }
+
     /// At a free frame slot, apply the latest configure to every grid, PTY and the surface
     /// before taking snapshots. Intermediate sizes never reach the terminal.
     fn apply_geometry(&mut self, target: &mut super::DrawTarget<'_>) -> Result<()> {

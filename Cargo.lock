@@ -1990,6 +1990,7 @@ dependencies = [
  "raw-window-handle",
  "rustix 1.1.6",
  "smithay-client-toolkit",
+ "sumie-core",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
