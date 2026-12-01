@@ -22,8 +22,8 @@ use sumie_vt::{Rgb, Snapshot};
 
 use crate::Result;
 pub(crate) use attributes::LinkHighlight;
-pub(crate) use paint::PaneFocus;
-use paint::{PanePaint, PanePainter};
+pub(crate) use paint::{PaneFocus, is_light};
+use paint::{PanePaint, PanePainter, default_alpha, palette_for_background};
 
 mod edge;
 mod geometry;
@@ -86,6 +86,7 @@ pub(crate) struct View {
     fills: Vec<Fill>,
     frame_background: Rgba,
     background_alpha: u8,
+    backdrop: Option<Rgb>,
     palette: Palette,
     selection_foreground: Option<Rgb>,
     selection_background: Option<Rgb>,
@@ -169,6 +170,7 @@ impl View {
             fills: Vec::new(),
             frame_background: [0, 0, 0, 255],
             background_alpha: 255,
+            backdrop: None,
             palette: Palette::for_luminance(0.0),
             selection_foreground: colors.selection_foreground(),
             selection_background: colors.selection_background(),
@@ -269,11 +271,13 @@ impl View {
         self.repaint_all = true;
     }
 
-    pub(crate) fn set_background_alpha(&mut self, alpha: u8) -> bool {
-        if alpha == self.background_alpha {
+    /// Draw default backgrounds at `alpha`, but clear where the window paints `backdrop`.
+    pub(crate) fn set_background(&mut self, alpha: u8, backdrop: Option<Rgb>) -> bool {
+        if (alpha, backdrop) == (self.background_alpha, self.backdrop) {
             return false;
         }
         self.background_alpha = alpha;
+        self.backdrop = backdrop;
         self.repaint_all = true;
         true
     }
@@ -298,7 +302,7 @@ impl View {
         self.active_pane = None;
         self.fills.clear();
         self.frame_background = rgba(background);
-        self.frame_background[3] = self.background_alpha;
+        self.frame_background[3] = default_alpha(background, self.background_alpha, self.backdrop);
         self.palette = palette_for_background(background);
         self.fills.extend(dividers.into_iter().map(|rect| Fill {
             rect: pixel_rect(rect),
@@ -370,6 +374,7 @@ impl View {
             composition: &mut self.composition,
             cell: self.cell,
             background_alpha: self.background_alpha,
+            backdrop: self.backdrop,
             extend_padding: self.padding_color == sumie_config::PaddingColor::Extend,
             link_hint: self.palette.link_hint(),
             selection_foreground: self.selection_foreground,
@@ -571,11 +576,6 @@ fn pixel_rect(rect: Rect) -> PixelRect {
         origin: [rect.x.cast_signed(), rect.y.cast_signed()],
         size: [rect.width, rect.height],
     }
-}
-
-fn palette_for_background(background: Rgb) -> Palette {
-    let c = clear_color(background);
-    Palette::for_luminance(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
 }
 
 fn rgba([r, g, b]: Rgb) -> Rgba {

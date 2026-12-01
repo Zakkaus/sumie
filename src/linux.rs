@@ -198,8 +198,9 @@ impl WindowOps for LinuxWindow {
         self.notifier.send(request);
     }
 
-    fn set_background_effects(&mut self, transparent: bool, blur: bool) -> bool {
-        self.platform.set_background_effects(transparent, blur)
+    fn set_background_effects(&mut self, backdrop: Option<[u8; 4]>, _: bool, blur: bool) -> bool {
+        self.platform
+            .set_background_effects(backdrop.is_some(), blur)
     }
 
     fn set_cell_grid(&mut self, grid: sumie_core::CellGrid) -> Option<Event> {

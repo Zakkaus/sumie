@@ -11,6 +11,7 @@ use crate::{
     pane::set_cursor_defaults,
     platform::{Event, LogicalKey, WindowOps},
     reload,
+    view::{self, View},
 };
 
 impl App {
@@ -87,9 +88,8 @@ impl App {
                 session.view.set_selection_colors(&next.colors);
             }
             if changes.background {
-                let (alpha, effects_changed) = set_background(&mut self.gpu, window, &next.window);
-                let opacity_changed = session.view.set_background_alpha(alpha);
-                session.active_mut().frame_dirty |= opacity_changed || effects_changed;
+                let redraw = set_background(&mut self.gpu, window, &mut session.view, &next);
+                session.active_mut().frame_dirty |= redraw;
             }
             session.active_mut().frame_dirty |=
                 changes.selection_colors || changes.minimum_contrast || self.banner.is_some();
@@ -216,8 +216,7 @@ impl App {
             W::hostname()?,
             &self.config,
         )?;
-        let (alpha, _) = set_background(gpu, window, &self.config.window);
-        session.view.set_background_alpha(alpha);
+        set_background(gpu, window, &mut session.view, &self.config);
         session.view.set_atlas_limit(gpu.image_dimension_limit());
         gpu.resize(device);
         self.hint = super::first_run::hint(self.config.language());
@@ -401,21 +400,44 @@ pub(crate) fn show_error(banner: &mut Option<String>, message: String) -> bool {
     true
 }
 
+/// Returns whether the frame must be redrawn.
 fn set_background(
     gpu: &mut Gpu,
     window: &mut impl WindowOps,
-    settings: &sumie_config::Window,
-) -> (u8, bool) {
-    let alpha = gpu::background_alpha(settings.background_opacity());
+    view: &mut View,
+    config: &Config,
+) -> bool {
+    let alpha = gpu::background_alpha(config.window.background_opacity());
     let transparent = gpu.set_transparent(alpha != u8::MAX);
-    let changed =
-        window.set_background_effects(transparent, transparent && settings.background_blur());
-    (if transparent { alpha } else { u8::MAX }, changed)
+    let background = config.colors.background();
+    let (backdrop, alpha, painted) = backdrop(background, transparent.then_some(alpha));
+    let changed = window.set_background_effects(
+        backdrop,
+        !view::is_light(background),
+        transparent && config.window.background_blur(),
+    );
+    view.set_background(alpha, painted) || changed
+}
+
+/// For the terminal `background` at `alpha`, `None` while opaque: the window's backdrop as
+/// straight sRGB with the opacity in alpha, the view's default-background alpha, and the color
+/// the window paints behind the surface. A macOS window paints the backdrop itself, title bar
+/// included, so the view must not composite that color again.
+fn backdrop(background: [u8; 3], alpha: Option<u8>) -> (Option<[u8; 4]>, u8, Option<[u8; 3]>) {
+    let [red, green, blue] = background;
+    let painted = alpha
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|_| background);
+    (
+        alpha.map(|alpha| [red, green, blue, alpha]),
+        alpha.unwrap_or(u8::MAX),
+        painted,
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Event, menu_action, tabs::Action};
+    use super::{Event, backdrop, menu_action, tabs::Action};
 
     #[test]
     fn the_new_window_menu_item_opens_a_window_like_the_shortcut() {
@@ -424,5 +446,20 @@ mod tests {
             Some(Action::NewWindow)
         ));
         assert!(menu_action(&Event::CloseRequested).is_none());
+    }
+
+    #[test]
+    fn a_translucent_window_takes_the_terminal_background_at_the_opacity() {
+        let background = [30, 30, 46];
+        let alpha = crate::gpu::background_alpha(0.8);
+        let painted = cfg!(target_os = "macos").then_some(background);
+        assert_eq!(
+            backdrop(background, Some(alpha)),
+            (Some([30, 30, 46, 204]), 204, painted)
+        );
+        assert_eq!(backdrop(background, None), (None, 255, None));
+        // The title bar takes the appearance that stays readable on that background.
+        assert!(!crate::view::is_light([30, 30, 46]));
+        assert!(crate::view::is_light([250, 250, 250]));
     }
 }

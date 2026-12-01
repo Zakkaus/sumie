@@ -163,6 +163,13 @@ def macos_controls():
               replace_once("let mode = requested_alpha.unwrap_or(self.opaque_alpha);",
                            "let mode = requested_alpha.or(self.transparent_alpha).unwrap_or(self.opaque_alpha);"),
               "test only_a_translucent_background_clears_the_layer_opaque_flag ... FAILED")
+        probe("the view draws the window's translucent backdrop again", "test", "src/app/window_events.rs",
+              replace_once('.filter(|_| cfg!(target_os = "macos"))', ".filter(|_| false)"),
+              "test app::window_events::tests::a_translucent_window_takes_the_terminal_background_at_the_opacity"
+              " ... FAILED")
+        probe("default backgrounds keep the opacity under the backdrop", "test", "src/view/paint.rs",
+              replace_once("if backdrop == Some(background) {\n        0\n", "if false {\n        0\n"),
+              "test view::tests::padding::default_backgrounds_under_the_window_backdrop_stay_clear ... FAILED")
         probe("frame cap checked after allocation", "test", "src/reload/frame.rs",
               lambda source: replace_once(
                   "        if size > MAX_BODY {\n            return Err(FrameError::TooLong(length));\n"

@@ -8,6 +8,7 @@ use sumie_core::graphics::Placement;
 use sumie_core::splits::Rect;
 use sumie_font::{Decoration, FontStyle, FontSystem};
 use sumie_render::{Cursor, CursorShape, DrawList, EdgeBackgrounds, PixelRect, Rgba, Scroll};
+use sumie_ui::Palette;
 use sumie_vt::{Cell, CursorStyle, Rgb, Snapshot, codepoint_width, grapheme_width};
 
 use super::attributes::{Decorations, Ink, LinkHighlight};
@@ -115,6 +116,7 @@ pub(super) struct PanePainter<'a> {
     pub(super) composition: &'a mut [Line; 3],
     pub(super) cell: [u32; 2],
     pub(super) background_alpha: u8,
+    pub(super) backdrop: Option<Rgb>,
     pub(super) extend_padding: bool,
     pub(super) link_hint: Rgba,
     pub(super) selection_foreground: Option<Rgb>,
@@ -151,7 +153,8 @@ impl PanePainter<'_> {
         self.pane.backgrounds.clear();
         self.pane.images = (!snapshot.images.is_empty()).then(|| Arc::clone(&snapshot.images));
         self.pane.default_background = rgba(snapshot.background);
-        self.pane.default_background[3] = self.background_alpha;
+        self.pane.default_background[3] =
+            default_alpha(snapshot.background, self.background_alpha, self.backdrop);
         self.pane.default_backgrounds.clear();
         self.pane.edges.iter_mut().for_each(Vec::clear);
         self.pane.glyphs.quads.clear();
@@ -227,7 +230,7 @@ impl PanePainter<'_> {
     /// Record the edge cells' own backgrounds before selection, search, the banner and the
     /// preedit repaint `backgrounds`, so the padding never takes an overlay color.
     fn record_edges<'s>(&mut self, rows: impl Iterator<Item = (u32, &'s Vec<Cell>)>) {
-        let alpha = self.background_alpha;
+        let alpha = self.pane.default_background[3];
         let own = |cell: &Cell| {
             let mut color = rgba(cell.background);
             if cell.default_background {
@@ -312,7 +315,7 @@ impl PanePainter<'_> {
                     background
                 });
                 if default {
-                    color[3] = self.background_alpha;
+                    color[3] = self.pane.default_background[3];
                 }
                 self.pane.backgrounds.push(color);
                 if self.pane.images.is_some() {
@@ -486,5 +489,26 @@ impl PanePainter<'_> {
             self.pane.glyphs.offset[0] + (column * self.cell[0]).cast_signed(),
             self.pane.glyphs.offset[1] + (row * self.cell[1]).cast_signed(),
         ]
+    }
+}
+
+pub(super) fn palette_for_background(background: Rgb) -> Palette {
+    let c = super::clear_color(background);
+    Palette::for_luminance(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b)
+}
+
+/// Whether chrome on `background` takes the light palette; a translucent macOS window gives
+/// its title bar the matching appearance.
+pub(crate) fn is_light(background: Rgb) -> bool {
+    palette_for_background(background) == Palette::for_luminance(1.0)
+}
+
+/// Default backgrounds are clear where the window paints the same color behind the surface,
+/// so the color is not composited twice.
+pub(super) fn default_alpha(background: Rgb, alpha: u8, backdrop: Option<Rgb>) -> u8 {
+    if backdrop == Some(background) {
+        0
+    } else {
+        alpha
     }
 }

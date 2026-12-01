@@ -18,9 +18,9 @@ use winit::{
     keyboard::{ModifiersKeyState, ModifiersState},
     platform::macos::{
         ActiveEventLoopExtMacOS as _, MonitorHandleExtMacOS as _, OptionAsAlt,
-        WindowAttributesExtMacOS as _,
+        WindowAttributesExtMacOS as _, WindowExtMacOS as _,
     },
-    window::{CursorIcon, Window},
+    window::{CursorIcon, Theme, Window},
 };
 
 use super::{Event, Result, WindowContext, ime::Ime};
@@ -142,10 +142,18 @@ impl Platform {
         self.0.set_title(title);
     }
 
-    /// Let the desktop show through a non-opaque Metal layer: winit clears the window's
-    /// opaque flag and background color, and restores both when `transparent` is false.
-    pub fn set_transparent(&self, transparent: bool) {
-        self.0.set_transparent(transparent);
+    /// Let the desktop show through a non-opaque Metal layer over `background`, straight sRGB
+    /// whose alpha is the background opacity. `AppKit` draws the title bar with the window's
+    /// background color, so the whole window reads as one translucent sheet; `dark` gives the
+    /// title and window controls the appearance that stays readable on it. `None` restores the
+    /// opaque window, its background color and the system appearance.
+    pub fn set_backdrop(&self, background: Option<[u8; 4]>, dark: bool) {
+        self.0.set_transparent(background.is_some());
+        if let Some(color) = background {
+            self.0.set_background_color(color);
+        }
+        self.0
+            .set_theme(background.map(|_| if dark { Theme::Dark } else { Theme::Light }));
     }
 
     /// Blur what is behind the window. winit uses the private

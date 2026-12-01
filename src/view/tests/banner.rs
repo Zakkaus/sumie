@@ -44,7 +44,7 @@ fn banner_row_covers_terminal_with_opaque_terminal_colors() {
     let rect = view.content_rect();
     let mut snap = snapshot(&view, rect);
     snap.foreground = [255, 0, 0];
-    view.set_background_alpha(96);
+    view.set_background(96, None);
     view.begin_frame([], snap.background);
     view.build_pane(
         rect,

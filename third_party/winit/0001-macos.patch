@@ -21,7 +21,7 @@ index 71f7c581..e9131594 100644
      "NSAttributedString",
      "NSData",
 diff --git a/src/platform/macos.rs b/src/platform/macos.rs
-index 30623b01..2496b0f2 100644
+index 30623b01..56e21966 100644
 --- a/src/platform/macos.rs
 +++ b/src/platform/macos.rs
 @@ -87,7 +87,7 @@ use std::os::raw::c_void;
@@ -33,7 +33,31 @@ index 30623b01..2496b0f2 100644
  use crate::monitor::MonitorHandle;
  use crate::window::{Window, WindowAttributes};
  
-@@ -490,6 +490,63 @@ pub trait ActiveEventLoopExtMacOS {
+@@ -170,6 +170,11 @@ pub trait WindowExtMacOS {
+ 
+     /// Getter for the [`WindowExtMacOS::set_borderless_game`].
+     fn is_borderless_game(&self) -> bool;
++
++    /// Set the window's background color, as straight sRGB with alpha. AppKit draws the title
++    /// bar with it, so a translucent color keeps the title bar matching translucent content.
++    /// [`Window::set_transparent`] resets it, so set it after that call.
++    fn set_background_color(&self, color: [u8; 4]);
+ }
+ 
+ impl WindowExtMacOS for Window {
+@@ -252,6 +257,11 @@ impl WindowExtMacOS for Window {
+     fn is_borderless_game(&self) -> bool {
+         self.window.maybe_wait_on_main(|w| w.is_borderless_game())
+     }
++
++    #[inline]
++    fn set_background_color(&self, color: [u8; 4]) {
++        self.window.maybe_queue_on_main(move |w| w.set_background_color(color))
++    }
+ }
+ 
+ /// Corresponds to `NSApplicationActivationPolicy`.
+@@ -490,6 +500,63 @@ pub trait ActiveEventLoopExtMacOS {
      fn set_allows_automatic_window_tabbing(&self, enabled: bool);
      /// Returns whether the system can automatically organize windows into tabs.
      fn allows_automatic_window_tabbing(&self) -> bool;
@@ -97,7 +121,7 @@ index 30623b01..2496b0f2 100644
  }
  
  impl ActiveEventLoopExtMacOS for ActiveEventLoop {
-@@ -508,6 +565,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
+@@ -508,6 +575,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
      fn allows_automatic_window_tabbing(&self) -> bool {
          self.p.allows_automatic_window_tabbing()
      }
@@ -882,3 +906,27 @@ index c7ca5bc6..e97389a5 100644
 +fn is_command(event: &NSEvent) -> bool {
 +    unsafe { event.modifierFlags() }.contains(NSEventModifierFlags::NSEventModifierFlagCommand)
 +}
+diff --git a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
+index e293505e..0dfbda2a 100644
+--- a/src/platform_impl/macos/window_delegate.rs
++++ b/src/platform_impl/macos/window_delegate.rs
+@@ -1867,6 +1867,19 @@ impl WindowExtMacOS for WindowDelegate {
+     fn is_borderless_game(&self) -> bool {
+         self.ivars().is_borderless_game.get()
+     }
++
++    fn set_background_color(&self, [red, green, blue, alpha]: [u8; 4]) {
++        let channel = |value: u8| CGFloat::from(value) / 255.0;
++        let color = unsafe {
++            NSColor::colorWithSRGBRed_green_blue_alpha(
++                channel(red),
++                channel(green),
++                channel(blue),
++                channel(alpha),
++            )
++        };
++        self.window().setBackgroundColor(Some(&color));
++    }
+ }
+ 
+ const DEFAULT_STANDARD_FRAME: NSRect =

@@ -47,9 +47,11 @@ impl Config {
             scrollback_limit: self.scrollback_limit() != next.scrollback_limit(),
             thumbnail_rows: self.images.thumbnail_rows() != next.images.thumbnail_rows(),
             padding: self.window.padding() != next.window.padding(),
+            // macOS paints a translucent window, title bar included, with the background color.
             background: self.window.background_opacity().to_bits()
                 != next.window.background_opacity().to_bits()
-                || self.window.background_blur() != next.window.background_blur(),
+                || self.window.background_blur() != next.window.background_blur()
+                || old.background() != new.background(),
             language: self.language() != next.language(),
         }
     }
@@ -116,7 +118,11 @@ mod tests {
                 background,
                 language,
             } = old.changes(&new);
-            assert!(!background, "{text}");
+            assert_eq!(
+                background,
+                text.starts_with("[colors]\nbackground ="),
+                "{text}"
+            );
             assert_eq!(language, text.starts_with("language"), "{text}");
             assert_eq!(
                 [

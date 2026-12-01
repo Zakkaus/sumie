@@ -176,3 +176,36 @@ fn prompt_and_powerline_rows_keep_the_default_padding() {
     assert_ne!(edges.left[2], default, "a plain red row still extends");
     assert!(edges.bottom.iter().all(|&color| color != default));
 }
+
+#[test]
+fn default_backgrounds_under_the_window_backdrop_stay_clear() {
+    let mut view = view();
+    let rect = view.content_rect();
+    let size = view.pane_size(rect);
+    let mut terminal = Terminal::new(size.cols, size.rows).unwrap();
+    terminal.write(b"\x1b[41mR\x1b[0m");
+    let snapshot = terminal.render_snapshot().unwrap();
+    // A macOS window paints the backdrop behind the surface at the same opacity; another
+    // color, as after OSC 11, keeps the opacity.
+    for (backdrop, alpha) in [(snapshot.background, 0), ([1, 2, 3], 128)] {
+        assert!(view.set_background(128, Some(backdrop)));
+        view.begin_frame([], snapshot.background);
+        view.build_pane(
+            rect,
+            &snapshot,
+            None,
+            LinkHighlight::default(),
+            None,
+            focus(1, true),
+        );
+        view.end_frame(false);
+        let mut frame = view.frame(false, |_| None);
+        assert_eq!(frame.background[3], alpha);
+        let draw = frame.panes.next().unwrap().draw;
+        assert_eq!(draw.default_background[3], alpha);
+        assert_eq!(
+            [draw.backgrounds[0][3], draw.backgrounds[1][3]],
+            [255, alpha]
+        );
+    }
+}

@@ -485,8 +485,13 @@ impl WindowOps for MacWindow {
     /// Applies at once and needs no commit; the layer's alpha mode changes with the GPU
     /// surface. Runs only at start and when the background settings change, so it sets the
     /// window each time instead of tracking its state.
-    fn set_background_effects(&mut self, transparent: bool, blur: bool) -> bool {
-        self.platform.set_transparent(transparent);
+    fn set_background_effects(
+        &mut self,
+        backdrop: Option<[u8; 4]>,
+        dark: bool,
+        blur: bool,
+    ) -> bool {
+        self.platform.set_backdrop(backdrop, dark);
         self.platform.set_blur(blur);
         false
     }

@@ -143,7 +143,7 @@ fn background_opacity_respects_vt_colors_and_opaque_overlays() {
         (1.0, 255, true),
     ] {
         assert_eq!(
-            view.set_background_alpha(crate::gpu::background_alpha(opacity)),
+            view.set_background(crate::gpu::background_alpha(opacity), None),
             changed
         );
         view.begin_frame([], snapshot.background);
