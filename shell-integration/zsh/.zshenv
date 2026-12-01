@@ -10,6 +10,18 @@ unset SUMIE_ORIG_ZDOTDIR
 [[ -o interactive ]] || return
 
 function ssh { TERM=xterm-256color command ssh -o 'SendEnv=COLORTERM TERM_PROGRAM' "$@"; }
+# sudo drops TERMINFO, so root would not find xterm-sumie. sudoedit takes no variables.
+function sudo {
+    local arg
+    for arg in "$@"; do
+        case $arg in
+            -e | --edit) command sudo "$@"; return ;;
+            -* | *=*) ;;
+            *) break ;;
+        esac
+    done
+    command sudo ${TERMINFO:+"TERMINFO=$TERMINFO"} "$@"
+}
 
 _sumie_ran=0
 

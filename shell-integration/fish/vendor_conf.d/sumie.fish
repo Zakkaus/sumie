@@ -28,6 +28,25 @@ function ssh --wraps ssh
     TERM=xterm-256color command ssh -o 'SendEnv=COLORTERM TERM_PROGRAM' $argv
 end
 
+# sudo drops TERMINFO, so root would not find xterm-sumie. sudoedit takes no variables.
+function sudo --wraps sudo
+    for arg in $argv
+        switch $arg
+            case -e --edit
+                command sudo $argv
+                return
+            case '-*' '*=*'
+            case '*'
+                break
+        end
+    end
+    if set -q TERMINFO
+        command sudo TERMINFO=$TERMINFO $argv
+    else
+        command sudo $argv
+    end
+end
+
 function _sumie_cwd --on-variable PWD
     status is-command-substitution; and return
     printf '\e]7;file://%s%s\a' $hostname (string escape --style=url -- "$PWD")

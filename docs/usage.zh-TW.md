@@ -60,7 +60,7 @@ macOS 版終端機使用 Metal，並讀取與 Linux 版相同路徑的 `sumie.to
 
 首次啟動時，sumie 使用 ncurses 的 `tic` 將 `xterm-sumie` 安裝到 `$XDG_DATA_HOME/sumie/terminfo`（預設為 `~/.local/share/sumie/terminfo`）。項目遺失或內附的原始碼有變更時，sumie 會重新編譯；若無法安裝，則以 `TERM=xterm-256color` 啟動 shell。
 
-登入 shell 為 bash、zsh 或 fish 時，sumie 會將整合指令稿安裝到 `$XDG_DATA_HOME/sumie/shell-integration`，不會修改既有的啟動檔。指令稿會標記提示字元與指令（OSC 133），並回報工作目錄（OSC 7）。整合後的 `ssh` 只在連線時使用 `TERM=xterm-256color`，並要求轉送 `COLORTERM` 與 `TERM_PROGRAM`；伺服器必須透過 `AcceptEnv` 允許這兩個變數。在 `[shell]` 設定 `integration = false` 可停用整合，不改變 `ssh` 的行為。子行程也會取得 `FORCE_HYPERLINK=1`（已自行設定時不覆寫），讓 Claude Code 這類依終端機名稱判斷是否支援超連結的工具送出 OSC 8 連結。
+登入 shell 為 bash、zsh 或 fish 時，sumie 會將整合指令稿安裝到 `$XDG_DATA_HOME/sumie/shell-integration`，不會修改既有的啟動檔。指令稿會標記提示字元與指令（OSC 133），並回報工作目錄（OSC 7）。整合後的 `ssh` 只在連線時使用 `TERM=xterm-256color`，並要求轉送 `COLORTERM` 與 `TERM_PROGRAM`；伺服器必須透過 `AcceptEnv` 允許這兩個變數。sudo 預設會清掉 `TERMINFO`，整合後的 `sudo` 會把它傳下去，讓以 root 執行的程式找得到 `xterm-sumie`；`sudo -e` 不受影響。在 `[shell]` 設定 `integration = false` 可停用整合，不改變 `ssh` 與 `sudo` 的行為。子行程也會取得 `FORCE_HYPERLINK=1`（已自行設定時不覆寫），讓 Claude Code 這類依終端機名稱判斷是否支援超連結的工具送出 OSC 8 連結。
 
 ## 剪貼簿寫入、標題與通知
 
