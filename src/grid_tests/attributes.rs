@@ -37,7 +37,11 @@ pub(super) fn assert_decorations(
     let pixels = super::readback(device, queue, target.texture());
     let [w, h] = view.cell.map(|n| n as usize);
     let pitch = view.device[0] as usize;
-    assert_link_hint(&pixels, pitch, CASES.len() * w, w, h);
+    // Index from the grid origin, which the centred leftover moves off the corner.
+    let origin = view.draw_list(true).origin;
+    let [left, top] = origin.map(|n| n.cast_unsigned() as usize);
+    let pixels = &pixels[4 * (top * pitch + left)..];
+    assert_link_hint(pixels, pitch, CASES.len() * w, w, h);
     let mut single_y = 0;
     for (column, (name, _)) in CASES.into_iter().enumerate() {
         let red = |x, y| pixels[4 * (y * pitch + column * w + x)];
@@ -213,12 +217,16 @@ fn color_emoji_keeps_its_palette() {
     let normal = render(1.0);
     let contrasted = render(21.0);
     let [w, h] = view.cell.map(|n| n as usize);
+    let origin = view.draw_list(true).origin;
+    let [left, top] = origin.map(|n| n.cast_unsigned() as usize);
     let mut colored = 0;
     for (a, b) in normal
         .chunks_exact(view.device[0] as usize * 4)
         .zip(contrasted.chunks_exact(view.device[0] as usize * 4))
+        .skip(top)
         .take(h)
     {
+        let (a, b) = (&a[4 * left..], &b[4 * left..]);
         let (emoji, text) = a.split_at(2 * w * 4);
         colored += emoji
             .as_chunks::<4>()

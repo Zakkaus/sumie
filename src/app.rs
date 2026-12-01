@@ -151,7 +151,7 @@ impl Session {
         config: &sumie_config::Config,
     ) -> Result<Self> {
         let font = FontSettings::from_config(config.font.clone())?;
-        let view = View::new(
+        let mut view = View::new(
             scale,
             logical,
             device,
@@ -159,6 +159,7 @@ impl Session {
             &config.colors,
             config.window.padding(),
         )?;
+        view.set_padding_color(config.window.padding_color());
         let home = std::env::home_dir().ok_or("no home directory for login shell")?;
         let mut first = spawn.open(
             (0, view.content_rect()),

@@ -2,9 +2,9 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
-## What's new in 0.1.1
+## What's new in 0.1.2
 
-- Pane padding and the pixels left over at the window edges take the background of the nearest cell, so full-screen programs such as btop and vim reach the edge of the window.
+- Pane padding takes the terminal background again by default. Set `padding-color = "extend"` under `[window]` to extend the edge cells' backgrounds into the padding, as 0.1.1 did, so full-screen programs such as btop reach the window edge; prompt rows and Powerline status lines keep the background. The pixels left over after whole cells are split evenly around the grid instead of collecting at the right and bottom.
 
 ## What's in 0.1
 

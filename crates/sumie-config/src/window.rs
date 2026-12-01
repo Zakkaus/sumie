@@ -21,6 +21,13 @@ pub struct Window {
         title = "Vertical padding"
     )]
     padding_y: Option<u16>,
+    /// Fill the padding with the terminal background, or extend the edge cells' colors into it.
+    #[schemars(
+        with = "PaddingColor",
+        default = "PaddingColor::default",
+        title = "Padding color"
+    )]
+    padding_color: Option<PaddingColor>,
     /// Opacity of the default terminal background, including pane padding and split gutters.
     #[serde(deserialize_with = "deserialize_opacity")]
     #[schemars(
@@ -42,6 +49,16 @@ pub struct Window {
     confirm_close: Option<bool>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaddingColor {
+    #[default]
+    #[schemars(title = "Background")]
+    Background,
+    #[schemars(title = "Extend")]
+    Extend,
+}
+
 impl Window {
     #[must_use]
     pub fn padding(&self) -> [u16; 2] {
@@ -49,6 +66,11 @@ impl Window {
             self.padding_x.unwrap_or_else(default_padding_x),
             self.padding_y.unwrap_or_else(default_padding_y),
         ]
+    }
+
+    #[must_use]
+    pub fn padding_color(&self) -> PaddingColor {
+        self.padding_color.unwrap_or_default()
     }
 
     #[must_use]
@@ -69,6 +91,7 @@ impl Window {
     pub(super) fn overlay(&mut self, file: &Self) {
         self.padding_x = file.padding_x.or(self.padding_x);
         self.padding_y = file.padding_y.or(self.padding_y);
+        self.padding_color = file.padding_color.or(self.padding_color);
         self.background_opacity = file.background_opacity.or(self.background_opacity);
         self.background_blur = file.background_blur.or(self.background_blur);
         self.confirm_close = file.confirm_close.or(self.confirm_close);

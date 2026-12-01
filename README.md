@@ -116,6 +116,7 @@ scrollback-limit = 50000000
 [window]
 padding-x = 4
 padding-y = 6
+padding-color = "background"
 
 [font]
 family = "JetBrains Mono"
@@ -149,7 +150,8 @@ can discard history immediately. Set it to `0` to clear and disable scrollback.
 | --- | ---: | --- |
 | `padding-x` | `4` | Left and right padding per pane, in logical pixels. Set to `0` for none. |
 | `padding-y` | `6` | Top and bottom padding per pane, in logical pixels. Set to `0` for none. |
-| `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs, including the padding beside them, keep their colors. On macOS, a value below `1.0` also makes the window non-opaque so the desktop shows through. |
+| `padding-color` | `"background"` | `"background"` fills the padding with the default background. `"extend"` extends the edge cells' backgrounds into it, as Ghostty's `window-padding-color = extend` does; rows with a default-background cell or a Powerline glyph keep the default background. Either way, the pixels left over after whole cells are split evenly around the grid. |
+| `background-opacity` | `1.0` | Opacity of the default background, padding and split gutters, from `0.0` (transparent) to `1.0` (opaque). Text, the tab bar and backgrounds set by terminal programs, including the padding beside them under `padding-color = "extend"`, keep their colors. On macOS, a value below `1.0` also makes the window non-opaque so the desktop shows through. |
 | `background-blur` | `false` | Blur the background behind a translucent window when the Wayland compositor advertises blur through `ext-background-effect-v1`. Otherwise, and always on macOS, the background stays translucent without blur. |
 | `confirm-close` | `true` | Ask before closing a window, tab, or pane that still has a running foreground program. |
 
@@ -188,7 +190,7 @@ the built-in default. sumie saves each change immediately. Press Esc or `q` to q
 If another sumie save is in progress, try again after it finishes. If the config
 symlink changed targets, reopen the edit before saving.
 
-Run `sumie config import ghostty [PATH]` to copy the font, colors and shortcuts
+Run `sumie config import ghostty [PATH]` to copy the font, colors, padding color and shortcuts
 from Ghostty. With no path, Linux reads the first available file in `$XDG_CONFIG_HOME/ghostty`
 (default `~/.config/ghostty`), trying `config.ghostty` before `config`. On macOS it reads both
 names in reverse order, `config` then `config.ghostty`, from the XDG directory and then from
