@@ -251,6 +251,32 @@ fn confirm(current: &Snapshot, dir: &Path, text: &[u8]) -> io::Result<Snapshot> 
     Ok(written)
 }
 
+/// Write [`crate::starter_toml`] to `path` if nothing is there, not even a dangling link.
+/// Returns whether it wrote the file. The file appears whole: it is staged beside `path` and
+/// hard-linked into place, which fails instead of replacing a file another process created
+/// meanwhile, such as a second sumie starting at the same time.
+///
+/// # Errors
+/// Returns an error if the directory cannot be created or the file cannot be written.
+pub fn create_starter(path: &Path) -> io::Result<bool> {
+    if fs::symlink_metadata(path).is_ok() {
+        return Ok(false);
+    }
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(dir)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let staged = dir.join(format!(".{name}.sumie-{}", std::process::id()));
+    let linked = create(&staged, 0o666)
+        .and_then(|file| stage(file, None, crate::starter_toml().as_bytes()))
+        .and_then(|()| fs::hard_link(&staged, path));
+    let _ = fs::remove_file(&staged);
+    match linked {
+        Ok(()) => File::open(dir)?.sync_all().map(|()| true),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 fn create(staged: &Path, mode: u32) -> io::Result<File> {
     let open = || {
         OpenOptions::new()

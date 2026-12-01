@@ -31,6 +31,17 @@ def settings_controls():
           replace_once("Some(Shortcut::Settings) => return Ok(Effect::Settings),",
                        "Some(Shortcut::Settings) => return Ok(Effect::None),"),
           "test input::tests::settings_chord_opens_a_tab_unless_it_is_being_recorded ... FAILED")
+    probe("starter file leaves the defaults set", "test", "crates/sumie-config/src/settings.rs",
+          replace_once('example(&format!("{SCHEMA_HEADER}{STARTER_INTRO}"), "# ")',
+                       'example(&format!("{SCHEMA_HEADER}{STARTER_INTRO}"), "")'),
+          "test settings::tests::the_starter_comments_out_each_default_line_for_line ... FAILED")
+    probe("starter file replaces an existing file", "test", "crates/sumie-config/src/write.rs",
+          lambda source: replace_once("    if fs::symlink_metadata(path).is_ok() {\n        return Ok(false);\n    }\n",
+                                      "")(replace_once("fs::hard_link(&staged, path)", "fs::rename(&staged, path)")(source)),
+          "test tests::a_starter_file_is_written_once_and_never_replaces_a_file ... FAILED")
+    probe("first top-level key lands above the schema line", "test", "crates/sumie-config/src/edit.rs",
+          replace_once("                keep_leading_comments(document.as_table_mut(), name);\n", ""),
+          "test tests::a_starter_file_keeps_its_header_first_when_edited ... FAILED")
     if sys.platform.startswith("linux"):
         probe("settings tab starts the wrong command", "settings-app-test", "src/pane.rs",
               replace_once('let args = ["config".into()];', 'let args = ["schema".into()];'),

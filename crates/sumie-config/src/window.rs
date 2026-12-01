@@ -33,10 +33,17 @@ pub struct Window {
     #[schemars(
         with = "f32",
         range(min = 0.0, max = 1.0),
-        default = "opaque",
+        default = "schema_background_opacity",
         title = "Background opacity"
     )]
     background_opacity: Option<f32>,
+    /// macOS only: paint the title bar with the terminal background, or keep the system title bar.
+    #[schemars(
+        with = "TitlebarColor",
+        default = "TitlebarColor::default",
+        title = "Title bar color"
+    )]
+    titlebar_color: Option<TitlebarColor>,
     /// Ask the Wayland compositor to blur the area behind a translucent window.
     #[schemars(with = "bool", default = "bool::default", title = "Background blur")]
     background_blur: Option<bool>,
@@ -59,6 +66,16 @@ pub enum PaddingColor {
     Extend,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TitlebarColor {
+    #[default]
+    #[schemars(title = "Background")]
+    Background,
+    #[schemars(title = "System")]
+    System,
+}
+
 impl Window {
     #[must_use]
     pub fn padding(&self) -> [u16; 2] {
@@ -75,7 +92,13 @@ impl Window {
 
     #[must_use]
     pub fn background_opacity(&self) -> f32 {
-        self.background_opacity.unwrap_or_else(opaque)
+        self.background_opacity
+            .unwrap_or_else(default_background_opacity)
+    }
+
+    #[must_use]
+    pub fn titlebar_color(&self) -> TitlebarColor {
+        self.titlebar_color.unwrap_or_default()
     }
 
     #[must_use]
@@ -93,6 +116,7 @@ impl Window {
         self.padding_y = file.padding_y.or(self.padding_y);
         self.padding_color = file.padding_color.or(self.padding_color);
         self.background_opacity = file.background_opacity.or(self.background_opacity);
+        self.titlebar_color = file.titlebar_color.or(self.titlebar_color);
         self.background_blur = file.background_blur.or(self.background_blur);
         self.confirm_close = file.confirm_close.or(self.confirm_close);
     }
@@ -106,8 +130,13 @@ const fn default_padding_y() -> u16 {
     6
 }
 
-const fn opaque() -> f32 {
-    1.0
+const fn default_background_opacity() -> f32 {
+    0.96
+}
+
+/// The same default as an `f64`, which the schema and `config show --defaults` print as 0.96.
+const fn schema_background_opacity() -> f64 {
+    0.96
 }
 
 const fn default_confirm_close() -> bool {

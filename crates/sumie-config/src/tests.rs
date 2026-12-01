@@ -184,7 +184,10 @@ fn assert_invalid(error: Error, main: &Path, (line, column, reason): (usize, usi
 }
 
 fn assert_font(font: Font, family: &str, points: f32, weight: u16, hinting: Hinting) {
-    assert_eq!(font.logical_px().to_bits(), (points * POINT_TO_PX).to_bits());
+    assert_eq!(
+        font.logical_px().to_bits(),
+        (points * POINT_TO_PX).to_bits()
+    );
     assert_eq!(font.weight(), Some(weight));
     assert_eq!(font.hinting(), hinting);
     assert_eq!(font.into_family(), family);
@@ -210,7 +213,7 @@ fn assert_defaults(config: Config) {
     assert_eq!(config.window.padding(), [4, 6]);
     assert_eq!(
         config.window.background_opacity().to_bits(),
-        1.0_f32.to_bits()
+        0.96_f32.to_bits()
     );
     assert!(!config.window.background_blur());
     assert_eq!(config.colors.foreground(), [0xcc; 3]);
@@ -355,5 +358,69 @@ fn rename_replacement_reloads_and_rearms() {
     assert_eq!(
         watch.load().unwrap().unwrap().cursor.style(),
         CursorStyle::Underline
+    );
+}
+
+#[test]
+fn a_starter_file_yields_the_defaults_and_the_title_bar_is_a_background_change() {
+    let scratch = Scratch::new("starter-defaults");
+    let main = scratch.0.join("sumie.toml");
+    fs::write(&main, starter_toml()).unwrap();
+    let config = load(&main).unwrap();
+    assert_eq!(config.window.titlebar_color(), TitlebarColor::Background);
+    assert_defaults(config);
+
+    fs::write(&main, "[window]\ntitlebar-color = 'system'\n").unwrap();
+    let config = load(&main).unwrap();
+    assert_eq!(config.window.titlebar_color(), TitlebarColor::System);
+    assert!(Config::default().changes(&config).background);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_starter_file_is_written_once_and_never_replaces_a_file() {
+    let scratch = Scratch::new("starter");
+    let path = scratch.0.join("config/sumie/sumie.toml");
+    assert!(create_starter(&path).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), starter_toml());
+    assert_defaults(load(&path).unwrap());
+    let leftovers = fs::read_dir(path.parent().unwrap()).unwrap().count();
+    assert_eq!(leftovers, 1, "the staged file stays behind");
+
+    fs::write(&path, "[font]\nsize = 18\n").unwrap();
+    assert!(!create_starter(&path).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "[font]\nsize = 18\n");
+
+    // A link to a file the user has yet to create stays a dangling link.
+    let link = scratch.0.join("linked.toml");
+    std::os::unix::fs::symlink(scratch.0.join("dotfiles/sumie.toml"), &link).unwrap();
+    assert!(!create_starter(&link).unwrap());
+    assert!(!scratch.0.join("dotfiles").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_starter_file_keeps_its_header_first_when_edited() {
+    let scratch = Scratch::new("edit-starter");
+    let main = scratch.0.join("sumie.toml");
+    assert!(create_starter(&main).unwrap());
+    for (key, value) in [
+        ("language", Value::String("ja".into())),
+        ("window.padding-x", Value::Integer(8)),
+    ] {
+        let snapshot = Snapshot::read(&winner(&main, key)).unwrap();
+        save(&main, &snapshot, key, Some(&value)).unwrap();
+    }
+    let written = fs::read_to_string(&main).unwrap();
+    assert!(written.starts_with(settings::SCHEMA_HEADER), "{written}");
+    assert!(
+        written.contains("# settings-vim-keys = true\n\nlanguage = \"ja\"\n\n[font]\n"),
+        "{written}"
+    );
+    assert!(written.contains("\n[window]\npadding-x = 8\n"), "{written}");
+    let config = load(&main).unwrap();
+    assert_eq!(
+        (config.language(), config.window.padding()),
+        (Language::Ja, [8, 6])
     );
 }

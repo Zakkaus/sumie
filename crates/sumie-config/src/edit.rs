@@ -271,6 +271,9 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
             *item = Item::Value(new);
         } else {
             table.insert(name, Item::Value(new));
+            if parent.is_none() {
+                keep_leading_comments(document.as_table_mut(), name);
+            }
         }
     } else if let Some(table) = match parent {
         Some(parent) => root.get_mut(parent).and_then(Item::as_table_like_mut),
@@ -279,6 +282,29 @@ fn edited(bytes: &[u8], key: &str, value: Option<&Value>) -> io::Result<String> 
         table.remove(name);
     }
     Ok(document.to_string())
+}
+
+/// Keep the comments above the first table, such as the schema line and a starter file's
+/// commented defaults, above `name` when it is the first top-level key: `toml_edit` writes
+/// top-level keys before them.
+fn keep_leading_comments(root: &mut toml_edit::Table, name: &str) {
+    if root.iter().filter(|(_, item)| item.is_value()).count() != 1 {
+        return;
+    }
+    let Some(first) = root
+        .iter_mut()
+        .filter_map(|(_, item)| item.as_table_mut())
+        .min_by_key(|table| table.position())
+    else {
+        return;
+    };
+    let Some(prefix) = first.decor().prefix().cloned() else {
+        return;
+    };
+    first.decor_mut().set_prefix("\n");
+    if let Some(mut key) = root.key_mut(name) {
+        key.leaf_decor_mut().set_prefix(prefix);
+    }
 }
 
 fn edit_array(array: &mut toml_edit::Array, values: &[Value]) -> io::Result<bool> {

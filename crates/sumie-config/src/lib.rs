@@ -33,15 +33,17 @@ pub use language::Language;
 use load::load_visited;
 pub use load::{Error, check, load, read_file, user_config_path};
 pub use problem::Problem;
-pub use settings::{Category, Choice, Kind, SettingInfo, defaults_toml, schema_json, settings};
+pub use settings::{
+    Category, Choice, Kind, SettingInfo, defaults_toml, schema_json, settings, starter_toml,
+};
 pub use toml::Value;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use watch::Watch;
 #[cfg(target_os = "macos")]
 pub use watch::WatchEvent;
-pub use window::{PaddingColor, Window};
+pub use window::{PaddingColor, TitlebarColor, Window};
 #[cfg(unix)]
-pub use write::{Refusal, Snapshot};
+pub use write::{Refusal, Snapshot, create_starter};
 
 use std::{borrow::Cow, path::PathBuf};
 

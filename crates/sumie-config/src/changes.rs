@@ -47,10 +47,11 @@ impl Config {
             scrollback_limit: self.scrollback_limit() != next.scrollback_limit(),
             thumbnail_rows: self.images.thumbnail_rows() != next.images.thumbnail_rows(),
             padding: self.window.padding() != next.window.padding(),
-            // macOS paints a translucent window, title bar included, with the background color.
+            // macOS paints the window and, by default, its title bar with the background color.
             background: self.window.background_opacity().to_bits()
                 != next.window.background_opacity().to_bits()
                 || self.window.background_blur() != next.window.background_blur()
+                || self.window.titlebar_color() != next.window.titlebar_color()
                 || old.background() != new.background(),
             language: self.language() != next.language(),
         }

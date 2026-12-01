@@ -241,13 +241,36 @@ fn kind(path: &str, leaf: &Value) -> Kind {
 /// The first lines of a settings file sumie writes from nothing: Taplo reads the schema from it.
 pub(crate) const SCHEMA_HEADER: &str = "#:schema ./sumie.schema.json\n\n";
 
+/// What a starter file says before the settings, after [`SCHEMA_HEADER`].
+const STARTER_INTRO: &str = "\
+# sumie settings. Each setting below shows its default, commented out: uncomment a line
+# and change its value. sumie reloads this file when it is saved.
+# Cmd+, on macOS, Ctrl+, on Linux or `sumie config` opens the settings editor.
+# `sumie config show --defaults` prints the defaults of the installed version, and
+# `sumie config schema > sumie.schema.json` in this directory turns on completion in
+# editors that use Taplo.
+
+";
+
 /// Generate a parseable example with descriptions and defaults from the schema.
 #[must_use]
 pub fn defaults_toml() -> String {
+    example(SCHEMA_HEADER, "")
+}
+
+/// The file sumie writes where no settings file exists: [`defaults_toml`] with every setting
+/// commented out, so later releases can still change a default the user never set.
+#[must_use]
+pub fn starter_toml() -> String {
+    example(&format!("{SCHEMA_HEADER}{STARTER_INTRO}"), "# ")
+}
+
+/// The settings from the schema after `header`, each assignment prefixed with `comment`.
+fn example(header: &str, comment: &str) -> String {
     let (tables, leaves) = split(&SCHEMA.as_value()["properties"]);
-    let mut text = String::from(SCHEMA_HEADER);
+    let mut text = String::from(header);
     for (key, leaf) in leaves {
-        write_default(&mut text, key, leaf);
+        write_default(&mut text, key, leaf, comment);
     }
     for (table, schema) in tables {
         writeln!(text, "\n[{table}]").expect("writing to a String is infallible");
@@ -261,21 +284,21 @@ pub fn defaults_toml() -> String {
                     writeln!(text, "# {}\n# {key} = \"{chord}\"", binding.label)
                         .expect("writing to a String is infallible");
                 }
-                None => write_default(&mut text, key, leaf),
+                None => write_default(&mut text, key, leaf, comment),
             }
         }
     }
     text
 }
 
-fn write_default(text: &mut String, key: &str, schema: &Value) {
+fn write_default(text: &mut String, key: &str, schema: &Value, comment: &str) {
     if let Some(description) = schema["description"].as_str() {
         for line in description.lines() {
             writeln!(text, "# {line}").expect("writing to a String is infallible");
         }
     }
     if let Some(value) = schema.get("default").filter(|value| !value.is_null()) {
-        writeln!(text, "{key} = {value}").expect("writing to a String is infallible");
+        writeln!(text, "{comment}{key} = {value}").expect("writing to a String is infallible");
     } else {
         writeln!(text, "# {key} (unset)").expect("writing to a String is infallible");
     }
@@ -289,7 +312,7 @@ mod tests {
     fn every_leaf_has_title_and_category() {
         let settings = settings();
         let paths: Vec<_> = settings.iter().map(|info| info.path.as_str()).collect();
-        assert_eq!(paths.len(), 27 + sumie_core::BINDINGS.len(), "{paths:?}");
+        assert_eq!(paths.len(), 28 + sumie_core::BINDINGS.len(), "{paths:?}");
         assert_eq!(
             paths[..9],
             [
@@ -323,7 +346,7 @@ mod tests {
                 .count()
         };
         let counts = Category::ALL.map(count);
-        assert_eq!(counts, [8, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
+        assert_eq!(counts, [9, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
     }
 
     #[test]
@@ -377,6 +400,36 @@ mod tests {
             assert!(keybinds.contains(&entry), "{entry}");
         }
         assert!(!keybinds.contains("(unset)"), "{keybinds}");
+    }
+
+    #[test]
+    fn the_starter_comments_out_each_default_line_for_line() {
+        let defaults = defaults_toml();
+        let starter = starter_toml();
+        let body = starter
+            .strip_prefix(SCHEMA_HEADER)
+            .and_then(|body| body.strip_prefix(STARTER_INTRO))
+            .unwrap();
+        let expected = defaults.strip_prefix(SCHEMA_HEADER).unwrap();
+        assert_eq!(body.lines().count(), expected.lines().count());
+        let mut assignments = 0;
+        for (line, default) in body.lines().zip(expected.lines()) {
+            if default.is_empty() || default.starts_with(['#', '[']) {
+                assert_eq!(line, default);
+            } else {
+                assert_eq!(line, format!("# {default}"));
+                assignments += 1;
+            }
+        }
+        assert!(assignments > 20, "{assignments}");
+        assert!(
+            starter.contains("\n# background-opacity = 0.96\n"),
+            "{starter}"
+        );
+        assert!(
+            starter.contains("\n# titlebar-color = \"background\"\n"),
+            "{starter}"
+        );
     }
 
     #[test]
