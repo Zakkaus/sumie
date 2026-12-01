@@ -56,7 +56,7 @@
 "setting.font.family.label" = "字体族"
 "setting.font.family.help" = "选择已安装的字体族作为终端字体。在 macOS 上，未安装的字体族会改用系统等宽字体。"
 "setting.font.size.label" = "字号"
-"setting.font.size.help" = "调整字号以便阅读，单位为 96 DPI 下的磅（pt）。"
+"setting.font.size.help" = "调整字号以便阅读，单位为磅（pt）：macOS 上一磅等于一个逻辑像素，其他平台按 96 DPI 换算。"
 "setting.font.weight.label" = "字重"
 "setting.font.weight.help" = "主字体和备用字体的 CSS 字重。未设置时由系统选择。"
 "setting.font.hinting.label" = "字体微调"

@@ -56,7 +56,7 @@
 "setting.font.family.label" = "フォントファミリー"
 "setting.font.family.help" = "ターミナルの文字に使うインストール済みフォントファミリーを選びます。macOS では、未インストールのファミリーの代わりにシステムの等幅フォントを使います。"
 "setting.font.size.label" = "文字サイズ"
-"setting.font.size.help" = "文字サイズを 96 DPI でのポイント単位で指定します。"
+"setting.font.size.help" = "文字サイズをポイント単位で指定します。macOS では 1 ポイントが 1 論理ピクセル、その他のプラットフォームでは 96 DPI で換算します。"
 "setting.font.weight.label" = "フォントの太さ"
 "setting.font.weight.help" = "メインと代替フォントの CSS ウェイトです。未設定の場合はシステムが選びます。"
 "setting.font.hinting.label" = "ヒンティング"

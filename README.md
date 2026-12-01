@@ -120,7 +120,7 @@ padding-color = "background"
 
 [font]
 family = "JetBrains Mono"
-size = 15.0 # points at 96 DPI
+size = 15.0 # points: 1 px each on macOS, 96 DPI on Linux
 hinting = "light"
 
 [colors]

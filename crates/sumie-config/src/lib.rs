@@ -54,7 +54,11 @@ pub use scroll::Scroll;
 mod shell;
 pub use shell::Shell;
 
-/// Ratio of logical pixels at 96 DPI to typographic points.
+/// Logical pixels per typographic point. macOS draws a point as one logical pixel, as Terminal.app
+/// and Ghostty do there; elsewhere a point is 1/72 inch at 96 DPI.
+#[cfg(target_os = "macos")]
+pub const POINT_TO_PX: f32 = 1.0;
+#[cfg(not(target_os = "macos"))]
 pub const POINT_TO_PX: f32 = 96.0 / 72.0;
 // Match the zoom ceiling; 200 pt stays under sumie-font's 4096 px limit through 15×.
 const MAX_FONT_SIZE: f32 = 200.0;
@@ -236,7 +240,7 @@ pub struct Font {
     /// is not installed falls back to the system monospaced font.
     #[schemars(with = "String", default = "default_family", title = "Family")]
     family: Option<String>,
-    /// Adjust text size for readability, in points at 96 DPI.
+    /// Adjust text size for readability, in points: one logical pixel on macOS, 96 DPI elsewhere.
     #[serde(deserialize_with = "deserialize_size")]
     #[schemars(
         with = "f32",

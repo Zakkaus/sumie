@@ -56,7 +56,7 @@
 "setting.font.family.label" = "字型家族"
 "setting.font.family.help" = "選擇已安裝的字型家族，用於終端機文字。在 macOS 上，未安裝的字型家族會改用系統等寬字型。"
 "setting.font.size.label" = "字級"
-"setting.font.size.help" = "調整文字大小，以 96 DPI 下的點數為單位。"
+"setting.font.size.help" = "調整文字大小，以點數為單位：macOS 上一點等於一個邏輯畫素，其他平台以 96 DPI 換算。"
 "setting.font.weight.label" = "字重"
 "setting.font.weight.help" = "主要與備用字型的 CSS 字重。未設定時，由系統選擇。"
 "setting.font.hinting.label" = "字形微調"

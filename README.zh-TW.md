@@ -159,7 +159,7 @@ sumie 預設使用系統的 `monospace` 字型及 Windows Terminal 的 Campbell 
 
 sumie 只會寫入尚未設定的項目，遇到衝突的快捷鍵會略過，並列出所有略過的行。重複的單值設定、同一索引的色碼或同一按鍵組合的設定，都取最後一筆。`font-family` 則取最後一次清空後指定的第一個字型。`theme` 最先讀取，所以設定檔會蓋過它；絕對路徑直接讀取，名稱則先找 `$XDG_CONFIG_HOME/ghostty/themes`，再找 Ghostty 安裝的主題（macOS 為 `/Applications/Ghostty.app/Contents/Resources/ghostty/themes`，Linux 為 `/usr/share/ghostty/themes`）。找不到的主題和 `light:…,dark:…` 的組合會略過。不讀取引入檔和連續按鍵的快捷鍵。
 
-`size` 以 96 DPI 下的點數為單位。執行 `sumie config show --defaults` 可檢視所有選項與預設值。
+`size` 以點數為單位：macOS 上一點等於一個邏輯畫素，與 Terminal.app 和 Ghostty 相同；Linux 上以 96 DPI 換算。執行 `sumie config show --defaults` 可檢視所有選項與預設值。
 要啟用編輯器自動補全，請在設定目錄執行 `sumie config schema > sumie.schema.json`。
 比對字型時，`SUMIE_FONT`、`SUMIE_FONT_PX`（邏輯畫素）、`SUMIE_FONT_WEIGHT` 和 `SUMIE_FONT_HINTING` 優先於設定檔。
 
