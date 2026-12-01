@@ -13,6 +13,7 @@
 #import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
@@ -41,7 +42,10 @@ static void emit(const char *format, ...) {
     if (n < 0 || (size_t)n >= sizeof line - 1) abort();
     line[n++] = '\n';
     // One write per line, so lines never interleave with the runner's own.
-    if (write(STDOUT_FILENO, line, (size_t)n) != n) abort();
+    ssize_t written = write(STDOUT_FILENO, line, (size_t)n);
+    // The runner is gone and nobody reads: exit without a crash report.
+    if (written < 0 && errno == EPIPE) _exit(1);
+    if (written != n) abort();
 }
 
 static void require(bool condition, const char *reason) {
