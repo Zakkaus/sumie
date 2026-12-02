@@ -193,7 +193,7 @@ fn assert_link_hint(pixels: &[u8], pitch: usize, [left, start]: [usize; 2], w: u
 
 #[test]
 fn color_emoji_keeps_its_palette() {
-    let Some((device, queue)) = super::gpu_device(sumie_render::backends()) else {
+    let Some((_gpu, device, queue)) = super::gpu_device(sumie_render::backends()) else {
         return;
     };
     // Force the reviewed fontconfig match even on systems preferring monochrome emoji.

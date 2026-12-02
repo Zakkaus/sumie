@@ -67,6 +67,8 @@ impl LocalPane {
         set_cursor_defaults(&mut terminal, config.cursor)?;
         terminal.resize_pixels(size.cols, size.rows, cell)?;
         let mouse = mouse::Mouse::new(&terminal, [size.cols, size.rows], cell)?;
+        #[cfg(test)]
+        let _forking = crate::grid_tests::forking();
         Ok(Self {
             terminal,
             encoder: KeyEncoder::new()?,

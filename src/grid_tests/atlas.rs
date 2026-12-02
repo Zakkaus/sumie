@@ -10,7 +10,8 @@ const DEVICE: [u32; 2] = [128, 128];
 /// texture, and the frame that filled it is composed again so no glyph keeps a stale rectangle.
 #[test]
 fn full_atlas_resets_within_the_texture_limit() {
-    let Some((device, queue)) = super::limited_gpu_device(sumie_render::backends(), DEVICE[0])
+    let Some((_gpu, device, queue)) =
+        super::limited_gpu_device(sumie_render::backends(), DEVICE[0])
     else {
         return;
     };
@@ -54,7 +55,7 @@ fn full_atlas_resets_within_the_texture_limit() {
 #[test]
 fn overfull_frame_keeps_fitting_glyphs_and_the_cached_kitty_image() {
     const BUFFER: [u32; 2] = [640, 480];
-    let Some((device, queue)) = super::gpu_device(sumie_render::backends()) else {
+    let Some((_gpu, device, queue)) = super::gpu_device(sumie_render::backends()) else {
         return;
     };
     let config = sumie_config::Config::default();

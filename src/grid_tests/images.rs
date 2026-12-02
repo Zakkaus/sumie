@@ -127,7 +127,7 @@ fn kitty_4k_frame() -> Vec<u8> {
 #[test]
 fn a_4k_kitty_frame_expands_on_the_gpu() {
     const BYTES: u64 = 3840 * 2160 * 3;
-    let Some((device, queue)) = gpu_device(sumie_render::backends()) else {
+    let Some((_gpu, device, queue)) = gpu_device(sumie_render::backends()) else {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
@@ -164,7 +164,7 @@ fn a_4k_kitty_frame_expands_on_the_gpu() {
 
 #[test]
 fn packed_kitty_images_keep_their_own_expansion_parameters() {
-    let Some((device, queue)) = gpu_device(sumie_render::backends()) else {
+    let Some((_gpu, device, queue)) = gpu_device(sumie_render::backends()) else {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
@@ -218,7 +218,7 @@ fn expected_rgba(format: PixelFormat, source: &[u8]) -> Vec<[u8; 4]> {
 /// Several packed images in one frame, a multi-row source with a partial tail row, and a
 /// scratch texture that must be replaced mid-frame while an earlier image still reads the old one.
 fn assert_scratch_growth(backends: wgpu::Backends) {
-    let Some((device, queue)) = gpu_device(backends) else {
+    let Some((_gpu, device, queue)) = gpu_device(backends) else {
         return;
     };
     let words_per_row = device.limits().max_texture_dimension_2d as usize;

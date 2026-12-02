@@ -54,7 +54,7 @@ impl ImageSource for CapImages {
 
 #[test]
 fn gpu_viewers_precede_terminal_images_at_texture_cap() {
-    let Some((device, queue)) = gpu_device(backends()) else {
+    let Some((_gpu, device, queue)) = gpu_device(backends()) else {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
@@ -112,7 +112,7 @@ fn gpu_viewers_precede_terminal_images_at_texture_cap() {
 }
 
 fn check(backend: wgpu::Backends) {
-    let Some((device, queue)) = gpu_device(backend) else {
+    let Some((_gpu, device, queue)) = gpu_device(backend) else {
         return;
     };
     let mut renderer = Renderer::new(&device, &queue);
