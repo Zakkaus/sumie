@@ -259,11 +259,19 @@ impl Model {
     }
 
     fn browse(&mut self, key: Key, page: usize) -> bool {
+        if let Key::Char(ch) = key
+            && let Some(tab) = ch
+                .to_digit(10)
+                .and_then(|n| usize::try_from(n).ok()?.checked_sub(1))
+                .filter(|&tab| tab < self.tabs.len())
+        {
+            self.switch(tab);
+            return true;
+        }
         match key {
             Key::Esc | Key::Char('q') => return false,
             Key::Tab => self.switch((self.tab + 1) % self.tabs.len()),
             Key::BackTab => self.switch((self.tab + self.tabs.len() - 1) % self.tabs.len()),
-            Key::Char(ch @ '1'..='5') => self.switch(ch as usize - '1' as usize),
             Key::Char('/') => {
                 self.mode = Mode::Search {
                     line: Line::default(),

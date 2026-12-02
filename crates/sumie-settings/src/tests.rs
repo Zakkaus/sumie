@@ -364,3 +364,18 @@ fn options_frame() {
         }
     }
 }
+
+#[test]
+fn changed_marker_survives_a_title_wider_than_the_column() {
+    let dir = Scratch::new();
+    let mut editor = model(&dir.file("sumie.toml", "language='en'"));
+    press(&mut editor, [Key::Right, Key::Char('/')]);
+    type_text(&mut editor, "cursor.style");
+    let mut term = Terminal::new(TestBackend::new(24, 16)).unwrap();
+    let buf = term
+        .draw(|f| View::default().draw(&editor, f))
+        .unwrap()
+        .buffer;
+    let marked = (0..16).any(|y| (0..24).any(|x| buf[(x, y)].symbol() == "●"));
+    assert!(marked, "{buf:?}");
+}

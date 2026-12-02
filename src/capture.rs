@@ -55,7 +55,7 @@ impl Options {
                 }
                 _ => {
                     return Err(crate::usage(
-                        "sumie [--working-directory DIR] [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config",
+                        "sumie [--working-directory DIR] [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config {schema | show --defaults}",
                     ));
                 }
             }

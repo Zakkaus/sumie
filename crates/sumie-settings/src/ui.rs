@@ -98,8 +98,7 @@ impl View {
         frame.render_widget(
             Block::new()
                 .borders(Borders::BOTTOM)
-                .border_style(theme.border)
-                .title_bottom(model.locale.text("ui.tabs")),
+                .border_style(theme.border),
             header,
         );
         let divider = Block::new().borders(border).border_style(theme.border);
@@ -145,8 +144,6 @@ impl View {
             .title_bottom(Line::from(page.as_str()).bold());
         if keys.width() + page.width() + 2 <= usize::from(panel.width) {
             block = block.title_bottom(Line::from(keys).right_aligned().dim());
-        } else if matches!(model.mode, Mode::Browse) {
-            block = block.title_bottom(Line::from(model.locale.text("ui.exit")).right_aligned());
         }
         frame.render_widget(block, panel);
     }
@@ -161,8 +158,6 @@ impl View {
             return;
         }
         let mut x = area.x;
-        let active = &model.tabs[model.tab];
-        let active_width = cells(model.locale.text(&active.label).width() + 2);
         for (i, tab) in model.tabs.iter().enumerate() {
             let label = model.locale.text(&tab.label);
             let title = if i == model.tab {
@@ -172,16 +167,13 @@ impl View {
             };
             let width = cells(title.width()).max((area.width / 5).saturating_sub(2));
             let room = area.right() - x;
-            if width + if i < model.tab { active_width + 2 } else { 0 } > room && i != model.tab {
-                continue;
-            }
             let rect = Rect::new(x, area.y, width.min(room), 1);
             let style = if i == model.tab {
                 theme.accent.bold()
             } else {
                 theme.base
             };
-            frame.render_widget(Line::styled(title, style).centered(), rect);
+            frame.render_widget(Line::from(Span::styled(title, style)).centered(), rect);
             self.tabs.push((i, rect));
             x = (rect.right() + 2).min(area.right());
         }
@@ -210,7 +202,7 @@ impl Theme {
         Self {
             base,
             border: base.fg(color(palette[1])),
-            accent: base.fg(color(palette[9])),
+            accent: Style::new().fg(color(palette[9])),
             focus: base.bg(color(selection)),
         }
     }
@@ -231,7 +223,7 @@ fn draw_entry(
     let current = m.value(o);
     let mut title = Line::default();
     if m.changed(o) {
-        title.push_span(Span::styled("* ", Style::new().fg(t.accent.fg.unwrap())));
+        title.push_span(Span::styled("● ", t.accent));
     }
     if matches!(m.mode, Mode::Search { .. }) {
         let tab = &m.tabs[o.info.category as usize];
@@ -246,14 +238,15 @@ fn draw_entry(
     {
         title.push_span(format!(" {}/{}", i + 1, choices.len()));
     }
-    frame.render_widget(title.centered(), name);
+    // A title wider than the column is clipped on the right, so the marker stays visible.
+    let title = if title.width() <= usize::from(name.width) {
+        title.centered()
+    } else {
+        title
+    };
+    frame.render_widget(title, name);
     if focused && let Mode::Edit(line) = &m.mode {
         edit_line(frame, value, line);
-        return;
-    }
-    if focused && matches!(m.mode, Mode::Record) {
-        let prompt = m.locale.text("ui.record-keys");
-        frame.render_widget(Line::from(prompt).centered(), value);
         return;
     }
     let adjustable = matches!(
@@ -262,8 +255,8 @@ fn draw_entry(
     );
     let mut field = value;
     if focused && adjustable {
-        frame.render_widget(Line::from("←").bold(), value);
-        frame.render_widget(Line::from("→").right_aligned().bold(), value);
+        frame.render_widget(Line::from("←".bold()), value);
+        frame.render_widget(Line::from("→".bold()).right_aligned(), value);
         field = value.inner(Margin::new(2, 0));
     }
     frame.render_widget(Line::from(o.display(m.locale, current)).centered(), field);
