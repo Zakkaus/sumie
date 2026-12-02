@@ -114,21 +114,6 @@ impl App {
         }
     }
 
-    /// Ask whether to quit the application; `y` reaches [`WindowOps::quit`].
-    #[cfg(target_os = "macos")]
-    pub(crate) fn ask_quit(&mut self) {
-        if let Some(session) = &mut self.session {
-            session.ask(Confirmation::Quit, self.config.language());
-        }
-    }
-
-    /// Whether this window asks whether to quit.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn asks_quit(&self) -> bool {
-        let session = self.session.as_ref();
-        session.is_some_and(|session| matches!(session.confirmation, Some((Confirmation::Quit, _))))
-    }
-
     /// Apply one window event. Returns whether the window closes.
     pub(crate) fn handle_event<W: WindowOps>(
         &mut self,
@@ -252,6 +237,23 @@ impl App {
         self.hint = super::first_run::hint(self.config.language());
         self.session = Some(session);
         Ok(())
+    }
+}
+
+/// The Quit confirmation touches only the session, not the GPU.
+#[cfg(target_os = "macos")]
+impl<G> App<G> {
+    /// Ask whether to quit the application; `y` reaches [`WindowOps::quit`].
+    pub(crate) fn ask_quit(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.ask(Confirmation::Quit, self.config.language());
+        }
+    }
+
+    /// Whether this window asks whether to quit.
+    pub(crate) fn asks_quit(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| matches!(session.confirmation, Some((Confirmation::Quit, _))))
     }
 }
 

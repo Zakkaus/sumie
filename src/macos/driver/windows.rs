@@ -1,16 +1,19 @@
 //! The process's windows: each event goes to its window, Quit to all of them, and the loop
 //! ends after the last window is gone.
 
-use std::{ops::ControlFlow, path::PathBuf};
+use std::{ops::ControlFlow, path::PathBuf, time::Instant};
 
 use sumie_macos::{
     Bridges, Event, Platform, WindowContext, WindowId,
+    readiness::Readiness,
     termination::{Quit, Termination},
 };
 
-use super::{Driver, Open, Process, SIZE, Start, State, login};
+use super::{Driver, Open, Process, SIZE, Start, State, login, wake_at};
 use crate::{
-    Error, Result, capture,
+    Error, Result,
+    app::App,
+    capture,
     login::Environment,
     macos::window::{ProcessRequest, Shared},
 };
@@ -91,12 +94,14 @@ impl Windows {
         self.started = false;
     }
 
-    /// The open window `id` once its session started.
-    fn session(&mut self, id: WindowId) -> Option<&mut Open> {
+    /// The open window `id` once its session started, and its readiness.
+    fn session(&mut self, id: WindowId) -> Option<(&mut Open, &Readiness)> {
         self.drivers
             .iter_mut()
             .find_map(|(window, driver)| match &mut driver.state {
-                State::Open(open) if *window == id && open.app.is_some() => Some(&mut **open),
+                State::Open(open) if *window == id && open.app.is_some() => {
+                    Some((&mut **open, driver.bridge.readiness()))
+                }
                 _ => None,
             })
     }
@@ -180,12 +185,12 @@ impl Windows {
             return self.drain(context, Quit::Ordinary);
         }
         let target = quit_target(&sessions, self.focused);
-        if let Some(open) = target.and_then(|id| self.session(id)) {
+        if let Some((open, readiness)) = target.and_then(|id| self.session(id)) {
             open.window.platform().raise();
             if let Some(app) = &mut open.app
                 && !app.asks_quit()
             {
-                app.ask_quit();
+                ask_quit(app, readiness)?;
             }
         }
         Ok(self.finish())
@@ -351,6 +356,13 @@ fn quit_target(sessions: &[(WindowId, bool)], focused: Option<WindowId>) -> Opti
     asking.or(focused).or(sessions.last()).map(|(id, _)| *id)
 }
 
+/// Ask whether to quit in a window whose turn already drew and set its wake: wake it now, so
+/// the confirmation shows without waiting for input or output.
+fn ask_quit<G>(app: &mut App<G>, readiness: &Readiness) -> Result<()> {
+    app.ask_quit();
+    wake_at(readiness, Some(Instant::now()))
+}
+
 /// Handle one event with `f`. A panic in it releases every window before it leaves the handler:
 /// winit then ends the loop, and cannot close a window after that. A check build reports the
 /// windows left and exits 101 there, since a panic cannot unwind out of every `AppKit` callback
@@ -390,5 +402,29 @@ mod tests {
         let neither = [(first, false), (second, false)];
         assert_eq!(quit_target(&neither, Some(first)), Some(first));
         assert_eq!(quit_target(&neither, None), Some(second));
+    }
+
+    /// Quit asks after the window's turn drew and set its wake; asking wakes it again at once.
+    #[test]
+    fn asking_to_quit_wakes_the_window() {
+        let (sender, wakes) = std::sync::mpsc::channel();
+        let bridge = sumie_macos::readiness::Bridge::spawn(move || {
+            let _ = sender.send(());
+        })
+        .unwrap();
+        let mut app = App::new(
+            (),
+            capture::Options::default(),
+            sumie_config::Config::default(),
+            None,
+            Environment::new([]).unwrap(),
+        );
+        ask_quit(&mut app, bridge.readiness()).unwrap();
+        assert!(
+            wakes
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .is_ok(),
+            "the confirmation waits for the next event"
+        );
     }
 }
