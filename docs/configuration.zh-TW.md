@@ -68,6 +68,7 @@ background-opacity = 0.8
 
 | 鍵 | 型別 | 預設值 | 說明 |
 | --- | --- | --- | --- |
+| `copy-on-select` | bool | `true` | 放開滑鼠按鍵時，把選取的文字複製到剪貼簿；Linux 上也會寫入 primary selection。設為 `false` 時，只有複製快捷鍵會複製。 |
 | `include` | list of paths | 無 | 在本檔之前讀取的檔案，路徑相對於列出它們的檔案。後引入的檔案會覆蓋先引入的；引入它們的檔案則逐鍵覆蓋所有引入檔。 |
 | `language` | choice: `auto`, `en`, `zh-TW`, `zh-CN`, `ja` | `"auto"` | 設定編輯器與視窗訊息的語言。`auto` 依序讀取 `LC_ALL`、`LC_MESSAGES`、`LANG`，採用第一個非空值，無法辨識時使用英文；中文語系標籤中的 `Hans` 或 `Hant` 優先於地區。 |
 | `minimum-contrast` | number, 1.0–21.0 | `1.1` | 文字的最低 WCAG 對比度。設為 `1.0` 可停用校正。 |
