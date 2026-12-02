@@ -14,6 +14,11 @@ pub(crate) enum Key {
     Delete,
     Backspace,
     Tab,
+    BackTab,
+    Control(u8),
+    WordLeft,
+    WordRight,
+    EraseWord,
     Enter,
     Esc,
     Interrupt,
@@ -40,6 +45,7 @@ impl Decoder {
             (None, b'\t') => Some(Key::Tab),
             (None, b'\r' | b'\n') => Some(Key::Enter),
             (None, 8 | 127) => Some(Key::Backspace),
+            (None, 1 | 5 | 11 | 21) => Some(Key::Control(byte)),
             (None, 0..=31) => None,
             (Some(27), _) => self.escape_byte(byte),
             _ => self.text_byte(byte),
@@ -72,7 +78,12 @@ impl Decoder {
             return if self.recording {
                 Chord::from_terminal(byte.into(), 2).map(Key::Chord)
             } else {
-                None
+                match byte {
+                    127 => Some(Key::EraseWord),
+                    b'b' => Some(Key::WordLeft),
+                    b'f' => Some(Key::WordRight),
+                    _ => None,
+                }
             };
         }
         self.bytes.push(byte);
@@ -80,6 +91,9 @@ impl Decoder {
             return None;
         }
         let key = match self.bytes.as_slice() {
+            b"\x1b[Z" if !self.recording => Key::BackTab,
+            b"\x1b[1;3D" if !self.recording => Key::WordLeft,
+            b"\x1b[1;3C" if !self.recording => Key::WordRight,
             b"\x1b[A" | b"\x1bOA" => Key::Up,
             b"\x1b[B" | b"\x1bOB" => Key::Down,
             b"\x1b[C" | b"\x1bOC" => Key::Right,
@@ -127,7 +141,12 @@ fn sgr_mouse(sequence: &[u8]) -> Option<Key> {
     let (column, row) = coordinates.split_once(';')?;
     let column = column.parse::<usize>().ok()?.checked_sub(1)?;
     let row = row.parse::<usize>().ok()?.checked_sub(1)?;
-    (button.parse::<u8>().ok()? & !0b0001_1100 == 0).then_some(Key::Click { column, row })
+    match button.parse::<u8>().ok()? & !0b0001_1100 {
+        0 => Some(Key::Click { column, row }),
+        64 => Some(Key::Up),
+        65 => Some(Key::Down),
+        _ => None,
+    }
 }
 
 fn reported_chord(sequence: &[u8]) -> Option<Key> {
@@ -195,41 +214,41 @@ impl Line {
 
     /// Update the line and report whether its text (not just its cursor) changed.
     pub(crate) fn key(&mut self, key: Key) -> bool {
-        let prev = || {
-            self.text[..self.cursor]
+        let old = self.cursor;
+        let (before, after) = self.text.split_at(old);
+        self.cursor = match key {
+            Key::Home | Key::Control(1 | 21) => 0,
+            Key::End | Key::Control(5 | 11) => self.text.len(),
+            Key::Left | Key::Backspace => before
                 .grapheme_indices(true)
                 .next_back()
-                .map_or(0, |(at, _)| at)
-        };
-        let next = || {
-            self.cursor
-                + self.text[self.cursor..]
-                    .graphemes(true)
+                .map_or(0, |(i, _)| i),
+            Key::Right | Key::Delete => old + after.graphemes(true).next().map_or(0, str::len),
+            Key::WordLeft | Key::EraseWord => before
+                .unicode_word_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i),
+            Key::WordRight => {
+                old + after
+                    .unicode_word_indices()
                     .next()
-                    .map_or(0, str::len)
-        };
-        match key {
-            Key::Left => self.cursor = prev(),
-            Key::Right => self.cursor = next(),
-            Key::Home => self.cursor = 0,
-            Key::End => self.cursor = self.text.len(),
+                    .map_or(after.len(), |(i, w)| i + w.len())
+            }
             Key::Char(ch) if !ch.is_control() => {
-                self.text.insert(self.cursor, ch);
+                self.text.insert(old, ch);
                 self.cursor += ch.len_utf8();
                 return true;
             }
-            Key::Backspace if self.cursor != 0 => {
-                let start = prev();
-                self.text.drain(start..self.cursor);
-                self.cursor = start;
-                return true;
-            }
-            Key::Delete if self.cursor < self.text.len() => {
-                let end = next();
-                self.text.drain(self.cursor..end);
-                return true;
-            }
-            _ => {}
+            _ => return false,
+        };
+        if matches!(
+            key,
+            Key::Backspace | Key::Delete | Key::EraseWord | Key::Control(11 | 21)
+        ) && old != self.cursor
+        {
+            self.text.drain(old.min(self.cursor)..old.max(self.cursor));
+            self.cursor = old.min(self.cursor);
+            return true;
         }
         false
     }

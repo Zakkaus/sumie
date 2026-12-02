@@ -38,6 +38,8 @@ nix = { version = "0.32.0", default-features = false, features = ["event"] }
 png = "0.18.1"
 pollster = "1.0.3"
 pty-process = { version = "0.5.4", default-features = false }
+ratatui-core = { version = "=0.1.2", default-features = false, features = ["std"] }
+ratatui-widgets = { version = "=0.3.2", default-features = false, features = ["std"] }
 raw-window-handle = "0.6.2"
 rustix = { version = "1.1.6", features = ["event", "fs", "pipe", "process", "termios"] }
 # preserve_order keeps schema properties in declaration order for the settings editor.
@@ -61,6 +63,7 @@ zeno = "0.3.3"
 
 [dependencies]
 sumie-config = { path = "crates/sumie-config" }
+sumie-locale = { path = "crates/sumie-locale" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 png.workspace = true
@@ -68,7 +71,6 @@ pollster.workspace = true
 rustix = { workspace = true, features = ["time"] }
 sumie-core = { path = "crates/sumie-core" }
 sumie-font = { path = "crates/sumie-font" }
-sumie-locale = { path = "crates/sumie-locale" }
 sumie-pty = { path = "crates/sumie-pty" }
 sumie-render = { path = "crates/sumie-render" }
 sumie-settings = { path = "crates/sumie-settings" }

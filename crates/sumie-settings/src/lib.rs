@@ -5,8 +5,8 @@
 
 mod input;
 mod model;
-mod screen;
 mod terminal;
+mod ui;
 mod value;
 
 use std::{error::Error, io::IsTerminal as _};
@@ -24,11 +24,12 @@ use crate::model::Model;
 /// terminal error that ended the session.
 pub fn run() -> Result<(), Box<dyn Error>> {
     let auto = Locale::from_language(Language::Auto);
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err(auto.text("ui.no-terminal").into());
-    }
     let main = user_config_path().ok_or_else(|| auto.text("ui.no-config-path"))?;
-    Ok(terminal::run(&mut Model::new(main))?)
+    let mut model = Model::new(main);
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err(model.locale.text("ui.no-terminal").into());
+    }
+    Ok(terminal::run(&mut model)?)
 }
 
 #[cfg(test)]

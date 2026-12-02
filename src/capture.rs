@@ -53,7 +53,11 @@ impl Options {
                     options.screenshot =
                         Some(args.next().ok_or("--screenshot requires a path")?.into());
                 }
-                _ => return Err("usage: sumie [--working-directory DIR] [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config {schema | show --defaults}".into()),
+                _ => {
+                    return Err(crate::usage(
+                        "sumie [--working-directory DIR] [--exit-after-frames N [--screenshot PATH]] | sumie --version | sumie config",
+                    ));
+                }
             }
         }
         if options.screenshot.is_some() && options.frames.is_none() {

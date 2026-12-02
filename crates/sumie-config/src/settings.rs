@@ -18,20 +18,16 @@ pub enum Category {
     Colors,
     Behavior,
     Keybinds,
-    Links,
-    InputMethod,
 }
 
 impl Category {
     /// Tabs in display order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 5] = [
         Self::Appearance,
         Self::Font,
         Self::Colors,
         Self::Behavior,
         Self::Keybinds,
-        Self::Links,
-        Self::InputMethod,
     ];
 
     /// Stable identifier used in the schema and in translation keys.
@@ -43,8 +39,6 @@ impl Category {
             Self::Colors => "colors",
             Self::Behavior => "behavior",
             Self::Keybinds => "keybinds",
-            Self::Links => "links",
-            Self::InputMethod => "input-method",
         }
     }
 }
@@ -65,12 +59,15 @@ pub enum Kind {
     Integer {
         min: Option<i64>,
         max: Option<i64>,
+        /// Arrow increment, or `None` for doubling and halving.
+        increment: Option<i64>,
     },
     /// A floating-point setting. Bounds come from the schema; the loader validates writes.
     Number {
         min: Option<f64>,
         max: Option<f64>,
         exclusive_min: bool,
+        increment: f64,
     },
     Text,
     /// A `#rrggbb` color.
@@ -224,11 +221,17 @@ fn kind(path: &str, leaf: &Value) -> Kind {
         Some("integer") => Kind::Integer {
             min: leaf["minimum"].as_i64(),
             max: leaf["maximum"].as_i64(),
+            increment: match leaf.get("x-sumie-step") {
+                None => Some(1),
+                Some(step) if step == "double" => None,
+                Some(step) => Some(step.as_i64().expect("integer increment")),
+            },
         },
         Some("number") => Kind::Number {
             min: bound("minimum").or_else(|| bound("exclusiveMinimum")),
             max: bound("maximum"),
             exclusive_min: leaf.get("exclusiveMinimum").is_some(),
+            increment: bound("x-sumie-step").unwrap_or(0.1),
         },
         Some("string") if leaf.get("pattern").is_some() => Kind::Color,
         Some("string") => Kind::Text,
@@ -346,7 +349,7 @@ mod tests {
                 .count()
         };
         let counts = Category::ALL.map(count);
-        assert_eq!(counts, [9, 4, 7, 9, sumie_core::BINDINGS.len(), 0, 0]);
+        assert_eq!(counts, [9, 4, 7, 9, sumie_core::BINDINGS.len()]);
     }
 
     #[test]
@@ -358,6 +361,7 @@ mod tests {
             Kind::Number {
                 min: Some(0.0),
                 max: Some(200.0),
+                increment: 0.5,
                 exclusive_min: true
             }
         );
@@ -365,6 +369,7 @@ mod tests {
             find("font.weight").kind,
             Kind::Integer {
                 min: Some(100),
+                increment: Some(100),
                 max: Some(900)
             }
         );
@@ -464,6 +469,7 @@ mod tests {
             info.kind,
             Kind::Integer {
                 min: Some(1),
+                increment: Some(1),
                 max: Some(255)
             }
         );

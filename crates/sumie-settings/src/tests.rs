@@ -12,8 +12,9 @@ use sumie_config::{CursorStyle, load};
 use crate::{
     input::{Decoder, Key},
     model::{Mode, Model},
-    screen::{Layout, Screen},
+    ui::View,
 };
+use ratatui_core::{backend::TestBackend, terminal::Terminal};
 
 /// Held exclusively while a test spawns a child. A save's lock on its directory is shared with
 /// a child forked before it closes and stays held until that child's exec, so a save beside a
@@ -62,6 +63,9 @@ fn press(model: &mut Model, keys: impl IntoIterator<Item = Key>) {
 fn type_text(model: &mut Model, text: &str) {
     press(model, text.chars().map(Key::Char));
 }
+fn feed(model: &mut Model, decoder: &mut Decoder, bytes: &[u8]) {
+    press(model, bytes.iter().filter_map(|&b| decoder.push(b)));
+}
 
 fn selected(model: &Model) -> &str {
     &model.options[model.current().unwrap()].info.path
@@ -87,8 +91,9 @@ fn changes_write_immediately_to_the_defining_file() {
     press(&mut model, [Key::Char('2'), Key::Down, Key::Right]);
     assert_eq!(
         fs::read_to_string(&later).unwrap(),
-        "# Keep this\n[font]\nsize = 13.1 # points\nfamily = 'Fixed'\n"
+        "# Keep this\n[font]\nsize = 13.5 # points\nfamily = 'Fixed'\n"
     );
+    assert!(model.notice().unwrap().contains(later.to_str().unwrap()));
     assert_eq!(
         fs::read_to_string(&earlier).unwrap(),
         "[font]\nsize = 12.0\n"
@@ -120,29 +125,13 @@ fn browse_and_search_handle_pages_and_committed_utf8() {
     let mut model = model(&main);
     press(&mut model, [Key::Tab, Key::PageDown]);
     assert_eq!(selected(&model), "font.weight");
-    press(
-        &mut model,
-        [
-            Key::PageUp,
-            Key::Char('j'),
-            Key::Char('k'),
-            Key::Char('6'),
-            Key::Char('7'),
-        ],
-    );
+    press(&mut model, [Key::PageUp, Key::Char('j'), Key::Char('k')]);
     assert_eq!(selected(&model), "font.family");
-    let mut decoder = Decoder::default();
-    for chunk in [
-        b"/\xe6".as_slice(),
-        b"\xb8\xb8\xe6\xa8",
-        b"\x99\xe9\x96\x83\xe7\x88\x8d",
-        b"\r",
-    ] {
-        press(
-            &mut model,
-            chunk.iter().filter_map(|&byte| decoder.push(byte)),
-        );
-    }
+    feed(
+        &mut model,
+        &mut Decoder::default(),
+        "/游標閃爍\r".as_bytes(),
+    );
     assert_eq!(selected(&model), "cursor.blink");
     press(&mut model, [Key::Char('h')]);
     assert!(!load(&main).unwrap().cursor.blink());
@@ -158,18 +147,15 @@ fn typed_values_are_validated_and_foreign_saves_are_not_overwritten() {
     let mut model = model(&main);
     press(
         &mut model,
-        [
-            Key::Char('2'),
-            Key::Down,
-            Key::Enter,
-            Key::Backspace,
-            Key::Backspace,
-        ],
+        [Key::Char('2'), Key::Down, Key::Enter, Key::Control(21)],
     );
     type_text(&mut model, "-1");
     press(&mut model, [Key::Enter]);
     assert!(matches!(model.mode, Mode::Edit(_)));
-    assert_eq!(model.notice().as_deref(), Some("Expected: Number · > 0"));
+    assert_eq!(
+        model.notice().as_deref(),
+        Some("Expected: Number · > 0, ≤ 200")
+    );
     assert_font_size(&main, 16.0);
     fs::write(&main, "language = 'en'\n[font]\nsize = 18.0\n").unwrap();
     press(&mut model, [Key::Backspace, Key::Backspace]);
@@ -268,26 +254,15 @@ fn shortcut_recording_writes_to_the_defining_file() {
     press(&mut editor, [Key::Char('5'), Key::Enter]);
     assert_eq!(selected(&editor), "keybinds.copy");
     decoder.recording = true;
-    press(
-        &mut editor,
-        b"\x1b[120;7:3u\x1b[120;7:2u"
-            .iter()
-            .filter_map(|&byte| decoder.push(byte)),
-    );
+    feed(&mut editor, &mut decoder, b"\x1b[120;7:3u\x1b[120;7:2u");
     assert_eq!(fs::read_to_string(&included).unwrap(), initial);
     #[cfg(target_os = "linux")]
     {
-        press(
-            &mut editor,
-            b"\x1b[107;9u".iter().filter_map(|&byte| decoder.push(byte)),
-        );
+        feed(&mut editor, &mut decoder, b"\x1b[107;9u");
         assert_eq!(fs::read_to_string(&included).unwrap(), initial);
         assert!(matches!(editor.mode, Mode::Record));
     }
-    press(
-        &mut editor,
-        b"\x1b[120;7u".iter().filter_map(|&byte| decoder.push(byte)),
-    );
+    feed(&mut editor, &mut decoder, b"\x1b[120;7u");
     let config = load(&main).unwrap();
     assert_eq!(
         config.keybinds.overrides().collect::<Vec<_>>(),
@@ -312,33 +287,18 @@ fn shortcut_conflict_names_the_other_action_and_can_be_cancelled() {
     press(&mut editor, [Key::Char('5'), Key::Enter]);
     let mut decoder = Decoder::default();
     decoder.recording = true;
-    press(
-        &mut editor,
-        b"\x1b[1;3P".iter().filter_map(|&byte| decoder.push(byte)),
-    );
-    let modifier = if cfg!(target_os = "macos") {
-        "Option"
+    feed(&mut editor, &mut decoder, b"\x1b[1;3P");
+    let chord = if cfg!(target_os = "macos") {
+        "⌥F1"
     } else {
-        "Alt"
+        "Alt+F1"
     };
     assert_eq!(
         editor.notice().unwrap(),
-        format!("Paste already uses {modifier}+F1.")
-    );
-    let mut screen = Screen::default();
-    let layout = Layout::new(&editor, 42, 8);
-    screen.render(&editor, 42, 8, &layout);
-    assert!(
-        screen
-            .rows
-            .iter()
-            .any(|row| row == &format!("Paste already uses {modifier}+F1."))
+        format!("Paste already uses {chord}.")
     );
     assert_eq!(fs::read_to_string(&main).unwrap(), initial);
-    press(
-        &mut editor,
-        b"\x1b[27u".iter().filter_map(|&byte| decoder.push(byte)),
-    );
+    feed(&mut editor, &mut decoder, b"\x1b[27u");
     assert!(matches!(editor.mode, Mode::Browse));
     assert!(editor.notice().is_none());
 }
@@ -348,19 +308,19 @@ fn mouse_clicks_select_then_edit() {
     let dir = Scratch::new();
     let main = dir.file("sumie.toml", "language = 'en'\n[font]\nsize = 15.0\n");
     let mut editor = model(&main);
-    let mut decoder = Decoder::default();
-    let mut mouse = |editor: &mut Model, report: &[u8]| {
-        for key in report.iter().filter_map(|&byte| decoder.push(byte)) {
-            assert!(Layout::new(editor, 40, 8).mouse(editor, 40, key));
-        }
+    let mut view = View::default();
+    let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    let mut click = |editor: &mut Model, x, y| {
+        term.draw(|f| view.draw(editor, f)).unwrap();
+        assert!(view.key(editor, Key::Click { column: x, row: y }));
     };
-    mouse(&mut editor, b"\x1b[<0;10;1M");
-    mouse(&mut editor, b"\x1b[<0;1;7M"); // Help, not the list.
+    click(&mut editor, 33, 4);
+    click(&mut editor, 60, 9);
     assert_eq!(selected(&editor), "font.family");
-    mouse(&mut editor, b"\x1b[<0;1;3M\x1b[<0;1;3m");
+    click(&mut editor, 15, 8);
     assert_eq!(selected(&editor), "font.size");
     assert!(matches!(editor.mode, Mode::Browse));
-    mouse(&mut editor, b"\x1b[<0;1;3M");
+    click(&mut editor, 15, 9);
     press(&mut editor, [Key::Backspace, Key::Char('6'), Key::Enter]);
     assert_font_size(&main, 16.0);
 }
@@ -375,74 +335,32 @@ fn disabling_vim_keys_leaves_arrow_keys_active() {
     press(&mut editor, [Key::Down, Key::Char('l')]);
     assert_font_size(&path, 15.0);
     press(&mut editor, [Key::Right]);
-    assert_font_size(&path, 15.1);
+    assert_font_size(&path, 15.5);
 }
 
 #[test]
-fn two_rows_show_the_selected_setting() {
+fn options_frame() {
     let dir = Scratch::new();
-    let main = dir.file("sumie.toml", "language = 'en'\n[font]\nsize = 16.0\n");
-    let mut model = model(&main);
-    press(&mut model, [Key::Char('2'), Key::Down]);
-    let mut screen = Screen::default();
-    for width in [40, 100] {
-        let layout = Layout::new(&model, width, 2);
-        screen.render(&model, width, 2, &layout);
-        let selected = &screen.rows[1];
-        assert!(
-            selected.starts_with(">* Size ") && selected.contains(" 16"),
-            "{selected:?}"
-        );
-    }
-
-    press(&mut model, [Key::Enter, Key::Backspace, Key::Char('7')]);
-    let layout = Layout::new(&model, 40, 2);
-    screen.render(&model, 40, 2, &layout);
-    assert!(screen.rows[1].starts_with(">* Size "), "{:?}", screen.rows);
-    assert_eq!(screen.rows[0], "Size: 17");
-    press(&mut model, [Key::Enter]);
-    assert_font_size(&main, 17.0);
-}
-
-#[test]
-fn render_wide_in_en_and_narrow_in_zh_tw() {
-    use unicode_width::UnicodeWidthStr as _;
-
-    let dir = Scratch::new();
-    for (language, width, expected) in [("en", 100, EN_WIDE), ("zh-TW", 40, ZH_NARROW)] {
-        let main = dir.file(
-            "sumie.toml",
-            &format!("language = '{language}'\n[font]\nfamily = '甲乙丙丁戊己庚辛壬癸'\n"),
-        );
-        let mut model = model(&main);
-        press(&mut model, [Key::Char('2')]);
-        let mut screen = Screen::default();
-        let layout = Layout::new(&model, width, 8);
-        screen.render(&model, width, 8, &layout);
-        assert!(screen.rows.iter().all(|row| row.width() <= width));
-        assert_eq!(
-            screen.rows.join("\n"),
-            expected,
-            "{language} at {width} columns"
-        );
+    for (lang, tab, value) in [("en", "[Appearance]", "Block"), ("zh-TW", "[外觀]", "方塊")] {
+        let editor = model(&dir.file("sumie.toml", &format!("language='{lang}'")));
+        for (w, h) in [(100, 30), (80, 24)] {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            let frame = term.draw(|f| View::default().draw(&editor, f)).unwrap();
+            let buf = frame.buffer;
+            let row = |y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>();
+            let top = (0..h).find(|&y| row(y).contains('╭')).unwrap();
+            assert!(row(top).replace(' ', "").contains(tab));
+            assert!(row(top).contains('╮'));
+            let y = top + 3;
+            let x = (0..w).find(|&x| buf[(x, y)].symbol() == "←").unwrap();
+            assert_ne!(buf[(x, y)].bg, buf[(x, y + 2)].bg, "focus background");
+            assert!(row(y).replace(' ', "").contains(&format!("←{value}→")));
+            assert!(row(top + 2).contains('│'));
+            assert!((top + 2..h).any(|y| row(y).contains("cursor.style")));
+            assert!((top..h).any(|y| {
+                let r = row(y);
+                r.contains('╰') && r.contains("1/1") && r.contains('╯')
+            }));
+        }
     }
 }
-
-const EN_WIDE: &str = concat!(
-    "1 Appearance        2 [Font]            3 Colors            4 Behavior          5 Shortcuts\n",
-    ">* Family                   甲乙丙丁戊己庚辛壬癸   Choose a different installed font family for the…\n",
-    "   Size                     15                     Default: monospace\n",
-    "   Weight                   Automatic              Allowed: Text\n",
-    "   Hinting                  Light\n\n\n",
-    "↑↓ Select  ←→ Change  Enter Edit  / Search  r Reset  Esc Quit",
-);
-const ZH_NARROW: &str = concat!(
-    "1 外觀  2 [字…  3 配色  4 行為  5 快捷鍵\n",
-    ">* 字型家族             甲乙丙丁戊己庚…\n",
-    "   字級                 15\n",
-    "   字重                 自動\n",
-    "選擇已安裝的字型家族，用於終端機文字。…\n",
-    "預設值: monospace\n",
-    "可用值: 文字\n",
-    "↑↓ 選取  ←→ 修改  Enter 編輯  / 搜尋  r…",
-);

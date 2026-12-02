@@ -9,11 +9,15 @@ pub struct Cursor {
     #[schemars(
         with = "CursorStyle",
         default = "CursorStyle::default",
-        title = "Style"
+        title = "Cursor style"
     )]
     style: Option<CursorStyle>,
     /// Blink while the window is focused.
-    #[schemars(with = "bool", default = "default_cursor_blink", title = "Blink")]
+    #[schemars(
+        with = "bool",
+        default = "default_cursor_blink",
+        title = "Cursor blink"
+    )]
     blink: Option<bool>,
 }
 

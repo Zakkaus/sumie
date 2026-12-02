@@ -12,13 +12,13 @@ pub enum Language {
     #[schemars(title = "English")]
     En,
     #[serde(rename = "zh-TW")]
-    #[schemars(title = "Traditional Chinese")]
+    #[schemars(title = "繁體中文")]
     ZhTw,
     #[serde(rename = "zh-CN")]
-    #[schemars(title = "Simplified Chinese")]
+    #[schemars(title = "简体中文")]
     ZhCn,
     #[serde(rename = "ja")]
-    #[schemars(title = "Japanese")]
+    #[schemars(title = "日本語")]
     Ja,
 }
 

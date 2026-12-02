@@ -18,7 +18,7 @@ The first window then names the file on its top row, with the chord that opens t
 settings editor:
 
 ```text
-Settings: ~/.config/sumie/sumie.toml · Cmd+, opens the settings editor
+Settings: ~/.config/sumie/sumie.toml · ⌘, opens the settings editor
 ```
 
 sumie never replaces an existing file, even an empty one or a symlink to a missing target.
@@ -56,8 +56,8 @@ background-opacity = 0.8
 
 ### The settings editor
 
-Use Tab or 1–5 to switch categories and ↑/↓ to select an option. Click a row to select it and
-click it again to edit. Use ←/→ or Enter to edit an option, `/` to search, and `r` to remove
+The left column shows each setting above its value. An asterisk marks a non-default value. The description shows the TOML key, default and allowed values.
+Use Tab, Shift+Tab or 1–5 to switch categories. Select with ↑/↓ or the wheel; PgUp/PgDn move a page. Click once to select and again to edit. Use ←/→ to change a value or Enter to edit inline. Press `/` to search all categories by label, description or TOML key, and `r` to remove
 the selected override and reveal the value from a lower-priority include or the built-in
 default. Press Esc or `q` to quit. Set `settings-vim-keys = false` to disable the `h`, `j`,
 `k` and `l` controls.

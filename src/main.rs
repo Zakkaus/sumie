@@ -112,7 +112,9 @@ fn run() -> Result<()> {
             }
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Some("import") => config_import::run(args),
-            _ => Err("usage: sumie config [schema | show --defaults | import ghostty]".into()),
+            _ => Err(usage(
+                "sumie config [schema | show --defaults | import ghostty]",
+            )),
         };
     }
 
@@ -120,6 +122,17 @@ fn run() -> Result<()> {
     return run_app(args);
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     Ok(())
+}
+
+fn usage(command: &str) -> Error {
+    let language = sumie_config::user_config_path()
+        .and_then(|path| sumie_config::load(&path).ok())
+        .map(|config| config.language())
+        .unwrap_or_default();
+    sumie_locale::Locale::from_language(language)
+        .text("cli.usage")
+        .replace("{command}", command)
+        .into()
 }
 
 #[cfg(target_os = "linux")]

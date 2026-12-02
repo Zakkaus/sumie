@@ -161,23 +161,38 @@ impl Chord {
     }
 
     fn format(self, out: &mut impl fmt::Write, platform: Option<Platform>) -> fmt::Result {
-        let (alt, super_key, enter) = if platform == Some(Platform::MacOS) {
-            ("Option", "Cmd", "Return")
-        } else {
-            ("Alt", "Super", "Enter")
-        };
-        for (bit, name) in [
-            (CTRL, "Ctrl"),
-            (ALT, alt),
-            (SHIFT, "Shift"),
-            (SUPER, super_key),
+        let mac = platform == Some(Platform::MacOS);
+        for (bit, ascii, glyph) in [
+            (CTRL, "Ctrl+", "⌃"),
+            (ALT, "Alt+", "⌥"),
+            (SHIFT, "Shift+", "⇧"),
+            (SUPER, "Super+", "⌘"),
         ] {
             if self.mods & bit != 0 {
-                write!(out, "{name}+")?;
+                out.write_str(if mac { glyph } else { ascii })?;
             }
         }
         if let Some(&(_, name, _)) = NAMED.iter().find(|&&(key, _, _)| key == self.key) {
-            out.write_str(if self.key == 13 { enter } else { name })
+            out.write_str(if mac {
+                match name {
+                    "Enter" => "↩",
+                    "Tab" => "⇥",
+                    "Left" => "←",
+                    "Right" => "→",
+                    "Up" => "↑",
+                    "Down" => "↓",
+                    "Backspace" => "⌫",
+                    "Delete" => "⌦",
+                    "Home" => "↖",
+                    "End" => "↘",
+                    "PageUp" => "⇞",
+                    "PageDown" => "⇟",
+                    "Space" => "␣",
+                    _ => name,
+                }
+            } else {
+                name
+            })
         } else if self.key == u32::from(b'+') {
             out.write_str(if platform.is_some() { "+" } else { "Plus" })
         } else {

@@ -12,7 +12,6 @@ use crate::{
 };
 
 pub(crate) struct Tab {
-    pub(crate) digit: usize,
     pub(crate) label: String,
     options: Vec<usize>,
 }
@@ -29,28 +28,21 @@ pub(crate) enum Mode {
     Record,
 }
 
-impl Mode {
-    pub(crate) fn line(&self) -> Option<&Line> {
-        match self {
-            Self::Browse | Self::Record => None,
-            Self::Edit(line) | Self::Search { line, .. } => Some(line),
-        }
-    }
-}
-
 enum Notice {
     Message(&'static str),
+    Saved(PathBuf),
     Allowed(usize),
     BindingConflict { chord: Chord, option: usize },
 }
 
 pub(crate) struct Model {
-    main: PathBuf,
+    pub(crate) main: PathBuf,
+    pub(crate) colors: sumie_config::Colors,
     values: EditValues,
     invalid_config: bool,
     pub(crate) locale: Locale,
     pub(crate) options: Vec<OptionInfo>,
-    pub(crate) tabs: Vec<Tab>,
+    pub(crate) tabs: [Tab; Category::ALL.len()],
     pub(crate) tab: usize,
     pub(crate) selected: usize,
     pub(crate) mode: Mode,
@@ -63,25 +55,18 @@ pub(crate) struct Model {
 impl Model {
     pub(crate) fn new(main: PathBuf) -> Self {
         let options: Vec<_> = settings().into_iter().map(OptionInfo::new).collect();
-        let tabs = Category::ALL
-            .into_iter()
-            .enumerate()
-            .filter_map(|(index, category)| {
-                let options: Vec<_> = options
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, option)| (option.info.category == category).then_some(i))
-                    .collect();
-                (!options.is_empty()).then(|| Tab {
-                    label: format!("tab.{}", category.id()),
-                    digit: index + 1,
-                    options,
-                })
-            })
-            .collect();
+        let tabs = Category::ALL.map(|category| Tab {
+            label: format!("tab.{}", category.id()),
+            options: options
+                .iter()
+                .enumerate()
+                .filter_map(|(i, option)| (option.info.category == category).then_some(i))
+                .collect(),
+        });
         let mut model = Self {
             main,
             values: EditValues::default(),
+            colors: sumie_config::Colors::default(),
             invalid_config: false,
             locale: Locale::En,
             options,
@@ -107,40 +92,37 @@ impl Model {
             .and_then(|value| value.try_into().ok())
             .unwrap_or_default();
         self.locale = Locale::from_language(language);
-        self.invalid_config = load(&self.main).is_err();
-        let vim_keys = self
-            .options
-            .iter()
-            .find(|option| option.info.path == "settings-vim-keys")
-            .expect("Vim key setting is in the schema");
+        let config = load(&self.main);
+        self.invalid_config = config.is_err();
+        self.colors = config.unwrap_or_default().colors;
         self.vim_keys = self
-            .value(vim_keys)
+            .values
+            .get("settings-vim-keys")
             .and_then(Value::as_bool)
-            .or_else(|| vim_keys.default.as_ref().and_then(Value::as_bool))
-            .expect("Vim key setting has a boolean default");
+            .unwrap_or(true);
     }
 
     pub(crate) fn notice(&self) -> Option<Cow<'static, str>> {
         let locale = self.locale;
-        match self.error {
-            Some(Notice::Message(key)) => Some(locale.text(key).into()),
-            Some(Notice::Allowed(index)) => Some(
-                locale
-                    .text("ui.expected")
-                    .replace("{value}", &self.options[index].allowed(locale))
-                    .into(),
-            ),
-            Some(Notice::BindingConflict { chord, option }) => Some(
-                locale
-                    .text("ui.binding-conflict")
-                    .replace("{chord}", &chord.display(Platform::current()))
-                    .replace("{action}", self.options[option].label(locale))
-                    .into(),
-            ),
-            None => self
-                .invalid_config
-                .then(|| locale.text("ui.config-error").into()),
-        }
+        let text = match self.error.as_ref() {
+            Some(Notice::Saved(path)) => locale
+                .text("ui.saved")
+                .replace("{path}", &path.to_string_lossy()),
+            Some(Notice::Message(key)) => return Some(locale.text(key).into()),
+            Some(Notice::Allowed(i)) => locale
+                .text("ui.expected")
+                .replace("{value}", &self.options[*i].allowed(locale)),
+            Some(Notice::BindingConflict { chord, option }) => locale
+                .text("ui.binding-conflict")
+                .replace("{chord}", &chord.display(Platform::current()))
+                .replace("{action}", self.options[*option].label(locale)),
+            None => {
+                return self
+                    .invalid_config
+                    .then(|| locale.text("ui.config-error").into());
+            }
+        };
+        Some(text.into())
     }
 
     pub(crate) fn visible(&self) -> &[usize] {
@@ -172,11 +154,6 @@ impl Model {
 
     pub(crate) fn changed(&self, option: &OptionInfo) -> bool {
         !same(self.value(option), self.default(option))
-    }
-
-    /// The list scrolls a page at a time, so the first row follows from the selection.
-    pub(crate) fn first_row(&self, page: usize) -> usize {
-        self.selected - self.selected % page
     }
 
     pub(crate) fn click_tab(&mut self, tab: usize) {
@@ -251,42 +228,32 @@ impl Model {
     /// Return false when the session should exit.
     pub(crate) fn key(&mut self, key: Key, page: usize) -> bool {
         self.clicked = None;
-        match &mut self.mode {
-            Mode::Edit(line) => match key {
-                Key::Esc => {
-                    self.mode = Mode::Browse;
+        match (&mut self.mode, key) {
+            (Mode::Browse, _) => return self.browse(key, page),
+            (Mode::Search { prior, .. }, Key::Esc) => {
+                self.selected = *prior;
+                self.mode = Mode::Browse;
+            }
+            (_, Key::Esc) => {
+                self.mode = Mode::Browse;
+                self.error = None;
+            }
+            (Mode::Edit(_), Key::Enter) => self.submit(),
+            (Mode::Search { .. }, Key::Enter) => self.accept_match(),
+            (Mode::Record, Key::Chord(chord)) => self.record(chord),
+            (Mode::Record, _) => self.error = Some(Notice::Message("ui.unbindable")),
+            (Mode::Edit(line), _) => {
+                if line.key(key) {
                     self.error = None;
                 }
-                Key::Enter => self.submit(),
-                _ => {
-                    if line.key(key) {
-                        self.error = None;
-                    }
+            }
+            (Mode::Search { line, .. }, _) => {
+                if line.key(key) {
+                    self.update_matches();
+                } else {
+                    self.navigate(key, page);
                 }
-            },
-            Mode::Search { line, prior } => match key {
-                Key::Esc => {
-                    self.selected = *prior;
-                    self.mode = Mode::Browse;
-                }
-                Key::Enter => self.accept_match(),
-                _ => {
-                    if line.key(key) {
-                        self.update_matches();
-                    } else {
-                        self.navigate(key, page);
-                    }
-                }
-            },
-            Mode::Record => match key {
-                Key::Esc => {
-                    self.mode = Mode::Browse;
-                    self.error = None;
-                }
-                Key::Chord(chord) => self.record(chord),
-                _ => self.error = Some(Notice::Message("ui.unbindable")),
-            },
-            Mode::Browse => return self.browse(key, page),
+            }
         }
         true
     }
@@ -295,12 +262,8 @@ impl Model {
         match key {
             Key::Esc | Key::Char('q') => return false,
             Key::Tab => self.switch((self.tab + 1) % self.tabs.len()),
-            Key::Char(ch @ '1'..='7') => {
-                let digit = "01234567".find(ch).expect("digit from match");
-                if let Some(tab) = self.tabs.iter().position(|tab| tab.digit == digit) {
-                    self.switch(tab);
-                }
-            }
+            Key::BackTab => self.switch((self.tab + self.tabs.len() - 1) % self.tabs.len()),
+            Key::Char(ch @ '1'..='5') => self.switch(ch as usize - '1' as usize),
             Key::Char('/') => {
                 self.mode = Mode::Search {
                     line: Line::default(),
@@ -353,6 +316,7 @@ impl Model {
                 .enumerate()
                 .filter_map(|(index, option)| {
                     (query.is_empty()
+                        || option.info.path.contains(&query)
                         || option.label(self.locale).to_lowercase().contains(&query)
                         || option.help(self.locale).to_lowercase().contains(&query))
                     .then_some(index)
@@ -363,17 +327,10 @@ impl Model {
 
     fn accept_match(&mut self) {
         let Some(index) = self.current() else { return };
-        if let Some((tab, selected)) = self.tabs.iter().enumerate().find_map(|(tab, entry)| {
-            entry
-                .options
-                .iter()
-                .position(|&option| option == index)
-                .map(|selected| (tab, selected))
-        }) {
-            self.tab = tab;
-            self.selected = selected;
-            self.mode = Mode::Browse;
-        }
+        let category = self.options[index].info.category;
+        self.tab = Category::ALL.iter().position(|&c| c == category).unwrap();
+        self.mode = Mode::Browse;
+        self.selected = self.visible().iter().position(|&i| i == index).unwrap();
     }
 
     fn step(&mut self, right: bool) {
@@ -394,7 +351,12 @@ impl Model {
         {
             let result = save(&self.main, source, key, None);
             self.reload();
-            self.error = result.err().map(|error| self.write_error(index, &error));
+            self.error = Some(match result {
+                Ok(saved) => Notice::Saved(saved.path),
+                Err(error) => self.write_error(index, &error),
+            });
+        } else {
+            self.error = Some(Notice::Message("ui.already-default"));
         }
     }
 
@@ -422,13 +384,12 @@ impl Model {
             return false;
         };
         match save(&self.main, source, &option.info.path, Some(value)) {
-            Ok(_) => {
+            Ok(saved) => {
+                self.error = Some(Notice::Saved(saved.path));
                 self.reload();
                 true
             }
             Err(error) => {
-                #[cfg(test)]
-                eprintln!("save of {} failed: {error:?}", option.info.path);
                 self.error = Some(self.write_error(index, &error));
                 if matches!(
                     error,

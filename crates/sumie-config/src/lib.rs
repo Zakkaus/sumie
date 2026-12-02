@@ -130,7 +130,7 @@ pub struct Config {
         with = "usize",
         default = "default_scrollback_limit",
         title = "Scrollback limit",
-        extend("x-sumie-category" = "behavior")
+        extend("x-sumie-category" = "behavior", "x-sumie-step" = "double")
     )]
     scrollback_limit: Option<usize>,
     /// Use h, j, k and l in the settings editor in addition to the arrow keys.
@@ -263,12 +263,13 @@ pub struct Font {
         default = "default_size",
         transform = positive_number,
         range(max = MAX_FONT_SIZE),
-        title = "Size"
+        extend("x-sumie-step" = 0.5),
+        title = "Font size"
     )]
     size: Option<f32>,
     /// Set a CSS weight for primary and fallback fonts. Omit to use platform matching.
     #[serde(deserialize_with = "deserialize_weight")]
-    #[schemars(with = "u16", range(min = MIN_WEIGHT, max = MAX_WEIGHT), title = "Weight")]
+    #[schemars(with = "u16", range(min = MIN_WEIGHT, max = MAX_WEIGHT), title = "Weight", extend("x-sumie-step" = 100))]
     weight: Option<u16>,
     /// Tune glyph grid fitting for legibility on low-DPI displays: off, light, or normal.
     #[schemars(with = "Hinting", default = "Hinting::default", title = "Hinting")]

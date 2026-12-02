@@ -20,8 +20,7 @@ Edges in the last column go from the row's crate to the listed crates. They are 
 | `sumie-macos` (macOS) | Windows, input, input methods, clipboard | Match shortcuts, make business decisions, block the main loop on clipboard reads | `sumie-core`, `sumie-config` |
 | `sumie-pty` | Shared Unix PTY, child processes, reader threads | Touch window objects or render | `sumie-core`, `sumie-config` |
 | `sumie-ipc` (P3) | Socket protocol and client shared by the CLI and settings TUI | Make business decisions or render | `sumie-core`, `sumie-config` |
-| `sumie-locale` | Embedded message catalogs, locale selection, English fallback | Change config, read config files, or render | `sumie-config` |
-| `sumie-settings` | Settings TUI, raw terminal session, keyboard and mouse input, layout | Parse or write TOML itself or access GUI state directly | `sumie-config`, `sumie-core`, `sumie-locale` |
+| `sumie-settings` | Options and inline edits drawn with `ratatui-widgets`; `ratatui-core` frame diff and rustix terminal backend; keyboard and mouse input | Parse or write TOML, access GUI state, or depend on crossterm, termion or termwiz | `sumie-config`, `sumie-core`, `sumie-locale` |
 
 Two edges are deliberately closed:
 
@@ -39,7 +38,7 @@ Sumie write-back holds an exclusive lock on the resolved target directory from r
 If locking returns `EBADF`, `ENOLCK`, `ENOTSUP`, or `EOPNOTSUPP`, the save proceeds without the lock but still checks the file and symlink identities before rename.
 List edits retain comments on unchanged entries and refuse edits that would detach a comment.
 
-The in-memory screen uses `unicode-width` and `unicode-segmentation` for cell widths and grapheme boundaries. Its text slots truncate before terminal output. The workspace test gate includes PTY cleanup checks. The settings negative controls check for termios restoration, English fallback, and immediate persistence.
+The editor wraps descriptions into a ratatui buffer, using the configured foreground, background and palette. The backend writes changed cells through rustix. The frame supplies the mouse hit rectangles; the raw-mode guard still owns termios and the alternate screen. `unicode-segmentation` keeps inline edits on grapheme boundaries. Settings negative controls cover selection highlighting, translated source revisions, termios restoration, English fallback and immediate persistence.
 
 For automatic interface language selection, `sumie-locale` uses the Chinese script subtag before inferring from region. Its catalog test requires the same placeholder names as the English source, in any order.
 

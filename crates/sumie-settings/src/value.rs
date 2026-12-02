@@ -74,11 +74,14 @@ impl OptionInfo {
             Kind::Palette => locale.text("kind.palette").into(),
             Kind::Paths => locale.text("kind.paths").into(),
             Kind::Binding(_) => locale.text("kind.binding").into(),
-            Kind::Integer { min, max } => bounds(locale.text("kind.integer"), *min, *max, false),
+            Kind::Integer { min, max, .. } => {
+                bounds(locale.text("kind.integer"), *min, *max, false)
+            }
             Kind::Number {
                 min,
                 max,
                 exclusive_min,
+                ..
             } => bounds(locale.text("kind.number"), *min, *max, *exclusive_min),
         }
     }
@@ -98,7 +101,7 @@ impl OptionInfo {
 
     pub(crate) fn parse(&self, input: &str) -> Option<Value> {
         match self.info.kind {
-            Kind::Integer { min, max } => input
+            Kind::Integer { min, max, .. } => input
                 .trim()
                 .parse::<i64>()
                 .ok()
@@ -108,6 +111,7 @@ impl OptionInfo {
                 min,
                 max,
                 exclusive_min,
+                ..
             } => input
                 .trim()
                 .parse::<f64>()
@@ -138,15 +142,19 @@ impl OptionInfo {
                 };
                 Some(Value::String(choices[index].value.clone()))
             }
-            Kind::Integer { min, max } => {
-                let start = if right {
-                    min.unwrap_or(0)
-                } else {
-                    max.unwrap_or(0)
-                };
+            Kind::Integer {
+                min,
+                max,
+                increment,
+            } => {
+                let start = if right { min } else { max }.unwrap_or(0);
                 let next = value
                     .and_then(Value::as_integer)
-                    .map_or(start, |n| n.saturating_add(i64::from(step)));
+                    .map_or(start, |n| match increment {
+                        Some(amount) => n.saturating_add(i64::from(step) * amount),
+                        None if right => n.saturating_mul(2).max(1),
+                        None => n / 2,
+                    });
                 Some(Value::Integer(
                     next.clamp(min.unwrap_or(i64::MIN), max.unwrap_or(i64::MAX)),
                 ))
@@ -155,11 +163,16 @@ impl OptionInfo {
                 min,
                 max,
                 exclusive_min,
+                increment,
             } => {
-                let lower = min.map_or(f64::MIN, |n| if *exclusive_min { n + 0.1 } else { n });
+                let scale = increment.recip();
+                let lower = min.map_or(
+                    f64::MIN,
+                    |n| if *exclusive_min { n + 1.0 / scale } else { n },
+                );
                 let upper = max.unwrap_or(f64::MAX);
                 let current = value.and_then(as_number).unwrap_or(0.0);
-                let next = ((current * 10.0).round() + f64::from(step)) / 10.0;
+                let next = ((current * scale).round() + f64::from(step)) / scale;
                 Some(Value::Float(next.clamp(lower, upper)))
             }
             _ => None,
@@ -208,6 +221,7 @@ fn bounds<T: std::fmt::Display>(
 ) -> Cow<'static, str> {
     match (min, max) {
         (Some(min), Some(max)) if !exclusive => format!("{label} · {min}–{max}").into(),
+        (Some(min), Some(max)) => format!("{label} · > {min}, ≤ {max}").into(),
         (Some(min), _) => format!("{label} · {} {min}", if exclusive { ">" } else { "≥" }).into(),
         (None, Some(max)) => format!("{label} · ≤ {max}").into(),
         (None, None) => label.into(),

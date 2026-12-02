@@ -20,16 +20,16 @@ use sumie_locale::Locale;
 use crate::Result;
 use ghostty::Target;
 
-const USAGE: &str = "usage: sumie config import ghostty [PATH]";
+const USAGE: &str = "sumie config import ghostty [PATH]";
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 
 pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     if args.next().is_none_or(|source| source != "ghostty") {
-        return Err(USAGE.into());
+        return Err(crate::usage(USAGE));
     }
     let source = args.next().map(PathBuf::from);
     if args.next().is_some() {
-        return Err(USAGE.into());
+        return Err(crate::usage(USAGE));
     }
     let destination = user_config_path().ok_or_else(|| {
         Locale::from_language(sumie_config::Language::default()).text("ui.no-config-path")

@@ -199,11 +199,8 @@ fn suspend_restores_terminal_and_resume_repaints_recording() {
     kill_process(pid, Signal::CONT).unwrap();
     output.clear();
     read_until(&pty.master, &mut output, ENTER);
-    read_until(
-        &pty.master,
-        &mut output,
-        "\x1b[=3u\x1b[?25l\x1b[H\x1b[K…".as_bytes(),
-    );
+    read_until(&pty.master, &mut output, b"\x1b[=3u");
+    read_until(&pty.master, &mut output, b"ms"); // First cell of the repainted path at 1x1.
     assert_ne!(settings(&pty), original);
 
     kill_process(pid, Signal::TERM).unwrap();

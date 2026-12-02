@@ -62,7 +62,7 @@ fn the_settings_chord_ends_the_line() {
     let linux = text(Locale::En, Platform::Linux);
     assert!(linux.ends_with(" · Ctrl+, settings"), "{linux}");
     let macos = text(Locale::En, Platform::MacOS);
-    assert!(macos.ends_with(" · Cmd+, settings"), "{macos}");
+    assert!(macos.ends_with(" · ⌘, settings"), "{macos}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn the_settings_file_hint_names_the_file_and_the_editor_chord() {
     let macos = starter_text(Locale::En, Platform::MacOS, path);
     assert_eq!(
         macos,
-        "Settings: ~/.config/sumie/sumie.toml · Cmd+, opens the settings editor"
+        "Settings: ~/.config/sumie/sumie.toml · ⌘, opens the settings editor"
     );
     let linux = starter_text(Locale::En, Platform::Linux, path);
     assert!(

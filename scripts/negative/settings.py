@@ -5,6 +5,12 @@ from negative.probe import probe, replace_once
 
 
 def settings_controls():
+    probe("focused option loses its highlight", "settings-test", "crates/sumie-settings/src/ui.rs",
+          replace_once("set_style(area, t.focus)", "set_style(area, t.base)"),
+          "test tests::options_frame ... FAILED")
+    probe("English text changes without translation review", "locale-test", "crates/sumie-locale/locales/en.toml",
+          replace_once('"No override to reset."', '"Already reset."'),
+          "test tests::translations_match_source_keys_and_placeholders ... FAILED")
     probe("settings change not written back", "settings-test", "crates/sumie-settings/src/model.rs",
           replace_once("save(&self.main, source, &option.info.path, Some(value))",
                        "Ok(source.clone())"),

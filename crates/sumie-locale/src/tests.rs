@@ -11,9 +11,31 @@ fn translations_match_source_keys_and_placeholders() {
         english.insert(help_key(&info), info.description.clone());
         if let Kind::Choice(choices) = &info.kind {
             for choice in choices {
+                if info.path == "language" && choice.value != "auto" {
+                    continue;
+                }
                 english.insert(choice_key(&info, choice), choice.label.clone());
             }
         }
+    }
+    // Each catalog records the English revision its translator reviewed, including schema text.
+    let bytes = english
+        .iter()
+        .flat_map(|(key, text)| [key, text])
+        .flat_map(|s| s.bytes().chain([0]));
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    });
+    for file in [
+        include_str!("../locales/zh-TW.toml"),
+        include_str!("../locales/zh-CN.toml"),
+        include_str!("../locales/ja.toml"),
+    ] {
+        assert_eq!(
+            file.lines().next().unwrap(),
+            format!("# English source: {hash:016x}"),
+            "review changed English text before updating the catalog revision"
+        );
     }
     let expected: BTreeSet<_> = ZH_TW.keys().collect();
     assert_eq!(english.keys().collect::<BTreeSet<_>>(), expected);
@@ -58,9 +80,9 @@ fn translation_with_extra_placeholder_fails() {
 
 #[test]
 fn localized_messages_are_selected() {
-    assert_eq!(Locale::ZhCn.get("ui.default"), Some("默认值"));
-    assert_eq!(Locale::Ja.get("ui.default"), Some("デフォルト"));
-    assert_eq!(Locale::ZhTw.get("ui.default"), Some("預設值"));
+    assert_eq!(Locale::ZhCn.get("ui.default"), Some("默认值：{value}"));
+    assert_eq!(Locale::Ja.get("ui.default"), Some("デフォルト：{value}"));
+    assert_eq!(Locale::ZhTw.get("ui.default"), Some("預設值：{value}"));
     assert_eq!(Locale::ZhTw.get("undefined"), None);
 }
 

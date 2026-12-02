@@ -14,7 +14,7 @@ macOS 使用與 Linux 相同的路徑，不是 `~/Library/Application Support`�
 啟動時若該路徑沒有檔案，sumie 會先寫入一份再讀取設定。檔案列出所有設定，每項附一行說明與預設值，且都註解掉。第一個視窗隨即在頂端顯示該檔案，以及開啟設定編輯器的快捷鍵：
 
 ```text
-Settings: ~/.config/sumie/sumie.toml · Cmd+, opens the settings editor
+Settings: ~/.config/sumie/sumie.toml · ⌘, opens the settings editor
 ```
 
 sumie 不會覆寫既有的檔案，即使是空檔案或指向不存在目標的符號連結也一樣。若無法寫入，例如家目錄為唯讀，sumie 會記錄警告並以預設值執行。
@@ -45,7 +45,9 @@ background-opacity = 0.8
 
 ### 設定編輯器
 
-按 Tab 或 1–5 切換分類，按 ↑／↓ 選取項目。點一下選取，再點一下修改。按 ←／→ 或 Enter 修改項目，按 `/` 搜尋，按 `r` 移除目前生效的設定值，改用優先順序較低的引入檔設定或內建預設值。按 Esc 或 `q` 離開。將 `settings-vim-keys` 設為 `false` 可停用 `h`、`j`、`k`、`l`。
+左欄每個項目下方會顯示目前的值，星號表示與預設值不同。說明欄列出 TOML 鍵名、預設值與可用值。
+
+按 Tab、Shift+Tab 或 1–5 切換分類。用 ↑／↓ 或滑鼠滾輪選取項目，用 PgUp／PgDn 翻頁。點一下選取，再點一下編輯。按 ←／→ 調整值，或按 Enter 在原處編輯。按 `/` 可依名稱、說明或 TOML 鍵名搜尋所有分類。按 `r` 移除目前生效的設定值，改用優先順序較低的引入檔設定或內建預設值。按 Esc 或 `q` 離開。將 `settings-vim-keys` 設為 `false` 可停用 `h`、`j`、`k`、`l`。
 
 在快捷鍵項目按 Enter 即可錄製按鍵組合。衝突的動作（包括仍生效的預設替代按鍵）會顯示名稱，其快捷鍵不會被覆寫。在 Linux 上，錄製與 Ghostty 匯入都不接受含 Super 的快捷鍵。
 
