@@ -18,8 +18,9 @@ violation, 2 if it cannot check. Contents never appear in its output.
              contents, arrives once and alone.
   stalled    A provider that never answers: nothing arrives, pings stay <= 100 ms, and within
              6.2 s of the request no helper is left; then a paste arrives again.
-  copy       A mouse drag over row 0 selects it and its release leaves the sentinel; Cmd+C
-             replaces the sentinel with the dragged cells.
+  copy       A mouse drag over row 0 selects it and, with copy-on-select on by default, its
+             release replaces the sentinel with the dragged cells; with the sentinel back,
+             Cmd+C replaces it again.
   osc52      A focused OSC 52 write sets the board and an empty one clears it; without focus
              the board keeps its sentinel; a query gets no contents back.
 After every case the general board's change count must be unchanged (it is never read). The
@@ -263,16 +264,19 @@ def case_copy(check):
     check.runner.wait_for_file(printed)
     time.sleep(0.3)
     dragged = "sumie-copy"
+
+    def copied(action):
+        got = check.await_board(dragged)
+        if got != dragged:
+            state = "kept the sentinel" if got == "sentinel" else f"holds {len(got or '')} other bytes"
+            raise Violation(f"pasteboard: copy: after {action} the board {state}")
+
     check.keys.drag((0, 0), (len(dragged) - 1, 0))
-    time.sleep(1.0)
-    if check.board.get() != "sentinel":
-        raise Violation("pasteboard: copy: the drag release changed the sentinel; macOS copies only on Cmd+C")
+    copied("the drag release")
+    check.board.set("sentinel")
     check.chord(C)
-    got = check.await_board(dragged)
-    if got != dragged:
-        state = "kept the sentinel" if got == "sentinel" else f"holds {len(got or '')} other bytes"
-        raise Violation(f"pasteboard: copy: after Cmd+C the board {state}")
-    print("pasteboard: copy: the sentinel stays after a drag and Cmd+C replaces it with the dragged cells")
+    copied("Cmd+C")
+    print("pasteboard: copy: the drag release, then Cmd+C, each replace the sentinel with the dragged cells")
 
 
 def osc52(text):

@@ -313,9 +313,9 @@ def macos_controls():
               replace_once("self.held_back = Some(event);\n            return Dispatch::Ignore;",
                            "return Dispatch::Press(button);"),
               "keys: tracking: recorded")
-        probe("copy on a drag release", "macos-pasteboard", "crates/sumie-core/src/lib.rs",
-              replace_once("        matches!(self, Self::Linux)\n", "        true\n"),
-              "pasteboard: copy: the drag release changed the sentinel")
+        probe("no copy on a drag release", "macos-pasteboard", "crates/sumie-core/src/mouse.rs",
+              replace_once("                    copy: self.copy_on_select,\n", "                    copy: false,\n"),
+              "pasteboard: copy: after the drag release the board kept the sentinel")
         # A unit test, so no check ever serves the general board.
         probe("select the general board in a macos-ci build", "test", "src/macos/pasteboard.rs",
               replace_once("    Ok(Board::named(name)?)\n}", "    let _ = name;\n    Ok(Board::General)\n}"),
