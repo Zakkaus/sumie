@@ -430,7 +430,8 @@ def macos_process_controls():
           "new-close: the process drained while the new window opened")
     probe("panic on a closed stderr", "macos-fatal", "src/main.rs",
           replace_once("        .log_internal_errors(false)\n", ""),
-          ("closed-stderr: the runner exited 101 before its first frame", "closed-stderr: exited 101"))
+          # The one-process driver may abort (-6) on this panic rather than exit 101.
+          ("closed-stderr: the runner exited", "closed-stderr: exited 101"))
     probe("keep the windows at a panic", "macos-fatal", "src/macos/driver/windows.rs",
           replace_once("            windows.drivers.clear();\n", ""),
           "panic: a window was still open when the event loop ended")
