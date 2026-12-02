@@ -376,13 +376,20 @@ def macos_controls():
         probe("OSC 52 write without focus", "macos-pasteboard", "src/macos/window.rs",
               replace_once("        if !self.focused {\n", "        if false && !self.focused {\n"),
               "pasteboard: osc52: a write without focus changed the board")
-        # Both signed apps go through the pin check release.yml runs on the mounted app.
+        # Every signed app goes through the pin check release.yml runs on the mounted app.
         probe("signed with another certificate", "macos-signing", "scripts/gates/macos.py",
               replace_once("        pem, p12 = pinned\n", '        pem, p12 = certificate(tmp, "other")\n'),
               "macos-signing: release: the app does not satisfy the pinned requirement")
         probe("signed ad hoc without the keychain", "macos-signing", "scripts/gates/macos.py",
               replace_once(',\n               "SUMIE_SIGN_KEYCHAIN": str(keychain)}', "}"),
               "macos-signing: release: the app does not satisfy the pinned requirement")
+        # The pinned key under a requirement that names only the identifier passes -R; bundle.sh's
+        # own check goes too, so the gate's check must catch it.
+        probe("signed with an identifier-only requirement", "macos-signing", "scripts/macos/bundle.sh",
+              replace_once('        -r "=designated => $req" "$app"\n'
+                           '    "$root/scripts/macos/signing.sh" verify "$app"\n',
+                           """        -r '=designated => identifier "io.github.zakkaus.sumie"' "$app"\n"""),
+              "has the designated requirement")
 
 
 def macos_process_controls():
