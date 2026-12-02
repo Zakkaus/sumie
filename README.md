@@ -68,12 +68,21 @@ Set `SUMIE_GPU_BACKEND=gl` to use OpenGL ES 3 directly.
 Install `tic` from ncurses for `xterm-sumie` support.
 
 **macOS.** `sumie-VERSION-aarch64-macos.dmg` is for Apple silicon only. Open it and drag
-`sumie.app` to Applications. The app is signed ad hoc, not with a Developer ID, and is not
-notarized, so macOS quarantines it after a download. Do one of the following:
+`sumie.app` to Applications. The app is signed with sumie's own self-signed certificate, not
+with a Developer ID, and is not notarized, so macOS quarantines it after a download. Do one of
+the following:
 
 - Open the app once, dismiss the warning, then open System Settings, Privacy & Security and
   choose **Open Anyway** next to sumie.
 - Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/sumie.app`.
+
+Releases up to 0.1.4 were signed ad hoc. If you granted one of them Screen Recording or
+Accessibility, reset both grants once, then grant them again when macOS asks:
+
+```sh
+tccutil reset ScreenCapture io.github.zakkaus.sumie
+tccutil reset Accessibility io.github.zakkaus.sumie
+```
 
 Only macOS 26 and 27 are tested. The deployment target is macOS 13.0.
 

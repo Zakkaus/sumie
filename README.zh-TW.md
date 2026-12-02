@@ -54,10 +54,17 @@ cp -R share/. "${XDG_DATA_HOME:-$HOME/.local/share}/"
 
 Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式；若 Vulkan 無法建立繪製表面或找不到相容的介面卡，則改用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。設定 `SUMIE_GPU_BACKEND=gl` 可直接使用 OpenGL ES 3。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
 
-**macOS。** `sumie-VERSION-aarch64-macos.dmg` 僅適用於 Apple 晶片。開啟後將 `sumie.app` 拖曳到「應用程式」。此 App 使用臨時簽章（ad-hoc），並非 Developer ID 簽章，也未經公證，因此下載後會被 macOS 隔離。請擇一處理：
+**macOS。** `sumie-VERSION-aarch64-macos.dmg` 僅適用於 Apple 晶片。開啟後將 `sumie.app` 拖曳到「應用程式」。此 App 以 sumie 自有的自簽憑證簽署，並非 Developer ID 簽章，也未經公證，因此下載後會被 macOS 隔離。請擇一處理：
 
 - 先開啟 App 一次並關閉警告，再到「系統設定」的「隱私權與安全性」，按一下**強制打開**。
 - 或移除隔離屬性：`xattr -dr com.apple.quarantine /Applications/sumie.app`。
+
+0.1.4 及更早的版本使用臨時簽章（ad-hoc）。若曾授予這些版本「螢幕錄製」或「輔助使用」權限，請重設這兩項授權一次，等 macOS 詢問時再重新授予：
+
+```sh
+tccutil reset ScreenCapture io.github.zakkaus.sumie
+tccutil reset Accessibility io.github.zakkaus.sumie
+```
 
 僅在 macOS 26 與 27 上測試。部署目標為 macOS 13.0。
 

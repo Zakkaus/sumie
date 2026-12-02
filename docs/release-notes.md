@@ -37,9 +37,13 @@ Checksums are in `SHA256SUMS`.
 ## macOS
 
 - arm64 (Apple silicon) only.
-- Drag `sumie.app` to Applications. The app is signed ad hoc and not notarized. If Gatekeeper
-  blocks the first launch, dismiss the warning, then go to System Settings → Privacy & Security
-  and choose **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/sumie.app`.
+- Drag `sumie.app` to Applications. From this release on, the app is signed with sumie's own
+  self-signed certificate; it is not notarized. If Gatekeeper blocks the first launch, dismiss
+  the warning, then go to System Settings → Privacy & Security and choose **Open Anyway**. Or run
+  `xattr -dr com.apple.quarantine /Applications/sumie.app`.
+- Earlier releases were signed ad hoc. If you granted one of them Screen Recording or
+  Accessibility, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and
+  `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
 - The app uses the system monospaced font by default and does not bundle fonts.
 - The deployment target is macOS 13.0. Only macOS 26 and 27 are tested.
 

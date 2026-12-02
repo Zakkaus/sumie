@@ -192,12 +192,30 @@ The disk image filename retains any prerelease or build suffix.
 1. Set `version` under `[workspace.package]` in `Cargo.toml`, refresh `Cargo.lock`, and merge.
 2. Push the tag `v<version>`. The release workflow stops if the tag, without the leading `v`,
    differs from the workspace version in `cargo metadata`.
-3. The workflow builds both Linux tarballs and the macOS disk image, then opens a draft
-   release whose notes come from [release-notes.md](release-notes.md). Review the draft and
-   publish it by hand.
+3. Approve the `macos-signing` environment for the macOS build. The workflow builds both Linux
+   tarballs and the macOS disk image, then opens a draft release whose notes come from
+   [release-notes.md](release-notes.md). Review the draft and publish it by hand.
 
 Before publishing, test both Gatekeeper routes in the draft on macOS 26 or 27, starting with a
 freshly downloaded copy for each route. Both should open the app without disabling Gatekeeper.
 
-The notes mark the release as a preview and state the macOS limits: arm64 only, ad-hoc signed,
-not notarized, declared minimum macOS 13 with only macOS 26 and 27 tested. Linux is Wayland only.
+The notes mark the release as a preview and state the macOS limits: arm64 only, signed with
+sumie's self-signed certificate, not notarized, declared minimum macOS 13 with only macOS 26 and
+27 tested. Linux is Wayland only.
+
+### macOS signing key
+
+The release signs `sumie.app` with a self-signed certificate. Its public half is
+`packaging/macos/signing.pem`; `scripts/macos/signing.sh` pins the SHA-1 of its DER form in the
+app's designated requirement, and the release checks the mounted app against that pin before
+uploading it. The disk image stays ad-hoc signed.
+
+- The p12 and its password are in 1Password as `sumie macOS signing p12` and
+  `sumie macOS signing p12 password`.
+- The `build-macos` job of the release workflow reads them from the GitHub environment
+  `macos-signing` as `MACOS_SIGNING_P12` (the base64 p12, exported with `openssl pkcs12 -legacy`)
+  and `MACOS_SIGNING_P12_PASSWORD`. The environment admits only `main` and `v*` tags, and each
+  run waits for the owner's approval. The job also stops unless the commit is on `main`.
+- Replacing the certificate changes the designated requirement, which voids every user's
+  Screen Recording and Accessibility grants: each user must reset and grant them again. Keep the
+  key unless it is compromised.
