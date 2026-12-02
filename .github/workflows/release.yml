@@ -1,7 +1,8 @@
 name: Release
 
 # A `v*` tag builds the release archives and opens a draft GitHub release for review.
-# A manual run builds the same archives and keeps them as workflow artifacts only.
+# A manual run builds the same archives and keeps them as workflow artifacts only. The macOS
+# build signs with sumie's certificate, so it runs only for main or a v* tag.
 on:
   push:
     tags: ['v*']
@@ -31,15 +32,18 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-linux
             zig-sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
-          - runner: macos-26
-            target: aarch64-macos
-            zig-sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The signing key reaches only commits on main, after the owner approves the environment.
+      - name: Check that the commit is on main
+        if: runner.os == 'macOS'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       # The runner context is not available in job-level env, so export these here.
       - name: Point the build caches at the runner temp directory
         shell: bash
@@ -168,12 +172,23 @@ jobs:
                 '
               )
           done
+      - name: Create the signing keychain
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          SUMIE_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/signing"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/signing/sumie.p12"
+          scripts/macos/keychain.sh create "$RUNNER_TEMP/signing/sumie.keychain-db" "$RUNNER_TEMP/signing/sumie.p12"
       # rsvg-convert renders the icon master; scripts/macos/bundle.sh fails without it.
       - name: Bundle sumie.app and create the disk image
         if: runner.os == 'macOS'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           SUMIE_REQUIRE_ICON: '1'
+          SUMIE_SIGN_KEYCHAIN: ${{ runner.temp }}/signing/sumie.keychain-db
         run: |
           brew install librsvg
           dmg=$(scripts/macos/bundle.sh --dmg "$CARGO_TARGET_DIR/release/sumie" \
@@ -182,6 +197,7 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           trap 'hdiutil detach "$mount"' EXIT
           codesign --verify --deep --strict --verbose=2 "$mount/sumie.app"
+          scripts/macos/signing.sh verify "$mount/sumie.app"
           version=${VERSION#v}
           for key in CFBundleShortVersionString CFBundleVersion; do
             actual=$(plutil -extract "$key" raw -o - "$mount/sumie.app/Contents/Info.plist")
@@ -192,6 +208,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dist"
           mv "$dmg" "$RUNNER_TEMP/dist/"
           ls -l "$RUNNER_TEMP/dist"
+      - name: Delete the signing keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          scripts/macos/keychain.sh delete "$RUNNER_TEMP/signing/sumie.keychain-db"
+          rm -rf "$RUNNER_TEMP/signing"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -199,9 +220,23 @@ jobs:
           path: ${{ runner.temp }}/dist/*
           if-no-files-found: error
 
+  # Only this job reads the signing key: the macos-signing environment admits main and v* tags
+  # and waits for the owner's approval of each run.
+  build-macos:
+    environment: macos-signing
+    strategy:
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-macos
+            zig-sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps: *build-steps
+
   draft-release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Assemble an ad-hoc signed sumie.app from a release binary, and optionally a .dmg.
+# Assemble a signed sumie.app from a release binary, and optionally a .dmg.
 #
 #   scripts/macos/bundle.sh [--dmg] BINARY OUTPUT_DIR LICENSES [VERSION]
 #
@@ -7,6 +7,11 @@
 # sumie.app and, with --dmg, sumie-VERSION-aarch64-macos.dmg. VERSION defaults to the
 # workspace version in Cargo.toml. SUMIE_REQUIRE_ICON=1 turns a missing icon toolchain
 # (rsvg-convert, iconutil) into an error; the release workflow sets it.
+#
+# With SUMIE_SIGN_KEYCHAIN naming a keychain from scripts/macos/keychain.sh, the app is signed
+# with the identity that scripts/macos/signing.sh pins, under its explicit designated
+# requirement, and verified against it. Without it the app is signed ad hoc. The .dmg is
+# always signed ad hoc: privacy grants follow the app, not the disk image.
 set -eu
 
 make_dmg=false
@@ -107,10 +112,19 @@ else
     echo 'bundle: no rsvg-convert; building without an icon' >&2
 fi
 
-# Ad-hoc signature: it satisfies Apple silicon's requirement for a signed executable, but
-# it is not a Developer ID, so Gatekeeper still quarantines a downloaded copy.
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+# Neither signature is a Developer ID, so Gatekeeper still quarantines a downloaded copy. An
+# ad-hoc one satisfies Apple silicon's requirement for a signed executable, but its designated
+# requirement is the build's CDHash, so macOS treats every build as a new app.
+if [ -n "${SUMIE_SIGN_KEYCHAIN-}" ]; then
+    pin=$("$root/scripts/macos/signing.sh" pin)
+    req=$("$root/scripts/macos/signing.sh" requirement)
+    codesign --force --timestamp=none --keychain "$SUMIE_SIGN_KEYCHAIN" --sign "$pin" \
+        -r "=designated => $req" "$app"
+    "$root/scripts/macos/signing.sh" verify "$app"
+else
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+fi
 
 if [ "$make_dmg" = true ]; then
     dmg=$out/sumie-$version-aarch64-macos.dmg
