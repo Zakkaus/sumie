@@ -1,4 +1,4 @@
-# English source: 8ad7bda2bba2a200
+# English source: c32e77e3140182cf
 "tab.appearance" = "外観"
 "tab.font" = "フォント"
 "tab.colors" = "配色"
@@ -14,7 +14,7 @@
 "ui.invalid-value" = "無効な値"
 "cli.usage" = "使い方：{command}"
 "ui.no-results" = "該当する設定がありません"
-"ui.keys" = "↑↓ 選択 · ←→ 変更 · Enter 編集 · / 検索 · r リセット · Esc 終了"
+"ui.keys" = "↑↓ 選択  ←→ 変更  Enter 編集  / 検索  r リセット  Esc 終了"
 "ui.page" = "↑ {page} ページ ↓"
 "ui.saved" = "保存先：{path}"
 "ui.already-default" = "リセットする設定はありません。"

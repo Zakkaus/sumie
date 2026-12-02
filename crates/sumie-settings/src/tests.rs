@@ -386,6 +386,21 @@ fn footer_hints_never_touch_the_page_title() {
 }
 
 #[test]
+fn english_footer_hints_fit_the_80_column_panel() {
+    let dir = Scratch::new();
+    let editor = model(&dir.file("sumie.toml", "language='en'"));
+    let (w, h) = (80, 24);
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    let frame = term.draw(|f| View::default().draw(&editor, f)).unwrap();
+    let buf = frame.buffer;
+    let bottom = (0..h)
+        .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .find(|row| row.contains('╰'))
+        .unwrap();
+    assert!(bottom.contains("Esc Quit"), "{bottom}");
+}
+
+#[test]
 fn changed_marker_survives_a_title_wider_than_the_column() {
     let dir = Scratch::new();
     let mut editor = model(&dir.file("sumie.toml", "language='en'"));

@@ -13,7 +13,7 @@
 "ui.invalid-value" = "Invalid value"
 "cli.usage" = "Usage: {command}"
 "ui.no-results" = "No matching settings"
-"ui.keys" = "↑↓ Select · ←→ Change · Enter Edit · / Search · r Reset · Esc Quit"
+"ui.keys" = "↑↓ Select  ←→ Change  Enter Edit  / Search  r Reset  Esc Quit"
 "ui.page" = "↑ Page {page} ↓"
 "ui.saved" = "Saved: {path}"
 "ui.already-default" = "No override to reset."

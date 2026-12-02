@@ -1,4 +1,4 @@
-# English source: 8ad7bda2bba2a200
+# English source: c32e77e3140182cf
 "tab.appearance" = "外观"
 "tab.font" = "字体"
 "tab.colors" = "配色"
@@ -14,7 +14,7 @@
 "ui.invalid-value" = "无效值"
 "cli.usage" = "用法：{command}"
 "ui.no-results" = "没有匹配的设置"
-"ui.keys" = "↑↓ 选择 · ←→ 修改 · Enter 编辑 · / 搜索 · r 重置 · Esc 退出"
+"ui.keys" = "↑↓ 选择  ←→ 修改  Enter 编辑  / 搜索  r 重置  Esc 退出"
 "ui.page" = "↑ 第 {page} 页 ↓"
 "ui.saved" = "已保存：{path}"
 "ui.already-default" = "没有可重置的设置。"

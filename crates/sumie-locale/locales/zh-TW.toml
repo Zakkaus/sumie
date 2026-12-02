@@ -1,4 +1,4 @@
-# English source: 8ad7bda2bba2a200
+# English source: c32e77e3140182cf
 "tab.appearance" = "外觀"
 "tab.font" = "字型"
 "tab.colors" = "配色"
@@ -14,7 +14,7 @@
 "ui.invalid-value" = "無效值"
 "cli.usage" = "用法：{command}"
 "ui.no-results" = "找不到符合的設定"
-"ui.keys" = "↑↓ 選取 · ←→ 修改 · Enter 編輯 · / 搜尋 · r 還原 · Esc 離開"
+"ui.keys" = "↑↓ 選取  ←→ 修改  Enter 編輯  / 搜尋  r 還原  Esc 離開"
 "ui.page" = "↑ 第 {page} 頁 ↓"
 "ui.saved" = "已儲存：{path}"
 "ui.already-default" = "沒有可還原的設定值。"
