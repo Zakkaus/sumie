@@ -17,7 +17,7 @@ use ratatui_widgets::{
     borders::{BorderType, Borders},
     paragraph::{Paragraph, Wrap},
 };
-use sumie_config::{Kind, Value};
+use sumie_config::{Kind, Value, shown};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
@@ -60,7 +60,7 @@ impl View {
             Length(area.height.saturating_sub(2).min(22)),
         );
         frame.render_widget(
-            Line::from(format!("sumie · {}", model.main.display())).dim(),
+            Line::from(format!("sumie · {}", shown(&model.main))).dim(),
             area,
         );
         self.tabs.clear();

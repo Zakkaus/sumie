@@ -38,6 +38,22 @@ pub fn user_config_path() -> Option<PathBuf> {
         .map(|dir| dir.join("sumie/sumie.toml"))
 }
 
+/// `path` with the home directory written as `~`.
+#[must_use]
+pub fn shown(path: &Path) -> String {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .and_then(|home| {
+            path.strip_prefix(home)
+                .ok()
+                .map(|rest| Path::new("~").join(rest))
+        })
+        .unwrap_or_else(|| path.to_owned())
+        .display()
+        .to_string()
+}
+
 /// Load the primary settings and its includes. An absent main file uses defaults.
 ///
 /// # Errors

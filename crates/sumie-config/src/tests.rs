@@ -424,3 +424,13 @@ fn a_starter_file_keeps_its_header_first_when_edited() {
         (Language::Ja, [8, 6])
     );
 }
+
+#[test]
+fn the_home_directory_is_shown_as_a_tilde() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    assert_eq!(
+        shown(&home.join(".config/sumie/sumie.toml")),
+        "~/.config/sumie/sumie.toml"
+    );
+    assert_eq!(shown(Path::new("/etc/sumie.toml")), "/etc/sumie.toml");
+}

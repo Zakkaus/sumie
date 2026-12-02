@@ -31,7 +31,7 @@ pub use keybinds::Keybinds;
 pub use language::Language;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use load::load_visited;
-pub use load::{Error, check, load, read_file, user_config_path};
+pub use load::{Error, check, load, read_file, shown, user_config_path};
 pub use problem::Problem;
 pub use settings::{
     Category, Choice, Kind, SettingInfo, defaults_toml, schema_json, settings, starter_toml,

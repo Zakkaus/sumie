@@ -109,13 +109,3 @@ fn the_settings_file_hint_names_the_file_and_the_editor_chord() {
         }
     }
 }
-
-#[test]
-fn the_home_directory_is_shown_as_a_tilde() {
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-    assert_eq!(
-        shown(&home.join(".config/sumie/sumie.toml")),
-        "~/.config/sumie/sumie.toml"
-    );
-    assert_eq!(shown(Path::new("/etc/sumie.toml")), "/etc/sumie.toml");
-}

@@ -10,7 +10,7 @@ use std::{
     sync::OnceLock,
 };
 
-use sumie_config::Language;
+use sumie_config::{Language, shown};
 use sumie_core::{
     BINDINGS, Chord, KeyAction, PaneAction, Platform, Shortcut, TabAction, letter_chord,
     mouse::MousePhase, splits::Axis,
@@ -115,21 +115,6 @@ fn settings_chord(platform: Platform) -> String {
         .and_then(|binding| Chord::parse(binding.default_on(platform)))
         .expect("the table binds it")
         .display(platform)
-}
-
-/// `path` with the home directory written as `~`.
-fn shown(path: &Path) -> String {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-        .and_then(|home| {
-            path.strip_prefix(home)
-                .ok()
-                .map(|rest| Path::new("~").join(rest))
-        })
-        .unwrap_or_else(|| path.to_owned())
-        .display()
-        .to_string()
 }
 
 /// Take the hint away on a key or mouse press, which is consumed, or on an input method's
