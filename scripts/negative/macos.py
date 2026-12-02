@@ -87,10 +87,10 @@ def ime_controls():
           replace_once("            Ime::Disabled => out.extend(self.cancel()),\n", "            Ime::Disabled => (),\n"),
           "ime: late: search's composition after the cancel: the overlay shows 0 - - instead of 3 3 3")
     probe("preedit after Cmd+F converted before the chord", "macos-ime", "src/macos/window.rs",
-          replace_once("        self.batch\n            .push_back(Queued::Ime(ime, Platform::input_source()));\n",
+          replace_once("        self.enqueue(Queued::Ime(ime, Platform::input_source()));\n",
                        "        let mut events = Vec::new();\n"
                        "        self.convert(Queued::Ime(ime, Platform::input_source()), &mut events);\n"
-                       "        self.batch.extend(events.into_iter().map(Queued::Event));\n"),
+                       "        events.into_iter().for_each(|event| self.push(event));\n"),
           "ime: batch: the preedit right after Cmd+F, in search: the overlay shows 0 - - instead of 3 3 3")
     probe("swallowed Kitty release not sent", "macos-ime", ime,
           replace_once("                out.extend(self.release_held());\n", ""),
@@ -238,7 +238,7 @@ def macos_controls():
               replace_once('|| eval "${_sumie_trap-}"', "|| :"),
               login + "bash::bash_3_2_reinstalls_its_trap_after_one_set_at_the_prompt ... FAILED")
         probe("stop forwarding keys", "macos-keys", "src/macos/window.rs",
-              replace_once("            Native::Key(key) => self.batch.push_back(Queued::Key(key)),\n",
+              replace_once("            Native::Key(key) => self.enqueue(Queued::Key(key)),\n",
                            "            Native::Key(_) => (),\n"),
               "keys: plain: recorded nothing instead of")
         probe("skip TIOCSWINSZ on resize", "macos-shell", "crates/sumie-pty/src/lib.rs",
@@ -343,6 +343,26 @@ def macos_controls():
         probe("discard a reply written during reap", "test", "src/macos/pasteboard.rs",
               replace_once(retry_reply, "                    break;\n"),
               "test macos::pasteboard::tests::a_reply_written_during_reap_is_delivered ... FAILED")
+        probe("start pasteboard requests in window order", "test", "src/macos/pasteboard.rs",
+              replace_once("        fifo.waiting.insert(at.map_or(0, |at| at + 1), entry);\n",
+                           "        let _ = at;\n        fifo.waiting.push_back(entry);\n"),
+              "test macos::pasteboard::tests::requests_across_windows_start_in_input_order ... FAILED")
+        probe("hand the board over at a cancel", "test", "src/macos/pasteboard.rs",
+              replace_once("                if replied {\n                    self.queue.release();\n                }\n",
+                           "                self.queue.release();\n"),
+              "test macos::pasteboard::tests::a_cancelled_helper_holds_the_board_until_it_exits ... FAILED")
+        probe("index the context menu's items by position", "test", "src/macos/window/menu.rs",
+              replace_once("            .map(|item| (self.locale.text(item.title_key()), tag(*item)))\n",
+                           "            .enumerate()\n"
+                           "            .map(|(index, item)| (self.locale.text(item.title_key()), index))\n"),
+              "test macos::window::menu::tests::a_choice_names_its_item_whatever_menu_showed_since ... FAILED")
+        probe("ask a repeated Quit in the focused window", "test", "src/macos/driver/windows.rs",
+              replace_once("    let asking = sessions.iter().find(|(_, asks)| *asks);\n",
+                           "    let asking = sessions.iter().find(|_| false);\n"),
+              "test macos::driver::windows::tests::a_repeated_quit_brings_back_the_pending_confirmation ... FAILED")
+        probe("drop the GPU before a system quit's reply", "test", "src/macos/driver.rs",
+              replace_once("    parked.push(gpu);\n    None\n", "    let _ = parked;\n    Some(gpu)\n"),
+              "test macos::driver::tests::a_system_quit_replies_before_a_released_gpu_drops ... FAILED")
         probe("OSC 52 write without focus", "macos-pasteboard", "src/macos/window.rs",
               replace_once("        if !self.focused {\n", "        if false && !self.focused {\n"),
               "pasteboard: osc52: a write without focus changed the board")
@@ -372,12 +392,12 @@ def macos_process_controls():
                        "            return Ok(self.finish());\n"),
           "two-quit: 1 of 2 closing children reaped")
     probe("confirm Quit in each window", "macos-repeat", "src/macos/driver/windows.rs",
-          replace_once("                return self.quit(context);\n",
-                       "                for (_, driver) in &mut self.drivers {\n"
-                       "                    if let State::Open(open) = &mut driver.state {\n"
-                       "                        open.window.queue(Event::CloseRequested);\n"
-                       "                    }\n"
-                       "                }\n"),
+          replace_once("            let _ = self.quit(context)?;\n",
+                       "            for (_, driver) in &mut self.drivers {\n"
+                       "                if let State::Open(open) = &mut driver.state {\n"
+                       "                    open.window.queue(Event::CloseRequested);\n"
+                       "                }\n"
+                       "            }\n"),
           "two-quit-cancel: a window closed although Quit was cancelled")
     probe("keep one Cmd+N a batch", "macos-new-window", "src/macos/window.rs",
           replace_once("        self.process_requests\n            .push(ProcessRequest::NewWindow(cwd.to_owned()));\n",
@@ -397,6 +417,9 @@ def macos_process_controls():
     probe("panic on a closed stderr", "macos-fatal", "src/main.rs",
           replace_once("        .log_internal_errors(false)\n", ""),
           ("closed-stderr: the runner exited 101 before its first frame", "closed-stderr: exited 101"))
+    probe("keep the windows at a panic", "macos-fatal", "src/macos/driver/windows.rs",
+          replace_once("            windows.drivers.clear();\n", ""),
+          "panic: a window was still open when the event loop ended")
     probe("end the loop with a window still hiding", "macos-fatal", "src/macos/driver/windows.rs",
           replace_once("            self.drivers.clear();\n", ""),
           "fatal-twice: a window was still open when the event loop ended")
@@ -494,10 +517,8 @@ def macos_window_controls():
             ):
                 probe(name, "macos-cycles", "src/macos/driver.rs",
                       replace_once(releasing, f"{releasing}        {leak}\n"), marker)
-            probe("keep the GPU after each close", "macos-cycles", "src/app/frame_steps.rs",
-                  replace_once("    pub(crate) fn into_session(self) -> Option<Session> {\n        self.session\n",
-                               "    pub(crate) fn into_session(self) -> Option<Session> {\n"
-                               "        std::mem::forget(self.gpu);\n        self.session\n"),
+            probe("keep the GPU after each close", "macos-cycles", "src/macos/driver.rs",
+                  replace_once("    if reply_by.is_none() {\n        return Some(gpu);\n    }\n", ""),
                   # The kept device can also hold a thread, which the per-cycle check reports first.
                   ("cycles: io", "cycles: threads"))
         # macos-routes needs Accessibility; hosted runners skip it.

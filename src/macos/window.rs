@@ -69,7 +69,10 @@ pub(super) struct MacWindow {
     platform: Platform,
     readiness: Readiness,
     slot: FrameSlot,
-    batch: VecDeque<Queued>,
+    /// Each entry with its input's stamp, which orders the pasteboard requests it makes.
+    batch: VecDeque<(u64, Queued)>,
+    /// The stamp of the entry being delivered.
+    input: Option<u64>,
     #[cfg(feature = "macos-ci")]
     generation: u64,
     text_recipient: u64,
@@ -83,7 +86,8 @@ pub(super) struct MacWindow {
     title: Option<String>,
     text_cursor: Option<bool>,
     reveal: Reveal,
-    pub(super) menu: menu::ContextMenu,
+    /// The language the context menu is titled in.
+    pub(super) menu_locale: sumie_locale::Locale,
     /// What the session asked of the process, in order, until the driver takes it.
     process_requests: Vec<ProcessRequest>,
     /// Set by the runner, which names its window for the controller: terminal titles do not
@@ -104,10 +108,8 @@ pub(super) enum ProcessRequest {
 /// What every window of the process shares.
 #[derive(Default)]
 pub(super) struct Shared {
-    /// One order for the requests of every window's pasteboard helpers.
-    pasteboard: pasteboard::Order,
-    /// Whether a context menu showed in this turn.
-    pub(super) menu: menu::Turn,
+    /// The pasteboard requests of every window, in input order.
+    pasteboard: pasteboard::Queue,
 }
 
 impl MacWindow {
@@ -119,6 +121,7 @@ impl MacWindow {
             slot: FrameSlot::new(platform.maximum_frames_per_second()),
             readiness,
             batch: VecDeque::new(),
+            input: None,
             #[cfg(feature = "macos-ci")]
             generation: 0,
             text_recipient: 0,
@@ -132,7 +135,7 @@ impl MacWindow {
             title: None,
             text_cursor: None,
             reveal: Reveal::new(Instant::now()),
-            menu: menu::ContextMenu::new(shared.menu.clone()),
+            menu_locale: sumie_locale::Locale::from_language(sumie_config::Language::default()),
             process_requests: Vec::new(),
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
@@ -154,11 +157,6 @@ impl MacWindow {
             self.platform.show();
         }
         self.reveal.deadline()
-    }
-
-    /// Whether this window showed a context menu since the last call: its choice comes here.
-    pub(super) const fn take_menu_shown(&mut self) -> bool {
-        std::mem::replace(&mut self.menu.shown, false)
     }
 
     pub(super) fn take_process_requests(&mut self) -> Vec<ProcessRequest> {
@@ -183,7 +181,7 @@ impl MacWindow {
         Ok(())
     }
 
-    /// Start the next pasteboard request once it is its turn.
+    /// Start this window's next pasteboard requests once they are first in the process.
     pub(super) fn start_pasteboard(&mut self) {
         self.pasteboard.start_next(&mut self.watches);
     }
@@ -204,7 +202,7 @@ impl MacWindow {
                     self.focused = focused;
                     // Focus loss cancels the composition; it composes again once key.
                     if !focused {
-                        self.batch.push_back(Queued::FocusLost);
+                        self.enqueue(Queued::FocusLost);
                     }
                     self.platform.set_ime_allowed(self.ime.enabled && focused);
                     self.platform.sync_title_focus();
@@ -223,7 +221,7 @@ impl MacWindow {
             Native::CloseRequested => self.push(Event::CloseRequested),
             Native::NewWindow => self.push(Event::NewWindow),
             Native::ContextMenuItem(index) => self.menu_item_chosen(index),
-            Native::Key(key) => self.batch.push_back(Queued::Key(key)),
+            Native::Key(key) => self.enqueue(Queued::Key(key)),
             Native::ModifiersChanged(modifiers) => self.push(Event::ModifiersChanged(modifiers)),
             Native::Ime(ime) => self.ime(ime),
             Native::PointerEntered(pointer) => self.push(Event::PointerEntered {
@@ -248,8 +246,7 @@ impl MacWindow {
 
     /// Queue an input-method event for the composition that owns it when delivered.
     pub(super) fn ime(&mut self, ime: Ime) {
-        self.batch
-            .push_back(Queued::Ime(ime, Platform::input_source()));
+        self.enqueue(Queued::Ime(ime, Platform::input_source()));
     }
 
     /// Text for the focused recipient: the runner's `type`, as if typed without an input method.
@@ -273,7 +270,7 @@ impl MacWindow {
             (KeyAction::Press, Some("f".into())),
             (KeyAction::Release, None),
         ] {
-            self.batch.push_back(Queued::Key(sumie_macos::Key {
+            self.enqueue(Queued::Key(sumie_macos::Key {
                 physical: PhysicalKey::Code(KeyCode::KeyF),
                 symbol: Symbol::Character('f'),
                 text: typed,
@@ -295,16 +292,19 @@ impl MacWindow {
         mut deliver: impl FnMut(Event, &mut Self) -> Result<bool>,
     ) -> Result<bool> {
         let mut events = Vec::new();
-        while let Some(queued) = self.batch.pop_front() {
+        while let Some((input, queued)) = self.batch.pop_front() {
+            self.input = Some(input);
             self.convert(queued, &mut events);
             for event in events.drain(..) {
                 let result = deliver(event, self);
                 if !matches!(result, Ok(false)) {
                     self.batch.clear();
+                    self.input = None;
                     return result;
                 }
             }
         }
+        self.input = None;
         Ok(false)
     }
 
@@ -341,7 +341,12 @@ impl MacWindow {
     }
 
     fn push(&mut self, event: Event) {
-        self.batch.push_back(Queued::Event(event));
+        self.enqueue(Queued::Event(event));
+    }
+
+    fn enqueue(&mut self, queued: Queued) {
+        self.batch
+            .push_back((self.pasteboard.queue.stamp(), queued));
     }
 
     pub(super) const fn refresh(&self) -> std::time::Duration {
@@ -494,18 +499,18 @@ impl WindowOps for MacWindow {
 
     fn read_clipboard(&mut self, recipient: u64) {
         self.pasteboard
-            .request(Request::Read { recipient }, &mut self.watches);
+            .request(Request::Read { recipient }, self.input);
     }
 
     fn read_primary(&mut self, _: u64) {}
 
     fn write_clipboard(&mut self, text: String, _: bool) {
         self.pasteboard
-            .request(Request::Write(Some(text)), &mut self.watches);
+            .request(Request::Write(Some(text)), self.input);
     }
 
     fn show_context_menu(&mut self, selection: Option<String>) {
-        self.menu.show(&self.platform, selection.as_deref());
+        self.show_menu(selection.as_deref());
     }
 
     /// OSC 52: a terminal may write or clear the pasteboard only while the window is key.
@@ -518,8 +523,7 @@ impl WindowOps for MacWindow {
             tracing::warn!("dropped a terminal clipboard write that is not UTF-8");
             return;
         };
-        self.pasteboard
-            .request(Request::Write(text), &mut self.watches);
+        self.pasteboard.request(Request::Write(text), self.input);
     }
 
     fn queue_title(&mut self, title: String) {

@@ -74,15 +74,20 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(screen.offscreen, hidden)
 
     def test_a_timed_out_macos_check_stops_what_it_started(self):
+        self.assert_check_stops_its_child("time.sleep(60)\n")
+
+    def test_a_finished_macos_check_stops_what_it_started(self):
+        self.assert_check_stops_its_child("sys.exit(1)\n")
+
+    def assert_check_stops_its_child(self, end):
+        """A check whose runner outlives it: a child that ignores the check's `end`."""
         macos = sys.modules["gates.macos"]
         with tempfile.TemporaryDirectory() as root:
             script = Path(root) / "scripts/macos/keys.py"
             script.parent.mkdir(parents=True)
-            # Like a check whose runner outlives it: a child that ignores the check's end.
             script.write_text("import pathlib, subprocess, sys, time\n"
                               "child = subprocess.Popen(['sleep', '60'])\n"
-                              "pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n"
-                              "time.sleep(60)\n")
+                              "pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n" + end)
             pidfile = Path(root) / "child.pid"
             with patch.object(macos, "ROOT", Path(root)), patch.object(macos, "FRAME_TIMEOUT", 2), \
                  patch.object(macos, "runner_binary", return_value=str(pidfile)), \
@@ -97,7 +102,7 @@ class GateTests(unittest.TestCase):
             except ProcessLookupError:
                 return
             os.kill(pid, signal.SIGKILL)
-            self.fail("the check's child outlived its timeout")
+            self.fail("the check's child outlived it")
 
     def test_panes_cannot_check_without_kscreen_doctor(self):
         with patch.object(sys, "platform", "linux"), patch.object(sys, "argv", ["check-gate.py", "panes"]), \

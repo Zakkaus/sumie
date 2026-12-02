@@ -61,6 +61,7 @@ pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
                     name_windows(windows, &mut control, started);
                     return Ok(ControlFlow::Continue(()));
                 }
+                Event::RunnerCommand(Command::Panic) => panic!("injected panic"),
                 Event::RunnerCommand(Command::FailTwice) => {
                     let _ = windows.settle(context, Err("injected fault".into()))?;
                     windows.settle(context, Err("second injected fault".into()))?
@@ -108,12 +109,7 @@ pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
         })
     });
     // winit cannot close a window after its loop ended.
-    let alive = windows
-        .drivers
-        .iter()
-        .filter(|(_, d)| d.has_window())
-        .count();
-    println!("runner windows after the loop {alive}");
+    println!("runner windows after the loop {}", windows.live());
     result?;
     println!("runner dropped");
     Ok(())

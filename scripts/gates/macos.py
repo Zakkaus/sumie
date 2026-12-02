@@ -1,4 +1,5 @@
 """The macOS window gates: wake, keys, typed shell, pasteboard, frame slot, and close and Quit."""
+import contextlib
 import os
 from pathlib import Path
 import signal
@@ -20,14 +21,14 @@ FRAME_TIMEOUT = 300
 # Hosted CI only records macos-cycles' counts (SUMIE_TIMING=record).
 LIFETIME_GATES = {"macos-close": ("close", "two-close"),
                   "macos-repeat": ("repeat", "two-quit", "two-quit-cancel"),
-                  "macos-fatal": ("fatal", "fatal-twice", "fatal-quit", "two-fatal", "closed-stderr"),
+                  "macos-fatal": ("fatal", "fatal-twice", "fatal-quit", "panic", "two-fatal", "closed-stderr"),
                   "macos-system": ("system", "system-fatal", "two-system"),
                   "macos-stuck": ("stuck", "stuck-system"), "macos-exit": ("exit", "cycle-quit", "two-exit"),
                   "macos-new-window": ("new-window", "new-twice", "new-close"), "macos-cycles": ("cycles", "cycles-kept")}
 LIFETIME_TIMEOUT = 120
 # scripts/macos/windows.py runs the rest, with a second window.
-LIFETIME_CASES = {"close", "repeat", "closed-stderr", "fatal", "fatal-twice", "fatal-quit", "system", "system-fatal",
-                  "stuck", "stuck-system", "exit", "cycle-quit", "cycles"}
+LIFETIME_CASES = {"close", "repeat", "closed-stderr", "fatal", "fatal-twice", "fatal-quit", "panic", "system",
+                  "system-fatal", "stuck", "stuck-system", "exit", "cycle-quit", "cycles"}
 # Close and Quit the way a person does; scripts/macos/routes.py needs Accessibility, so hosts
 # without it set SUMIE_QUIT_ROUTES=skip.
 ROUTE_CASES = ("close-button", "cmd-q", "menu-quit", "dock-quit", "minimized")
@@ -36,20 +37,21 @@ CYCLES_TIMEOUT = 900
 
 
 def run_check(script, *args, timeout):
-    """Run a check script in its own process group and return its exit status. On a timeout the
-    whole group goes, so the runner and tools it started do not outlive it; an interrupt is passed
-    on, since the group is not the terminal's foreground group."""
+    """Run a check script in its own process group and return its exit status. The whole group
+    goes when it returns or times out, so no runner, tool or window a probe started as its own
+    process outlives the case or its HOME; an interrupt is passed on first, since the group is
+    not the terminal's foreground group."""
     process = subprocess.Popen([sys.executable, ROOT / "scripts/macos" / script, *args], process_group=0)
     try:
         return process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-        raise
     except KeyboardInterrupt:
         os.killpg(process.pid, signal.SIGINT)
         process.wait()
         raise
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
 
 
 def check_macos_wake():

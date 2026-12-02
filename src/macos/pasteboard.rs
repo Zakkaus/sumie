@@ -3,12 +3,13 @@
 //!
 //! Each request runs in its own child: this executable in [`CHILD_ARG`] mode, its stdin one
 //! end of a socket pair, as for the configuration child (`macos::reload`). The app writes one
-//! request frame (`reload::frame`) without blocking and reads one reply. Requests run one at a
-//! time, in the order they were made, so a paste after a copy reads that copy: across windows
-//! too, which share one board through one [`Order`]. A child that
+//! request frame (`reload::frame`) without blocking and reads one reply. Requests of every
+//! window wait in one [`Queue`], in the order of the inputs that made them, and start at the end
+//! of a turn, one at a time: a paste after a copy reads that copy, in any window. A child that
 //! has not replied within [`TIMEOUT`] is cancelled: the app closes its end, the child exits on
-//! that EOF even while a lazy provider blocks it, and SIGKILL follows at a deadline. The app
-//! reaps every child on exit readiness with `try_wait` and never waits or joins.
+//! that EOF even while a lazy provider blocks it, and SIGKILL follows at a deadline. The next
+//! request starts once that window's children are reaped, so no two children touch the board at
+//! once. The app reaps every child on exit readiness with `try_wait` and never waits or joins.
 //!
 //! A read's reply carries the recipient generation of its request, and the session drops it
 //! when that recipient is gone; a read for a recipient that already has one pending joins it.
@@ -20,23 +21,23 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeSet, VecDeque},
+    collections::VecDeque,
     io::{self, ErrorKind, Read as _, Write as _},
     os::{
         fd::{AsFd as _, OwnedFd},
         unix::net::UnixStream,
     },
-    process::{self, Child, Command, ExitStatus, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     rc::Rc,
-    thread,
     time::{Duration, Instant},
 };
 
 use sumie_macos::{
     exit::ExitWatch,
-    pasteboard::{self, Board},
     readiness::{Interest, Key},
 };
+
+pub(crate) use child::run_child;
 
 use super::sources::{Timers, Watches};
 use crate::{
@@ -53,7 +54,8 @@ const BOARD_ENV: &str = "SUMIE_MACOS_CI_PASTEBOARD";
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// A cancelled child exits on EOF at once unless it is stopped; then SIGKILL ends it.
 const KILL_AFTER: Duration = Duration::from_millis(500);
-/// Requests beyond this many waiting are dropped, so a stalled board cannot queue without bound.
+/// Requests beyond this many waiting in the process are dropped, so a stalled board cannot
+/// queue without bound.
 const QUEUE: usize = 16;
 /// The longest string a read delivers or a copy sends: the PTY's whole input FIFO.
 const LIMIT: usize = sumie_pty::INPUT_LIMIT;
@@ -74,36 +76,43 @@ pub(super) struct Pasted {
 
 type Launch = Box<dyn Fn() -> io::Result<Command>>;
 
-/// The order of every window's requests: each takes a ticket when queued and starts once it
-/// holds the earliest one left, which it keeps until it finishes or is dropped. Holds the next
-/// ticket and those left.
+/// Every window's waiting requests, in the order of their inputs' stamps, and the window that
+/// holds the board: from its helper's start until its children are reaped.
 #[derive(Clone, Default)]
-pub(super) struct Order(Rc<RefCell<(u64, BTreeSet<u64>)>>);
+pub(super) struct Queue(Rc<RefCell<Fifo>>);
 
-impl Order {
-    fn take(&self) -> u64 {
-        let (next, left) = &mut *self.0.borrow_mut();
-        *next += 1;
-        left.insert(*next);
-        *next
-    }
+#[derive(Default)]
+struct Fifo {
+    waiting: VecDeque<Waiting>,
+    holder: Option<u64>,
+    /// The latest stamp, of an input or a window.
+    stamp: u64,
+}
 
-    fn turn(&self, ticket: u64) -> bool {
-        self.0.borrow().1.first() == Some(&ticket)
-    }
+struct Waiting {
+    window: u64,
+    input: u64,
+    request: Request,
+}
 
-    fn release(&self, ticket: u64) {
-        self.0.borrow_mut().1.remove(&ticket);
+impl Queue {
+    /// A stamp for an input; requests start in the order of their inputs' stamps.
+    pub(super) fn stamp(&self) -> u64 {
+        let fifo = &mut *self.0.borrow_mut();
+        fifo.stamp += 1;
+        fifo.stamp
     }
 }
 
-/// The app's side of the helper children. Call [`Pasteboard::service`] every turn.
+/// A window's side of the helper children. Call [`Pasteboard::service`] every turn and
+/// [`Pasteboard::start_next`] at its end.
 pub(super) struct Pasteboard {
     launch: Launch,
     timeout: Duration,
     timers: Timers,
-    order: Order,
-    queue: VecDeque<(u64, Request)>,
+    pub(super) queue: Queue,
+    /// This window's stamp in the queue.
+    window: u64,
     running: Option<Running>,
     /// Finished or cancelled children that are not yet reaped.
     closing: Vec<Helper>,
@@ -113,7 +122,6 @@ pub(super) struct Pasteboard {
 
 /// The request in flight.
 struct Running {
-    ticket: u64,
     helper: Helper,
     /// The paste's recipient; `None` for a copy.
     recipient: Option<u64>,
@@ -154,23 +162,23 @@ const fn write_key(id: u64) -> Key {
 
 impl Pasteboard {
     /// The production helpers: this executable in [`CHILD_ARG`] mode.
-    pub(super) fn new(watches: &Watches, order: Order) -> Result<Self> {
+    pub(super) fn new(watches: &Watches, queue: Queue) -> Result<Self> {
         let program = std::env::current_exe()?;
         let launch = move || {
             let mut command = Command::new(&program);
             command.arg(CHILD_ARG);
             Ok(command)
         };
-        Ok(Self::with_launch(Box::new(launch), TIMEOUT, watches, order))
+        Ok(Self::with_launch(Box::new(launch), TIMEOUT, watches, queue))
     }
 
-    fn with_launch(launch: Launch, timeout: Duration, watches: &Watches, order: Order) -> Self {
+    fn with_launch(launch: Launch, timeout: Duration, watches: &Watches, queue: Queue) -> Self {
         Self {
             launch,
             timeout,
             timers: watches.animation_timer(),
-            order,
-            queue: VecDeque::new(),
+            window: queue.stamp(),
+            queue,
             running: None,
             closing: Vec::new(),
             next_id: 0,
@@ -178,8 +186,9 @@ impl Pasteboard {
         }
     }
 
-    /// Queue a request and start it if none is in flight. Never blocks on the board.
-    pub(super) fn request(&mut self, request: Request, watches: &mut Watches) {
+    /// Queue a request made by the input with the `input` stamp, or by none, such as a
+    /// terminal's own write. Never blocks on the board.
+    pub(super) fn request(&mut self, request: Request, input: Option<u64>) {
         if self.closed {
             return;
         }
@@ -199,16 +208,32 @@ impl Pasteboard {
             tracing::debug!("a paste for this recipient is already pending");
             return;
         }
-        if self.queue.len() >= QUEUE {
+        let input = input.unwrap_or_else(|| self.queue.stamp());
+        let fifo = &mut *self.queue.0.borrow_mut();
+        if fifo.waiting.len() >= QUEUE {
             tracing::warn!("too many pasteboard requests are waiting; dropped one");
             return;
         }
-        self.queue.push_back((self.order.take(), request));
-        self.start_next(watches);
+        let waiting = &fifo.waiting;
+        let at = waiting.iter().rposition(|earlier| earlier.input <= input);
+        let window = self.window;
+        let entry = Waiting {
+            window,
+            input,
+            request,
+        };
+        fifo.waiting.insert(at.map_or(0, |at| at + 1), entry);
     }
 
-    /// Take a finished read, enforce the deadlines, reap children and start the next
-    /// request. Never blocks.
+    /// Free the board once this window holds it and its children are reaped.
+    fn release(&self) {
+        let fifo = &mut *self.queue.0.borrow_mut();
+        if fifo.holder == Some(self.window) && self.children() == 0 {
+            fifo.holder = None;
+        }
+    }
+
+    /// Take a finished read, enforce the deadlines and reap children. Never blocks.
     pub(super) fn service(&mut self, watches: &mut Watches) -> Result<Vec<Pasted>> {
         watches.take_pasteboard_ready()?;
         let mut pasted = Vec::new();
@@ -221,7 +246,6 @@ impl Pasteboard {
             };
             if !matches!(outcome, Outcome::Pending) {
                 let running = self.running.take().expect("a running request");
-                self.order.release(running.ticket);
                 self.timers.cancel(running.deadline.1);
                 if let Some(text) = finish(running.recipient, outcome) {
                     pasted.push(text);
@@ -238,7 +262,7 @@ impl Pasteboard {
                 index += 1;
             }
         }
-        self.start_next(watches);
+        self.release();
         Ok(pasted)
     }
 
@@ -246,14 +270,17 @@ impl Pasteboard {
     /// [`Pasteboard::children`] is zero.
     pub(super) fn close(&mut self, watches: &mut Watches) -> Result<()> {
         self.closed = true;
-        for (ticket, _) in self.queue.drain(..) {
-            self.order.release(ticket);
-        }
+        let window = self.window;
+        self.queue
+            .0
+            .borrow_mut()
+            .waiting
+            .retain(|waiting| waiting.window != window);
         if let Some(running) = self.running.take() {
-            self.order.release(running.ticket);
             self.timers.cancel(running.deadline.1);
             self.retire(running.helper, watches)?;
         }
+        self.release();
         Ok(())
     }
 
@@ -267,30 +294,39 @@ impl Pasteboard {
         self.running
             .as_ref()
             .is_some_and(|running| running.recipient == Some(recipient))
-            || self.queue.iter().any(
-                |(_, request)| matches!(*request, Request::Read { recipient: r } if r == recipient),
-            )
+            || self.queue.0.borrow().waiting.iter().any(|waiting| {
+                waiting.window == self.window
+                    && matches!(waiting.request, Request::Read { recipient: r } if r == recipient)
+            })
     }
 
-    /// Start the next request once it holds the earliest ticket.
+    /// Start this window's requests at the head of the queue while no helper holds the board.
     pub(super) fn start_next(&mut self, watches: &mut Watches) {
-        while self.running.is_none()
-            && !self.closed
-            && let Some(&(ticket, _)) = self.queue.front()
-            && self.order.turn(ticket)
-        {
-            let (ticket, request) = self.queue.pop_front().expect("a waiting request");
-            match self.spawn(ticket, request, watches) {
+        while self.running.is_none() && !self.closed {
+            let request = {
+                let fifo = &mut *self.queue.0.borrow_mut();
+                if fifo.holder.is_some()
+                    || fifo
+                        .waiting
+                        .front()
+                        .is_none_or(|head| head.window != self.window)
+                {
+                    return;
+                }
+                fifo.holder = Some(self.window);
+                fifo.waiting.pop_front().expect("a waiting request").request
+            };
+            match self.spawn(request, watches) {
                 Ok(running) => self.running = Some(running),
                 Err(error) => {
-                    self.order.release(ticket);
+                    self.release();
                     tracing::warn!(%error, "could not start the pasteboard helper; dropped a request");
                 }
             }
         }
     }
 
-    fn spawn(&mut self, ticket: u64, request: Request, watches: &mut Watches) -> Result<Running> {
+    fn spawn(&mut self, request: Request, watches: &mut Watches) -> Result<Running> {
         let (kind, body, recipient) = match request {
             Request::Read { recipient } => (Kind::Read, Vec::new(), Some(recipient)),
             Request::Write(Some(text)) => (Kind::Write, text.into_bytes(), None),
@@ -332,7 +368,6 @@ impl Pasteboard {
             }
         };
         Ok(Running {
-            ticket,
             helper: Helper {
                 id,
                 child,
@@ -375,11 +410,13 @@ impl Pasteboard {
 
 impl Drop for Pasteboard {
     fn drop(&mut self) {
-        for (ticket, _) in self.queue.drain(..) {
-            self.order.release(ticket);
+        let fifo = &mut *self.queue.0.borrow_mut();
+        fifo.waiting.retain(|waiting| waiting.window != self.window);
+        // Every child is killed below.
+        if fifo.holder == Some(self.window) {
+            fifo.holder = None;
         }
         let running = self.running.take().map(|running| {
-            self.order.release(running.ticket);
             self.timers.cancel(running.deadline.1);
             running.helper
         });
@@ -511,89 +548,6 @@ fn finish(recipient: Option<u64>, outcome: Outcome) -> Option<Pasted> {
     None
 }
 
-/// The helper child's entry: serve one request on this build's board.
-pub(crate) fn run_child() -> Result<()> {
-    #[cfg(feature = "macos-ci")]
-    let board = select_board(std::env::var(BOARD_ENV).ok().as_deref())?;
-    #[cfg(not(feature = "macos-ci"))]
-    let board = Board::General;
-    serve_child(&board)
-}
-
-/// A `macos-ci` build's board: the one `env`, the value of [`BOARD_ENV`], names. Never the
-/// general board: without a name there is no board to serve.
-#[cfg(any(test, feature = "macos-ci"))]
-fn select_board(env: Option<&str>) -> Result<Board> {
-    let name = env
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| format!("{BOARD_ENV} must name the pasteboard a macos-ci build serves"))?;
-    Ok(Board::named(name)?)
-}
-
-/// Serve one request in the helper child. Its stdin is the app's socket.
-fn serve_child(board: &Board) -> Result<()> {
-    let socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-    let Some(request) = receive(&socket)? else {
-        // Cancelled before the request was whole.
-        return Ok(());
-    };
-    // The app writes nothing more, so a read returns only at its EOF, even while the board
-    // waits for a provider.
-    let cancel = socket.try_clone()?;
-    thread::Builder::new()
-        .name("sumie-pasteboard-cancel".into())
-        .spawn(move || {
-            let _ = (&cancel).read(&mut [0]);
-            process::exit(0);
-        })?;
-    let (kind, body) = match request.kind {
-        Kind::Read => match pasteboard::read(board) {
-            None => (Kind::Empty, String::new()),
-            Some(text) if text.is_empty() => (Kind::Empty, String::new()),
-            Some(text) if text.len() > LIMIT => (Kind::TooLarge, String::new()),
-            Some(text) => (Kind::Text, text),
-        },
-        Kind::Write | Kind::Clear => {
-            let text = (request.kind == Kind::Write)
-                .then(|| String::from_utf8(request.body))
-                .transpose()?;
-            let written = pasteboard::write(board, text.as_deref());
-            (
-                if written {
-                    Kind::Written
-                } else {
-                    Kind::Refused
-                },
-                String::new(),
-            )
-        }
-        kind => return Err(format!("unexpected pasteboard request {kind:?}").into()),
-    };
-    match (&socket).write_all(&frame::encode(kind, body.as_bytes())) {
-        Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
-        result => Ok(result?),
-    }
-}
-
-/// Read the one request frame; `None` at an EOF before it is whole.
-fn receive(mut socket: &UnixStream) -> Result<Option<Frame>> {
-    let mut decoder = Decoder::default();
-    let mut frames = Vec::new();
-    let mut buffer = [0; 16 * 1024];
-    loop {
-        match socket.read(&mut buffer) {
-            Ok(0) => return Ok(None),
-            Ok(read) => {
-                decoder.feed(&buffer[..read], &mut frames)?;
-                if let Some(request) = frames.pop() {
-                    return Ok(Some(request));
-                }
-            }
-            Err(error) if error.kind() == ErrorKind::Interrupted => (),
-            Err(error) => return Err(error.into()),
-        }
-    }
-}
-
+mod child;
 #[cfg(test)]
 mod tests;

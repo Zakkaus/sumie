@@ -1,102 +1,53 @@
-//! The context menu's own items, titled in the settings' language and chosen by index.
+//! The context menu's own items, titled in the settings' language. Each item's tag names it,
+//! and its choice comes back to the window that showed it, so a later menu in this or another
+//! window cannot change what a pending choice means.
 
-use std::{cell::Cell, rc::Rc};
-
-use sumie_config::Language;
 use sumie_locale::Locale;
-use sumie_macos::Platform;
 
 use super::MacWindow;
 use crate::platform::{Event, MenuItem};
 
-pub(in crate::macos) struct ContextMenu {
-    locale: Locale,
-    /// The latest menu's own items, which a choice indexes.
-    items: &'static [MenuItem],
-    /// Set by each menu until the driver takes it: the choice comes to this window.
-    pub(super) shown: bool,
-    turn: Turn,
-}
-
-/// Whether a context menu showed in this turn, shared by every window. Menus queued in one
-/// turn would pop up one after another, and a choice carries only its index, so only the
-/// first shows: the choice then reaches the window whose items it indexes.
-#[derive(Clone, Default)]
-pub(in crate::macos) struct Turn(Rc<Cell<bool>>);
-
-impl Turn {
-    /// Start a turn: a menu may show again.
-    pub(in crate::macos) fn begin(&self) {
-        self.0.set(false);
-    }
-}
-
-impl ContextMenu {
-    pub(super) fn new(turn: Turn) -> Self {
-        Self {
-            locale: Locale::from_language(Language::default()),
-            items: &[],
-            shown: false,
-            turn,
-        }
-    }
-
-    /// Title the menus from now on in `locale`.
-    pub(in crate::macos) const fn set_locale(&mut self, locale: Locale) {
-        self.locale = locale;
-    }
-
-    pub(super) fn show(&mut self, platform: &Platform, selection: Option<&str>) {
-        if let Some(titles) = self.take_turn(selection.is_some()) {
-            platform.show_context_menu(&titles, selection);
-        }
-    }
-
-    /// The titles of a menu that may show in this turn.
-    fn take_turn(&mut self, selection: bool) -> Option<Vec<&'static str>> {
-        if self.turn.0.replace(true) {
-            tracing::debug!("another context menu shows in this turn; dropped this one");
-            return None;
-        }
-        self.items = MenuItem::for_selection(selection);
-        self.shown = true;
-        Some(
-            self.items
-                .iter()
-                .map(|item| self.locale.text(item.title_key()))
-                .collect(),
-        )
-    }
-}
+/// Every item, indexed by its tag.
+const ITEMS: [MenuItem; 2] = [MenuItem::Copy, MenuItem::Paste];
 
 impl MacWindow {
-    pub(super) fn menu_item_chosen(&mut self, index: usize) {
-        if let Some(&item) = self.menu.items.get(index) {
+    pub(super) fn show_menu(&self, selection: Option<&str>) {
+        let items = items(self.menu_locale, selection.is_some());
+        self.platform.show_context_menu(&items, selection);
+    }
+
+    pub(super) fn menu_item_chosen(&mut self, tag: usize) {
+        if let Some(&item) = ITEMS.get(tag) {
             self.push(Event::ContextMenuItem(item));
         }
     }
+}
+
+/// The titles and tags of the items for a menu with or without a selection.
+fn items(locale: Locale, selection: bool) -> Vec<(&'static str, usize)> {
+    let tag = |item| ITEMS.iter().position(|known| *known == item);
+    MenuItem::for_selection(selection)
+        .iter()
+        .map(|&item| {
+            (
+                locale.text(item.title_key()),
+                tag(item).expect("every item has a tag"),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Right-clicks in two windows in one batch: the second menu's items would replace what
-    /// the first menu's choice indexes.
+    /// A menu without a selection shows after one with it, as when another right-click comes
+    /// before the first menu's choice: the choice keeps naming the item it was made on.
     #[test]
-    fn one_context_menu_shows_a_turn_across_windows() {
-        let turn = Turn::default();
-        let (mut first, mut second) = (
-            ContextMenu::new(turn.clone()),
-            ContextMenu::new(turn.clone()),
-        );
-        assert!(first.take_turn(true).is_some());
-        assert!(second.take_turn(false).is_none());
-        assert!(first.take_turn(false).is_none());
-        assert_eq!(first.items, MenuItem::for_selection(true));
-        assert!(!second.shown);
-        turn.begin();
-        assert!(second.take_turn(false).is_some());
-        assert!(second.shown);
+    fn a_choice_names_its_item_whatever_menu_showed_since() {
+        let copy = items(Locale::En, true)[0].1;
+        let later = items(Locale::En, false);
+        assert_eq!(ITEMS.get(copy), Some(&MenuItem::Copy));
+        assert_eq!(ITEMS.get(later[0].1), Some(&MenuItem::Paste));
     }
 }

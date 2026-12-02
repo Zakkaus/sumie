@@ -57,7 +57,7 @@ pub enum Event {
     Quit(Quit),
     /// The user chose New Window from the application menu or the Dock menu.
     NewWindow,
-    /// The user chose the item at this index of the latest context menu's own items.
+    /// The user chose the item with this tag in a context menu the window showed.
     ContextMenuItem(usize),
     Key(Key),
     /// The keyboard modifiers changed; winit reports empty modifiers when the window loses
@@ -97,7 +97,7 @@ enum Wake {
     Ready(WindowId),
     Quit(Quit),
     NewWindow,
-    ContextMenu(usize),
+    ContextMenu(WindowId, usize),
 }
 
 /// The application callback: each window's registrations go through the [`Readiness`] of a
@@ -275,7 +275,9 @@ impl<F: Callback> ApplicationHandler<Wake> for Handler<F> {
             Wake::Ready(window) => self.emit(context, Some(window), Event::Ready),
             Wake::Quit(quit) => self.quit(context, quit),
             Wake::NewWindow => self.emit(context, None, Event::NewWindow),
-            Wake::ContextMenu(index) => self.emit(context, None, Event::ContextMenuItem(index)),
+            Wake::ContextMenu(window, tag) => {
+                self.emit(context, Some(window), Event::ContextMenuItem(tag));
+            }
         }
     }
 

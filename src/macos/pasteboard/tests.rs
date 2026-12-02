@@ -2,6 +2,7 @@ use std::{
     cell::RefCell,
     env,
     fs::File,
+    process,
     rc::Rc,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -9,9 +10,15 @@ use std::{
     },
 };
 
-use sumie_macos::readiness::Bridge;
+use sumie_macos::{
+    pasteboard::{self, Board},
+    readiness::Bridge,
+};
 
-use super::*;
+use super::{
+    child::{select_board, serve_child},
+    *,
+};
 
 const WAIT: Duration = Duration::from_secs(5);
 /// The main-thread budget for one request's calls.
@@ -63,11 +70,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(launch: Launch, timeout: Duration) -> Self {
-        Self::with_order(launch, timeout, Order::default())
+        Self::with_queue(launch, timeout, Queue::default())
     }
 
-    /// A window's helpers whose requests take turns with the other windows' in `order`.
-    fn with_order(launch: Launch, timeout: Duration, order: Order) -> Self {
+    /// A window's helpers whose requests wait with the other windows' in `queue`.
+    fn with_queue(launch: Launch, timeout: Duration, queue: Queue) -> Self {
         let (sender, wakes) = mpsc::channel();
         let bridge = Bridge::spawn(move || {
             let _ = sender.send(());
@@ -75,7 +82,7 @@ impl Fixture {
         .unwrap();
         let watches = Watches::new(bridge.readiness().clone());
         Self {
-            pasteboard: Pasteboard::with_launch(launch, timeout, &watches, order),
+            pasteboard: Pasteboard::with_launch(launch, timeout, &watches, queue),
             watches,
             wakes,
             pasted: Vec::new(),
@@ -84,21 +91,30 @@ impl Fixture {
         }
     }
 
+    /// A request from a new input, then the end of the turn.
     fn request(&mut self, request: Request) {
         let started = Instant::now();
-        self.pasteboard.request(request, &mut self.watches);
+        self.pasteboard.request(request, None);
+        self.pasteboard.start_next(&mut self.watches);
         self.main += started.elapsed();
     }
 
-    /// Service wakes until nothing is queued, in flight or unreaped.
+    fn waiting(&self) -> bool {
+        let fifo = self.pasteboard.queue.0.borrow();
+        let mut waiting = fifo.waiting.iter();
+        waiting.any(|waiting| waiting.window == self.pasteboard.window)
+    }
+
+    /// Service wakes, one turn each, until nothing is queued, in flight or unreaped.
     fn settle(&mut self) {
         let deadline = Instant::now() + 3 * WAIT;
-        while self.pasteboard.children() > 0 || !self.pasteboard.queue.is_empty() {
+        while self.pasteboard.children() > 0 || self.waiting() {
             assert!(Instant::now() < deadline, "the helpers did not finish");
             let _ = self.wakes.recv_timeout(Duration::from_millis(50));
             let started = Instant::now();
             self.watches.dispatch().unwrap();
             let pasted = self.pasteboard.service(&mut self.watches).unwrap();
+            self.pasteboard.start_next(&mut self.watches);
             self.main += started.elapsed();
             self.pasted.extend(
                 pasted
@@ -137,9 +153,9 @@ fn a_reply_written_during_reap_is_delivered() {
 #[test]
 fn a_paste_in_another_window_reads_an_earlier_copy() {
     let board = unique();
-    let order = Order::default();
-    let mut first = Fixture::with_order(child(&board), TIMEOUT, order.clone());
-    let mut second = Fixture::with_order(child(&board), TIMEOUT, order);
+    let queue = Queue::default();
+    let mut first = Fixture::with_queue(child(&board), TIMEOUT, queue.clone());
+    let mut second = Fixture::with_queue(child(&board), TIMEOUT, queue);
     first.request(Request::Write(Some("before".to_owned())));
     first.request(Request::Write(Some("copied".to_owned())));
     second.request(Request::Read { recipient: 5 });
@@ -150,6 +166,72 @@ fn a_paste_in_another_window_reads_an_earlier_copy() {
     first.settle();
     second.settle();
     assert_eq!(second.pasted, [("copied".to_owned(), 5)]);
+}
+
+/// A copy in the newer window, then a paste in the older one, in one turn: the older window's
+/// batch runs first, but the paste waits for the earlier copy.
+#[test]
+fn requests_across_windows_start_in_input_order() {
+    let board = unique();
+    let queue = Queue::default();
+    let mut older = Fixture::with_queue(child(&board), TIMEOUT, queue.clone());
+    let mut newer = Fixture::with_queue(child(&board), TIMEOUT, queue.clone());
+    let (copy, paste) = (queue.stamp(), queue.stamp());
+    older
+        .pasteboard
+        .request(Request::Read { recipient: 3 }, Some(paste));
+    newer
+        .pasteboard
+        .request(Request::Write(Some("copied".to_owned())), Some(copy));
+    older.pasteboard.start_next(&mut older.watches);
+    assert!(
+        older.pasteboard.running.is_none(),
+        "the paste started first"
+    );
+    newer.pasteboard.start_next(&mut newer.watches);
+    newer.settle();
+    older.settle();
+    assert_eq!(older.pasted, [("copied".to_owned(), 3)]);
+}
+
+/// A window's request times out, and its helper ignores the cancel until SIGKILL: another
+/// window's request starts only once that helper is reaped, so it never meets the board
+/// half-written.
+#[test]
+fn a_cancelled_helper_holds_the_board_until_it_exits() {
+    let stalled: Launch = Box::new(|| {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("60");
+        Ok(command)
+    });
+    let queue = Queue::default();
+    let mut first = Fixture::with_queue(stalled, Duration::from_millis(200), queue.clone());
+    let mut second = Fixture::with_queue(child(&unique()), TIMEOUT, queue);
+    first.request(Request::Write(Some("lost".to_owned())));
+    second.request(Request::Read { recipient: 2 });
+    let deadline = Instant::now() + WAIT;
+    while first.pasteboard.running.is_some() {
+        assert!(Instant::now() < deadline, "the request did not time out");
+        let _ = first.wakes.recv_timeout(Duration::from_millis(50));
+        first.watches.dispatch().unwrap();
+        first.pasteboard.service(&mut first.watches).unwrap();
+    }
+    assert_eq!(
+        first.pasteboard.children(),
+        1,
+        "the helper is not yet reaped"
+    );
+    second.pasteboard.start_next(&mut second.watches);
+    assert!(
+        second.pasteboard.running.is_none(),
+        "the next request started before the cancelled helper exited"
+    );
+    first.settle();
+    second.settle();
+    assert_eq!(
+        second.pasteboard.next_id, 1,
+        "the paste ran after the helper exited"
+    );
 }
 
 #[test]

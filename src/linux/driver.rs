@@ -34,7 +34,7 @@ pub(crate) fn run(capture: capture::Options) -> Result<()> {
     let close = app.close_all(&mut window);
     let reaper = Reaper::new(app.closing_fds());
     // The GPU drops before the window; the session stays to reap closing children.
-    let session = app.into_session();
+    let session = app.into_parts().0;
     drop(window);
     let reap = reaper.and_then(|reaper| {
         if let Some((mut session, mut reaper)) = session.zip(reaper) {

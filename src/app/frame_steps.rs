@@ -283,7 +283,7 @@ impl App {
         self.session.iter().flat_map(Session::closing_fds)
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "macos-ci")]
     pub(crate) const fn gpu(&self) -> &Gpu {
         &self.gpu
     }
@@ -358,9 +358,9 @@ impl App {
             .or(self.banner.as_deref())
     }
 
-    /// Drop the GPU, so the window can drop next, and keep the session to reap children.
-    pub(crate) fn into_session(self) -> Option<Session> {
-        self.session
+    /// The session, kept to reap children, and the GPU, to drop before the window.
+    pub(crate) fn into_parts(self) -> (Option<Session>, Gpu) {
+        (self.session, self.gpu)
     }
 }
 

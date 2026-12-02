@@ -41,19 +41,22 @@ index 71f7c581..44ac4f4b 100644
      "NSWindow",
      "NSWindowScripting",
 diff --git a/src/platform/macos.rs b/src/platform/macos.rs
-index 30623b01..f6e27b92 100644
+index 30623b01..6e4d365c 100644
 --- a/src/platform/macos.rs
 +++ b/src/platform/macos.rs
-@@ -87,7 +87,7 @@ use std::os::raw::c_void;
+@@ -87,9 +87,9 @@ use std::os::raw::c_void;
  #[cfg(feature = "serde")]
  use serde::{Deserialize, Serialize};
  
 -use crate::event_loop::{ActiveEventLoop, EventLoopBuilder};
 +use crate::event_loop::{ActiveEventLoop, EventLoopBuilder, EventLoopProxy};
  use crate::monitor::MonitorHandle;
- use crate::window::{Window, WindowAttributes};
+-use crate::window::{Window, WindowAttributes};
++use crate::window::{Window, WindowAttributes, WindowId};
  
-@@ -170,6 +170,28 @@ pub trait WindowExtMacOS {
+ /// Additional methods on [`Window`] that are specific to MacOS.
+ pub trait WindowExtMacOS {
+@@ -170,6 +170,29 @@ pub trait WindowExtMacOS {
  
      /// Getter for the [`WindowExtMacOS::set_borderless_game`].
      fn is_borderless_game(&self) -> bool;
@@ -71,18 +74,19 @@ index 30623b01..f6e27b92 100644
 +    fn set_resize_snap(&self, snap: Option<ResizeSnap>);
 +
 +    /// Show a context menu for the latest mouse-down in the window, once the event handler
-+    /// returns: `items`, titled in order, whose choice
-+    /// [`ActiveEventLoopExtMacOS::intercept_context_menu`] reports.
++    /// returns: `items`, each a title and the tag that
++    /// [`ActiveEventLoopExtMacOS::intercept_context_menu`] reports with this window's id when
++    /// the user chooses it.
 +    ///
 +    /// With a `selection`, the system's Look Up and Translate items for it come first and its
 +    /// Services follow, as in a text view; they work on a hidden, non-editable text view that
 +    /// holds the selection at the pointer and stays behind the content view until the next
 +    /// menu. Without one, the menu has only `items`. Does nothing before the first mouse-down.
-+    fn show_context_menu(&self, items: &[&str], selection: Option<&str>);
++    fn show_context_menu(&self, items: &[(&str, usize)], selection: Option<&str>);
  }
  
  impl WindowExtMacOS for Window {
-@@ -252,6 +274,50 @@ impl WindowExtMacOS for Window {
+@@ -252,6 +275,52 @@ impl WindowExtMacOS for Window {
      fn is_borderless_game(&self) -> bool {
          self.window.maybe_wait_on_main(|w| w.is_borderless_game())
      }
@@ -98,11 +102,13 @@ index 30623b01..f6e27b92 100644
 +    }
 +
 +    #[inline]
-+    fn show_context_menu(&self, items: &[&str], selection: Option<&str>) {
-+        let items: Vec<String> = items.iter().map(|&item| item.to_owned()).collect();
++    fn show_context_menu(&self, items: &[(&str, usize)], selection: Option<&str>) {
++        let items: Vec<(String, usize)> =
++            items.iter().map(|&(title, tag)| (title.to_owned(), tag)).collect();
 +        let selection = selection.map(str::to_owned);
 +        self.window.maybe_queue_on_main(move |w| {
-+            let items: Vec<&str> = items.iter().map(String::as_str).collect();
++            let items: Vec<(&str, usize)> =
++                items.iter().map(|(title, tag)| (title.as_str(), *tag)).collect();
 +            w.show_context_menu(&items, selection.as_deref())
 +        })
 +    }
@@ -133,7 +139,7 @@ index 30623b01..f6e27b92 100644
  }
  
  /// Corresponds to `NSApplicationActivationPolicy`.
-@@ -490,6 +556,74 @@ pub trait ActiveEventLoopExtMacOS {
+@@ -490,6 +559,74 @@ pub trait ActiveEventLoopExtMacOS {
      fn set_allows_automatic_window_tabbing(&self, enabled: bool);
      /// Returns whether the system can automatically organize windows into tabs.
      fn allows_automatic_window_tabbing(&self) -> bool;
@@ -194,13 +200,13 @@ index 30623b01..f6e27b92 100644
 +    /// The Dock menu always gets the item. The application menu gets it after About only
 +    /// with the default menu ([`EventLoopBuilderExtMacOS::with_default_menu`]).
 +    fn set_new_window_title(&self, title: &str);
-+    /// Send `event(index)` through `proxy` when the user chooses the item at `index` of the
-+    /// items given to [`WindowExtMacOS::show_context_menu`].
++    /// Send `event(window, tag)` through `proxy` when the user chooses the item with `tag` in
++    /// the menu that [`WindowExtMacOS::show_context_menu`] showed for `window`.
 +    ///
 +    /// # Panics
 +    ///
 +    /// Panics if context menus are already intercepted.
-+    fn intercept_context_menu<T: 'static, F: Fn(usize) -> T + 'static>(
++    fn intercept_context_menu<T: 'static, F: Fn(WindowId, usize) -> T + 'static>(
 +        &self,
 +        proxy: EventLoopProxy<T>,
 +        event: F,
@@ -208,7 +214,7 @@ index 30623b01..f6e27b92 100644
  }
  
  impl ActiveEventLoopExtMacOS for ActiveEventLoop {
-@@ -508,6 +642,57 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
+@@ -508,6 +645,57 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
      fn allows_automatic_window_tabbing(&self) -> bool {
          self.p.allows_automatic_window_tabbing()
      }
@@ -245,13 +251,13 @@ index 30623b01..f6e27b92 100644
 +        self.p.set_new_window_title(title)
 +    }
 +
-+    fn intercept_context_menu<T: 'static, F: Fn(usize) -> T + 'static>(
++    fn intercept_context_menu<T: 'static, F: Fn(WindowId, usize) -> T + 'static>(
 +        &self,
 +        proxy: EventLoopProxy<T>,
 +        event: F,
 +    ) {
-+        self.p.intercept_context_menu(move |index| {
-+            let _ = proxy.send_event(event(index));
++        self.p.intercept_context_menu(move |window, tag| {
++            let _ = proxy.send_event(event(window, tag));
 +        })
 +    }
 +}
@@ -267,7 +273,7 @@ index 30623b01..f6e27b92 100644
  
  /// Option as alt behavior.
 diff --git a/src/platform_impl/macos/app_state.rs b/src/platform_impl/macos/app_state.rs
-index dd2ccd11..40e75f52 100644
+index dd2ccd11..e75c7b79 100644
 --- a/src/platform_impl/macos/app_state.rs
 +++ b/src/platform_impl/macos/app_state.rs
 @@ -1,14 +1,20 @@
@@ -288,8 +294,8 @@ index dd2ccd11..40e75f52 100644
 +    NSApplicationTerminateReply, NSMenu, NSMenuItem, NSRunningApplication,
 +};
 +use objc2_foundation::{
-+    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSObject,
-+    NSObjectProtocol, NSString,
++    MainThreadMarker, NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNumber,
++    NSObject, NSObjectProtocol, NSString,
  };
 -use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
  
@@ -314,7 +320,7 @@ index dd2ccd11..40e75f52 100644
      // NOTE: This is strongly referenced by our `NSWindowDelegate` and our `NSView` subclass, and
      // as such should be careful to not add fields that, in turn, strongly reference those.
  }
-@@ -66,10 +77,39 @@ declare_class!(
+@@ -66,10 +77,44 @@ declare_class!(
              self.did_finish_launching(notification)
          }
  
@@ -344,17 +350,22 @@ index dd2ccd11..40e75f52 100644
 +
 +        #[method(winitContextMenuItem:)]
 +        fn context_menu_item_chosen(&self, sender: &NSMenuItem) {
-+            let index = unsafe { sender.tag() };
-+            if let (Some(request), Ok(index)) =
-+                (self.ivars().context_menu.request.borrow().as_ref(), usize::try_from(index))
++            let tag = usize::try_from(unsafe { sender.tag() });
++            // `show_context_menu` gives each of its items the window's id as an NSNumber.
++            let window = unsafe { sender.representedObject() }.map(|object| {
++                let number: *const NSNumber = Retained::as_ptr(&object).cast();
++                unsafe { &*number }.as_usize()
++            });
++            if let (Some(request), Some(window), Ok(tag)) =
++                (self.ivars().context_menu.request.borrow().as_ref(), window, tag)
 +            {
-+                request(index);
++                request(RootWindowId(WindowId(window)), tag);
 +            }
 +        }
      }
  );
  
-@@ -98,6 +138,10 @@ impl ApplicationDelegate {
+@@ -98,6 +143,10 @@ impl ApplicationDelegate {
              start_time: Cell::new(None),
              wait_timeout: Cell::new(None),
              pending_redraw: RefCell::new(vec![]),
@@ -365,7 +376,7 @@ index dd2ccd11..40e75f52 100644
          });
          unsafe { msg_send_id![super(this), init] }
      }
-@@ -163,6 +207,115 @@ impl ApplicationDelegate {
+@@ -163,6 +212,115 @@ impl ApplicationDelegate {
          }
      }
  
@@ -392,7 +403,7 @@ index dd2ccd11..40e75f52 100644
 +        *slot = Some(Box::new(request));
 +    }
 +
-+    pub fn intercept_context_menu(&self, request: impl Fn(usize) + 'static) {
++    pub fn intercept_context_menu(&self, request: impl Fn(RootWindowId, usize) + 'static) {
 +        let mut slot = self.ivars().context_menu.request.borrow_mut();
 +        assert!(slot.is_none(), "context menus are already intercepted");
 +        *slot = Some(Box::new(request));
@@ -481,7 +492,7 @@ index dd2ccd11..40e75f52 100644
      fn will_terminate(&self, _notification: &NSNotification) {
          trace_scope!("applicationWillTerminate:");
          let mtm = MainThreadMarker::from(self);
-@@ -321,7 +474,42 @@ impl ApplicationDelegate {
+@@ -321,7 +479,42 @@ impl ApplicationDelegate {
  
      #[track_caller]
      fn handle_event(&self, event: Event<HandlePendingUserEvents>) {
@@ -525,7 +536,7 @@ index dd2ccd11..40e75f52 100644
      }
  
      /// dispatch `NewEvents(Init)` + `Resumed`
-@@ -415,6 +603,117 @@ impl ApplicationDelegate {
+@@ -415,6 +608,117 @@ impl ApplicationDelegate {
  #[derive(Debug)]
  pub(crate) struct HandlePendingUserEvents;
  
@@ -618,13 +629,13 @@ index dd2ccd11..40e75f52 100644
 +    dock_menu: RefCell<Option<Retained<NSMenu>>>,
 +}
 +
-+/// The request a context menu's own item sends with its index.
++/// The request a context menu's own item sends with its window and tag.
 +#[derive(Default)]
 +struct ContextMenuHook {
 +    request: RefCell<Option<ContextMenuRequest>>,
 +}
 +
-+type ContextMenuRequest = Box<dyn Fn(usize)>;
++type ContextMenuRequest = Box<dyn Fn(RootWindowId, usize)>;
 +
 +impl fmt::Debug for ContextMenuHook {
 +    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -644,7 +655,7 @@ index dd2ccd11..40e75f52 100644
  /// equates to an infinite timeout, not a zero timeout (so can't just use
  /// `Option::min`)
 diff --git a/src/platform_impl/macos/event_loop.rs b/src/platform_impl/macos/event_loop.rs
-index 5c093d5a..02e96fd9 100644
+index 5c093d5a..5e67150b 100644
 --- a/src/platform_impl/macos/event_loop.rs
 +++ b/src/platform_impl/macos/event_loop.rs
 @@ -30,7 +30,7 @@ use crate::event::Event;
@@ -656,7 +667,7 @@ index 5c093d5a..02e96fd9 100644
  use crate::platform::pump_events::PumpStatus;
  use crate::platform_impl::platform::cursor::CustomCursor;
  use crate::window::{CustomCursor as RootCustomCursor, CustomCursorSource, Theme};
-@@ -149,6 +149,30 @@ impl ActiveEventLoop {
+@@ -149,6 +149,33 @@ impl ActiveEventLoop {
          OwnedDisplayHandle
      }
  
@@ -676,7 +687,10 @@ index 5c093d5a..02e96fd9 100644
 +        self.delegate.intercept_new_window(request)
 +    }
 +
-+    pub(crate) fn intercept_context_menu(&self, request: impl Fn(usize) + 'static) {
++    pub(crate) fn intercept_context_menu(
++        &self,
++        request: impl Fn(crate::window::WindowId, usize) + 'static,
++    ) {
 +        self.delegate.intercept_context_menu(request)
 +    }
 +
@@ -1077,7 +1091,7 @@ index c7ca5bc6..4cf70911 100644
 +    unsafe { event.modifierFlags() }.contains(NSEventModifierFlags::NSEventModifierFlagCommand)
 +}
 diff --git a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
-index e293505e..43be32b1 100644
+index e293505e..90a78fa5 100644
 --- a/src/platform_impl/macos/window_delegate.rs
 +++ b/src/platform_impl/macos/window_delegate.rs
 @@ -13,16 +13,17 @@ use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClas
@@ -1096,7 +1110,8 @@ index e293505e..43be32b1 100644
  };
  use objc2_foundation::{
      ns_string, CGFloat, MainThreadMarker, NSArray, NSCopying, NSDictionary, NSKeyValueChangeKey,
-     NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions, NSObject,
+-    NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions, NSObject,
++    NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions, NSNumber, NSObject,
      NSObjectNSDelayedPerforming, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint,
 -    NSRect, NSSize, NSString,
 +    NSRange, NSRect, NSSize, NSString,
@@ -1155,7 +1170,7 @@ index e293505e..43be32b1 100644
              decorations: Cell::new(attrs.decorations),
              resizable: Cell::new(attrs.resizable),
              maximized: Cell::new(attrs.maximized),
-@@ -1867,6 +1885,121 @@ impl WindowExtMacOS for WindowDelegate {
+@@ -1867,6 +1885,124 @@ impl WindowExtMacOS for WindowDelegate {
      fn is_borderless_game(&self) -> bool {
          self.ivars().is_borderless_game.get()
      }
@@ -1177,7 +1192,7 @@ index e293505e..43be32b1 100644
 +        self.ivars().resize_snap.set(snap);
 +    }
 +
-+    fn show_context_menu(&self, items: &[&str], selection: Option<&str>) {
++    fn show_context_menu(&self, items: &[(&str, usize)], selection: Option<&str>) {
 +        let view = self.view();
 +        let Some(event) = view.last_press() else {
 +            return;
@@ -1216,10 +1231,13 @@ index e293505e..43be32b1 100644
 +            },
 +        };
 +        let target: &AnyObject = app_delegate;
-+        for (index, title) in items.iter().enumerate() {
++        // The choice reaches the window that showed the menu, even after another one showed.
++        let window = NSNumber::new_usize(self.id().0);
++        for &(title, tag) in items {
 +            let title = NSString::from_str(title);
 +            let item = menu::action_item(mtm, &title, sel!(winitContextMenuItem:), target);
-+            unsafe { item.setTag(index as isize) };
++            unsafe { item.setTag(tag as isize) };
++            unsafe { item.setRepresentedObject(Some(&window)) };
 +            menu.addItem(&item);
 +        }
 +        // The menu tracks in a nested run loop, which must not run inside an event handler.

@@ -20,7 +20,7 @@ pub(in crate::macos) struct Windows {
     environment: Environment,
     pub(in crate::macos) drivers: Vec<(WindowId, Driver)>,
     process: Process,
-    /// The pasteboard order and the context menu turn of every window.
+    /// The pasteboard queue of every window.
     shared: Shared,
     /// The fatal error the loop ends with once draining is done.
     failure: Option<Error>,
@@ -31,8 +31,9 @@ pub(in crate::macos) struct Windows {
     started: bool,
     /// Where New Window from the menus goes.
     focused: Option<WindowId>,
-    /// Where the latest context menu's choice goes.
-    menu: Option<WindowId>,
+    /// An ordinary Quit decided at the next turn, after the PTY output already read: a
+    /// program that just started counts.
+    quit: bool,
     /// What the counted window presented before it closed.
     pub(super) presented: u64,
 }
@@ -47,13 +48,14 @@ impl Windows {
             process: Process {
                 termination: Termination::default(),
                 open: 0,
+                parked: Vec::new(),
             },
             shared: Shared::default(),
             failure: None,
             ime,
             started: false,
             focused: None,
-            menu: None,
+            quit: false,
             presented: 0,
         })
     }
@@ -89,12 +91,6 @@ impl Windows {
         self.started = false;
     }
 
-    fn is_open(&self, id: WindowId) -> bool {
-        self.drivers
-            .iter()
-            .any(|(window, driver)| *window == id && matches!(driver.state, State::Open(_)))
-    }
-
     /// The open window `id` once its session started.
     fn session(&mut self, id: WindowId) -> Option<&mut Open> {
         self.drivers
@@ -103,6 +99,16 @@ impl Windows {
                 State::Open(open) if *window == id && open.app.is_some() => Some(&mut **open),
                 _ => None,
             })
+    }
+
+    /// The windows whose native window is still alive.
+    #[cfg(feature = "macos-ci")]
+    pub(in crate::macos) fn live(&self) -> usize {
+        let live = self
+            .drivers
+            .iter()
+            .filter(|(_, driver)| driver.has_window());
+        live.count()
     }
 
     /// Whether `id` is still open or draining.
@@ -157,31 +163,28 @@ impl Windows {
     }
 
     /// Quit closes every window. While one runs programs that confirm-close protects, one
-    /// confirmation asks first, in the focused window brought forward; cancelling it closes
-    /// nothing, and `y` drains every window at the next turn.
+    /// confirmation asks first, brought forward; cancelling it closes nothing, and `y` drains
+    /// every window at the next turn.
     fn quit(&mut self, context: &WindowContext) -> Result<ControlFlow<()>> {
         let mut confirm = false;
-        for (_, driver) in &self.drivers {
+        let mut sessions = Vec::new();
+        for (id, driver) in &self.drivers {
             if let State::Open(open) = &driver.state
                 && let Some(app) = &open.app
             {
                 confirm |= app.quit_needs_confirmation()?;
+                sessions.push((*id, app.asks_quit()));
             }
         }
         if !confirm {
             return self.drain(context, Quit::Ordinary);
         }
-        let focused = self.focused.filter(|id| self.session(*id).is_some());
-        let newest = || {
-            let mut newest = self.drivers.iter().rev();
-            newest.find_map(|(id, driver)| match &driver.state {
-                State::Open(open) if open.app.is_some() => Some(*id),
-                _ => None,
-            })
-        };
-        if let Some(open) = focused.or_else(newest).and_then(|id| self.session(id)) {
+        let target = quit_target(&sessions, self.focused);
+        if let Some(open) = target.and_then(|id| self.session(id)) {
             open.window.platform().raise();
-            if let Some(app) = &mut open.app {
+            if let Some(app) = &mut open.app
+                && !app.asks_quit()
+            {
                 app.ask_quit();
             }
         }
@@ -208,20 +211,17 @@ impl Windows {
         event: Event,
     ) -> Result<ControlFlow<()>> {
         match (target, event) {
-            (None, Event::Quit(Quit::Ordinary)) if !self.drivers.is_empty() => {
-                return self.quit(context);
-            }
+            (None, Event::Quit(Quit::Ordinary)) if !self.drivers.is_empty() => self.quit = true,
             (None, Event::Quit(quit)) => return self.drain(context, quit),
             (None, Event::AboutToWait) => self.turn(context, bridges)?,
             (None, Event::NewWindow) => {
-                let target = self.focused.filter(|id| self.is_open(*id)).or_else(|| {
-                    let mut newest = self.drivers.iter().rev();
-                    newest.find_map(|(id, _)| self.is_open(*id).then_some(*id))
-                });
-                self.choose(context, target, Event::NewWindow)?;
-            }
-            (None, Event::ContextMenuItem(index)) => {
-                self.choose(context, self.menu, Event::ContextMenuItem(index))?;
+                // The focused open window, else the newest.
+                let focused = self.focused;
+                let open = self.drivers.iter_mut().rev();
+                let open = open.filter(|(_, driver)| matches!(driver.state, State::Open(_)));
+                if let Some((_, driver)) = open.min_by_key(|(id, _)| Some(*id) != focused) {
+                    driver.step(context, Event::NewWindow, &mut self.process)?;
+                }
             }
             (Some(id), event) => {
                 if let Event::Focused(true) = event {
@@ -239,33 +239,31 @@ impl Windows {
         Ok(self.finish())
     }
 
-    /// Run every window's turn, then open the windows they asked for, also those of a window
-    /// that closed in the turn, unless the process drains; a confirmed Quit drains every
-    /// window.
+    /// Run every window's turn, then decide a Quit and open the windows they asked for, also
+    /// those of a window that closed in the turn, unless the process drains; a confirmed Quit
+    /// drains every window.
     fn turn(&mut self, context: &WindowContext, bridges: &Bridges) -> Result<()> {
-        self.shared.menu.begin();
         self.broadcast(context, || Event::AboutToWait)?;
         let mut requested = Vec::new();
         let mut quit = false;
-        for (id, driver) in &mut self.drivers {
+        for (_, driver) in &mut self.drivers {
             let (State::Open(open) | State::Hiding(open, _)) = &mut driver.state else {
                 continue;
             };
-            if open.window.take_menu_shown() {
-                self.menu = Some(*id);
-            }
             for request in open.window.take_process_requests() {
                 match request {
                     ProcessRequest::NewWindow(cwd) => requested.push(cwd),
                     ProcessRequest::Quit => quit = true,
                 }
             }
-            // Another window's pasteboard request may have finished in this turn.
+            // After every window's batch: requests start in input order.
             open.window.start_pasteboard();
         }
+        // The step ends with `finish`.
         if quit {
-            // The step ends with `finish`.
             let _ = self.drain(context, Quit::Ordinary)?;
+        } else if std::mem::take(&mut self.quit) {
+            let _ = self.quit(context)?;
         }
         if self.process.termination.draining() {
             return Ok(());
@@ -300,44 +298,25 @@ impl Windows {
         Ok(())
     }
 
-    /// Deliver a window's event; a wake only while its bridge still has reports.
+    /// Deliver a window's event. Once a window is released `AppKit` may give its address, and
+    /// so its `WindowId`, to a new window while the old driver still reaps: a window event goes
+    /// to the driver with the native window, and a wake to every driver with the id while its
+    /// own bridge has reports.
     fn deliver(&mut self, context: &WindowContext, id: WindowId, event: Event) -> Result<()> {
-        let ready = matches!(event, Event::Ready);
-        let windows = self.drivers.iter();
-        let found = recipients(windows.map(|(w, d)| (*w, d.has_window())), id, ready);
-        if !ready {
-            return match found.first() {
-                Some(&index) => self.drivers[index]
-                    .1
-                    .step(context, event, &mut self.process),
+        let mut drivers = self.drivers.iter_mut().filter(|(window, _)| *window == id);
+        if !matches!(event, Event::Ready) {
+            return match drivers.find(|(_, driver)| driver.has_window()) {
+                Some((_, driver)) => driver.step(context, event, &mut self.process),
                 None => Ok(()),
             };
         }
         let mut result = Ok(());
-        for index in found {
-            let driver = &mut self.drivers[index].1;
+        for (_, driver) in drivers {
             if driver.bridge.readiness().accept_wake() {
                 result = result.and(driver.step(context, Event::Ready, &mut self.process));
             }
         }
         result
-    }
-
-    /// Deliver a menu choice to `target` while it is open.
-    fn choose(
-        &mut self,
-        context: &WindowContext,
-        target: Option<WindowId>,
-        event: Event,
-    ) -> Result<()> {
-        match self
-            .drivers
-            .iter_mut()
-            .find(|(id, driver)| Some(*id) == target && matches!(driver.state, State::Open(_)))
-        {
-            Some((_, driver)) => driver.step(context, event, &mut self.process),
-            None => Ok(()),
-        }
     }
 
     /// Drop the reaped windows; end the loop once the last is gone.
@@ -363,47 +342,36 @@ impl Windows {
     }
 }
 
+/// Where Quit asks, given the open sessions in the order they opened and whether each asks
+/// already: the window that asks, so a repeated Quit brings that confirmation back instead of a
+/// second one, else the focused window, else the newest.
+fn quit_target(sessions: &[(WindowId, bool)], focused: Option<WindowId>) -> Option<WindowId> {
+    let asking = sessions.iter().find(|(_, asks)| *asks);
+    let focused = sessions.iter().find(|(id, _)| Some(*id) == focused);
+    asking.or(focused).or(sessions.last()).map(|(id, _)| *id)
+}
+
 /// Handle one event with `f`. A panic in it releases every window before it leaves the handler:
-/// winit then ends the loop, and cannot close a window after that.
+/// winit then ends the loop, and cannot close a window after that. A check build reports the
+/// windows left and exits 101 there, since a panic cannot unwind out of every `AppKit` callback
+/// and the abort would leave a crash report on the desktop.
 pub(in crate::macos) fn release_on_panic<T>(
     windows: &mut Windows,
     f: impl FnOnce(&mut Windows) -> T,
 ) -> T {
-    after_panic(windows, |windows| windows.drivers.clear(), f)
-}
-
-fn after_panic<S, T>(
-    state: &mut S,
-    release: impl FnOnce(&mut S),
-    f: impl FnOnce(&mut S) -> T,
-) -> T {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(state))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(windows))) {
         Ok(value) => value,
         Err(panic) => {
-            release(state);
+            windows.drivers.clear();
+            #[cfg(feature = "macos-ci")]
+            {
+                drop(panic);
+                println!("runner windows after the loop {}", windows.live());
+                std::process::exit(101);
+            }
+            #[cfg(not(feature = "macos-ci"))]
             std::panic::resume_unwind(panic)
         }
-    }
-}
-
-/// The drivers, by index, that an event for `id` goes to, given each driver's id and whether
-/// it still has its native window. Once a window is released `AppKit` may give its address,
-/// and so its `WindowId`, to a new window while the old driver still reaps: a window event
-/// goes only to the driver with the native window, and a wake to every driver with the id,
-/// each of which takes only its own bridge's reports.
-fn recipients(
-    windows: impl Iterator<Item = (WindowId, bool)>,
-    id: WindowId,
-    ready: bool,
-) -> Vec<usize> {
-    let mut found = windows
-        .enumerate()
-        .filter(|(_, (window, live))| *window == id && (ready || *live))
-        .map(|(index, _)| index);
-    if ready {
-        found.collect()
-    } else {
-        found.next().into_iter().collect()
     }
 }
 
@@ -411,28 +379,16 @@ fn recipients(
 mod tests {
     use super::*;
 
-    /// The handler's state is released before the panic leaves it.
+    /// Quit asked in the first window; the second, focused, asks to Quit again.
     #[test]
-    fn a_panic_releases_the_windows_before_it_leaves_the_handler() {
-        let mut state = vec![1, 2];
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            after_panic(&mut state, Vec::clear, |_| panic!("a handler panicked"));
-        }));
-        assert!(caught.is_err());
-        assert_eq!(state, [0; 0]);
-    }
-
-    /// The reaping driver of a released window and a new window at the same address.
-    #[test]
-    fn a_reused_window_id_routes_events_to_the_live_window_and_wakes_to_both() {
-        let (old, reused, other) = (WindowId::from(7), WindowId::from(7), WindowId::from(9));
-        let drivers = [(old, false), (other, true), (reused, true)];
-        assert_eq!(recipients(drivers.into_iter(), reused, false), [2]);
-        assert_eq!(recipients(drivers.into_iter(), reused, true), [0, 2]);
-        assert_eq!(recipients(drivers.into_iter(), other, false), [1]);
+    fn a_repeated_quit_brings_back_the_pending_confirmation() {
+        let (first, second) = (WindowId::from(1), WindowId::from(2));
         assert_eq!(
-            recipients([(old, false)].into_iter(), old, false),
-            [0_usize; 0]
+            quit_target(&[(first, true), (second, false)], Some(second)),
+            Some(first)
         );
+        let neither = [(first, false), (second, false)];
+        assert_eq!(quit_target(&neither, Some(first)), Some(first));
+        assert_eq!(quit_target(&neither, None), Some(second));
     }
 }

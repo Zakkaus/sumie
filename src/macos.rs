@@ -29,22 +29,8 @@ impl FrameWindow for Platform {
 
 pub(crate) fn run(options: capture::Options) -> Result<()> {
     #[cfg(feature = "macos-ci")]
-    exit_on_panic();
-    #[cfg(feature = "macos-ci")]
     if let Some(mode) = runner::Mode::from_env()? {
         return runner::run(mode, options);
     }
     driver::run(options)
-}
-
-/// A check build exits 101 after reporting a panic, instead of aborting: a panic in an `AppKit`
-/// callback cannot unwind, and the abort would leave a crash dialog on the desktop that runs
-/// the checks.
-#[cfg(feature = "macos-ci")]
-fn exit_on_panic() {
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        report(info);
-        std::process::exit(101);
-    }));
 }

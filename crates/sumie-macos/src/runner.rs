@@ -82,6 +82,8 @@ pub enum Command {
     Fail,
     /// `fail-twice`: an injected error, then a second one while the windows drain.
     FailTwice,
+    /// Panic in the terminal driver's handler with the window open.
+    Panic,
     /// Block the main thread for a minute: a stuck stage for the watchdog.
     Stall,
     /// Close the terminal window and drain it, staying in the same process without a window.
@@ -127,6 +129,7 @@ impl Command {
             "system-quit" => Self::RequestQuit(Quit::System),
             "fail" => Self::Fail,
             "fail-twice" => Self::FailTwice,
+            "panic" => Self::Panic,
             "stall" => Self::Stall,
             "cycle" => Self::Cycle,
             "open" => Self::Open,

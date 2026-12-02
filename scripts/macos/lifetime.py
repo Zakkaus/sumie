@@ -19,6 +19,8 @@ Each case starts a fresh `SUMIE_MACOS_CI_RUNNER=terminal` process with a throwaw
                 every window released inside the event loop (no panic after it).
   fatal-quit    The same error while an ordinary Quit drains: exit 1 and no grant (no
                 second `terminate:`).
+  panic         A panic in the handler with the window open: every window released before the
+                process leaves it, exit 101.
   system        A quit Apple event with a log-out reason bypasses confirmation. AppKit gets
                 NSTerminateLater, then a reply within 4 s of the request, exit 0.
   system-fatal  The injected error while that reply is owed: logged, then the reply, exit 0.
@@ -67,6 +69,9 @@ MARKS = {
     "draining": "draining reason=",
     "after-fatal": "replying to the system quit after a fatal error",
 }
+# Cases whose process leaves the event loop itself, not through AppKit's terminate: they must
+# report exactly one window count after it, 0.
+LOOP_RETURNS = {"close", "exit", "fatal", "fatal-twice", "fatal-quit", "panic", "two-fatal"}
 
 
 class CannotCheck(Exception):
@@ -304,6 +309,17 @@ def case_fatal_twice(runner, _tool, result):
     return errors
 
 
+def case_panic(runner, _tool, result):
+    sent = time.monotonic()
+    runner.send("panic")
+    code = runner.wait_exit(HARD["ordinary"])
+    result.update(exit=code)
+    if code != 101:
+        return [f"panic: exited {code}, expected 101"]
+    print(f"panic: windows released, exit 101 {runner.exited - sent:.3f} s after the panic")
+    return []
+
+
 def case_fatal_quit(runner, tool, result):
     start_child(runner)
     sent = trigger(runner, tool, "quit")
@@ -504,7 +520,7 @@ def case_cycles(runner, _tool, result, kept=False):
 
 CASES = {"close": case_close, "repeat": case_repeat, "closed-stderr": case_closed_stderr, "fatal": case_fatal,
          "fatal-twice": case_fatal_twice,
-         "fatal-quit": case_fatal_quit,
+         "fatal-quit": case_fatal_quit, "panic": case_panic,
          "system": case_system, "system-fatal": case_system_fatal, "stuck": case_stuck,
          "stuck-system": case_stuck_system, "exit": case_exit, "cycle-quit": case_cycle_quit, "cycles": case_cycles}
 
@@ -529,8 +545,11 @@ def main(cases=None, usage=__doc__):
         try:
             if runner.wait_for("out", "runner first", 30) is not None:
                 errors = cases[name](runner, tool, result)
-                errors += [f"{name}: a window was still open when the event loop ended" for _, line
-                           in runner.lines("out", "runner windows after the loop") if not line.endswith(" 0")]
+                counts = [line.split()[-1] for _, line in runner.lines("out", "runner windows after the loop")]
+                if any(count != "0" for count in counts):
+                    errors.append(f"{name}: a window was still open when the event loop ended")
+                elif name in LOOP_RETURNS and len(counts) != 1:
+                    errors.append(f"{name}: {len(counts)} window counts after the event loop, expected 1")
             elif name == "closed-stderr" and runner.process.poll() is not None:
                 errors = [f"closed-stderr: the runner exited {runner.process.returncode} before its first frame"]
             else:

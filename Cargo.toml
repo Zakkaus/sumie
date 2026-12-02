@@ -108,4 +108,4 @@ naga-types = { git = "https://github.com/Zakkaus/wgpu", rev = "391fb61f4c0bec28c
 wgpu-hal = { git = "https://github.com/Zakkaus/wgpu", rev = "391fb61f4c0bec28c8c2a368a5a90f525c2fd1eb" }
 wgpu-naga-bridge = { git = "https://github.com/Zakkaus/wgpu", rev = "391fb61f4c0bec28c8c2a368a5a90f525c2fd1eb" }
 wgpu-types = { git = "https://github.com/Zakkaus/wgpu", rev = "391fb61f4c0bec28c8c2a368a5a90f525c2fd1eb" }
-winit = { git = "https://github.com/Zakkaus/winit", rev = "bec530aa8f2249271452fa0c963e4a7656fb49c4" }
+winit = { git = "https://github.com/Zakkaus/winit", rev = "2805777e90ba82975fa2ea2f70a85f145d85b356" }

@@ -52,6 +52,7 @@ use crate::{
     app::{App, Session, Wake},
     capture,
     frame_window::FrameWindow as _,
+    gpu::Gpu,
     login::Environment,
 };
 
@@ -117,6 +118,8 @@ struct Process {
     termination: Termination,
     /// Windows that have not started hiding.
     open: usize,
+    /// The GPUs of windows released while a system quit waits for its reply.
+    parked: Vec<Gpu>,
 }
 
 /// What a session starts with besides its first settings.
@@ -273,18 +276,18 @@ impl Driver {
             ..
         } = *open;
         process.termination.stage(Stage::Releasing, 1);
-        if let Some(app) = &app {
-            self.presented = app.gpu().present_count();
-            if !app
-                .gpu()
-                .wait_idle(gpu_wait(Instant::now(), process.termination.reply_by()))
+        let (session, gpu) = app.map(App::into_parts).unzip();
+        if let Some(gpu) = gpu {
+            self.presented = gpu.present_count();
+            if let Some(gpu) = park(gpu, process.termination.reply_by(), &mut process.parked)
+                && !gpu.wait_idle(DRAIN)
             {
                 tracing::warn!("GPU work was still pending when the surface dropped");
             }
         }
         let (watches, pasteboard) = window.into_parts();
         self.state = State::Reaping(Box::new(Reaping {
-            session: app.and_then(App::into_session),
+            session: session.flatten(),
             reload,
             pasteboard,
             watches,
@@ -415,7 +418,7 @@ fn retitle_menu(
         let locale = Locale::from_language(language);
         sumie_macos::set_new_window_title(context, locale.text("menu.new-window"));
         sumie_macos::set_window_menu_title(locale.text("menu.window"));
-        window.menu.set_locale(locale);
+        window.menu_locale = locale;
     }
 }
 
@@ -426,10 +429,15 @@ fn still_loading() -> String {
         .to_owned()
 }
 
-/// How long a window's teardown waits for the GPU: [`DRAIN`], cut to what is left before a
-/// system quit's reply, which many windows waiting in turn would otherwise pass.
-fn gpu_wait(now: Instant, reply_by: Option<Instant>) -> Duration {
-    reply_by.map_or(DRAIN, |at| at.saturating_duration_since(now).min(DRAIN))
+/// Keep a released window's GPU in `parked` while a system quit waits for its reply, which is
+/// due `reply_by`; otherwise return it to drop. Dropping its queue waits for the GPU with no
+/// timeout, and the process exits after the reply anyway.
+fn park<T>(gpu: T, reply_by: Option<Instant>, parked: &mut Vec<T>) -> Option<T> {
+    if reply_by.is_none() {
+        return Some(gpu);
+    }
+    parked.push(gpu);
+    None
 }
 
 /// Wake the loop at the session's next deadline, replacing the previous one.
@@ -443,24 +451,29 @@ fn wake_at(readiness: &Readiness, at: Option<Instant>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use std::time::{Duration, Instant};
+    use std::{cell::Cell, collections::BTreeMap, time::Instant};
 
     use sumie_macos::termination::SYSTEM_KILL;
     use sumie_pty::{Command, Size, SpawnOptions};
 
-    use super::{DRAIN, gpu_wait};
+    use super::park;
 
-    /// Forty windows each waiting the full [`DRAIN`] would reply to a system quit after 4 s.
+    /// A GPU released while a system quit owes its reply stays alive past the reply: its drop
+    /// would wait on the GPU queue with no timeout.
     #[test]
-    fn the_gpu_wait_ends_by_the_system_quit_reply() {
-        let now = Instant::now();
-        assert_eq!(gpu_wait(now, None), DRAIN);
-        assert_eq!(gpu_wait(now, Some(now + Duration::from_secs(3))), DRAIN);
-        let close = Duration::from_millis(30);
-        assert_eq!(gpu_wait(now, Some(now + close)), close);
-        assert_eq!(gpu_wait(now + close, Some(now)), Duration::ZERO);
+    fn a_system_quit_replies_before_a_released_gpu_drops() {
+        struct Gpu<'a>(&'a Cell<u32>);
+        impl Drop for Gpu<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+        let dropped = Cell::new(0);
+        let mut parked = Vec::new();
+        drop(park(Gpu(&dropped), Some(Instant::now()), &mut parked));
+        assert_eq!((dropped.get(), parked.len()), (0, 1));
+        drop(park(Gpu(&dropped), None, &mut parked));
+        assert_eq!(dropped.get(), 1);
     }
 
     /// A system quit kills closing children by `SYSTEM_KILL`; panes rely on the PTY's grace

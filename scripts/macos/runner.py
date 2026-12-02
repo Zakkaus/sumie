@@ -94,21 +94,6 @@ class Runner:
         self.process.wait()
         for child in self.children:
             kill_group(child)
-        kill_strays(self.binary)
-
-
-def kill_strays(binary):
-    """Kill the sumie processes left in this process group, such as a window that a probe started as
-    its own process: none may outlive the case, its HOME, or show a crash dialog."""
-    out = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,args="], capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        fields = line.split(None, 2)
-        if (len(fields) == 3 and int(fields[1]) == os.getpgrp() and int(fields[0]) != os.getpid()
-                and fields[2].startswith(binary)):
-            try:
-                os.kill(int(fields[0]), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def group_alive(pgid):

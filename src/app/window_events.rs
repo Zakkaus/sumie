@@ -122,6 +122,13 @@ impl App {
         }
     }
 
+    /// Whether this window asks whether to quit.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn asks_quit(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| matches!(session.confirmation, Some((Confirmation::Quit, _))))
+    }
+
     /// Apply one window event. Returns whether the window closes.
     pub(crate) fn handle_event<W: WindowOps>(
         &mut self,
