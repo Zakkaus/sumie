@@ -83,12 +83,14 @@ class Runner:
         (config / "sumie/sumie.toml").write_text(CONFIG.format(confirm=str(confirm_close).lower()))
         env = {**os.environ, "SUMIE_MACOS_CI_RUNNER": "terminal", "HOME": home, "XDG_CONFIG_HOME": str(config),
                "SHELL": "/bin/sh", "RUST_LOG": "debug"}
+        self.binary = binary
         self.process = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, bufsize=0, env=env)
         self.lock = threading.Lock()
         self.out, self.err = [], []
         self.exited = None
         self.child = None
+        self.children = []
         for stream, lines in ((self.process.stdout, self.out), (self.process.stderr, self.err)):
             threading.Thread(target=self.read, args=(stream, lines), daemon=True).start()
         self.waiter = threading.Thread(target=self.wait, daemon=True)
@@ -144,8 +146,8 @@ class Runner:
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait()
-        if self.child is not None:
-            kill_group(self.child)
+        for child in self.children:
+            kill_group(child)
 
 
 def cgtool(scratch):
@@ -212,9 +214,9 @@ def trigger(runner, tool, action):
     return sent
 
 
-def start_child(runner):
-    """The shell ignores SIGHUP and runs a long sleep in its own process group."""
-    pidfile = runner.home / "child.pid"
+def start_child(runner, name="child"):
+    """The newest window's shell ignores SIGHUP and runs a long sleep in its own process group."""
+    pidfile = runner.home / f"{name}.pid"
     runner.send(f"type trap '' HUP; echo $$ >{pidfile}; sleep 1000")
     end = time.monotonic() + 10
     while not pidfile.exists() or not pidfile.read_text().strip():
@@ -223,6 +225,7 @@ def start_child(runner):
         time.sleep(0.02)
     time.sleep(0.3)
     runner.child = int(pidfile.read_text())
+    runner.children.append(runner.child)
     return runner.child
 
 
@@ -481,15 +484,16 @@ def case_cycle_quit(runner, _tool, result):
     return reap_errors("cycle-quit", marks)
 
 
-def case_cycles(runner, _tool, result):
+def case_cycles(runner, _tool, result, kept=False):
     """Compare each drained cycle with the warm-up cycles using one deadline from its close, and
-    the trend of the GPU regions with their warm-up peak."""
+    the trend of the GPU regions with their warm-up peak. With `kept`, Cmd+N in the first window
+    opens each cycle's window."""
     baseline, baseline_fds, peak, worst, seconds, errors = None, None, {}, {}, [], []
     history = {key: [] for key in REGIONS}
     for number in range(1, CYCLES + 1):
-        if number > 1:
+        if kept or number > 1:
             asked = time.monotonic()
-            runner.send("open")
+            runner.send("new-window" if kept else "open")
             if runner.wait_for("out", "runner first", 15, asked) is None:
                 return [f"cycles: cycle {number} did not open and present"]
         closed = time.monotonic()
@@ -556,9 +560,11 @@ CASES = {"close": case_close, "repeat": case_repeat, "fatal": case_fatal, "fatal
          "stuck-system": case_stuck_system, "exit": case_exit, "cycle-quit": case_cycle_quit, "cycles": case_cycles}
 
 
-def main():
-    if len(sys.argv) not in (3, 4) or sys.argv[1] not in CASES:
-        print(__doc__, file=sys.stderr)
+def main(cases=None, usage=__doc__):
+    """Run one case of `cases`, by default this script's, as named on the command line."""
+    cases = cases or CASES
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in cases:
+        print(usage, file=sys.stderr)
         return 2
     name, binary = sys.argv[1], sys.argv[2]
     evidence = Path(sys.argv[3]) if len(sys.argv) == 4 else None
@@ -573,7 +579,7 @@ def main():
         try:
             if runner.wait_for("out", "runner first", 30) is None:
                 raise CannotCheck("no first frame")
-            errors = CASES[name](runner, tool, result)
+            errors = cases[name](runner, tool, result)
         except CannotCheck as error:
             print(f"lifetime: {name}: could not check: {error}", file=sys.stderr)
             return 2

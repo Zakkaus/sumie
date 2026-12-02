@@ -49,6 +49,7 @@ struct TestWindow {
     menus: Vec<Option<String>>,
     notifications: Vec<Notification>,
     ime_rects: Vec<LogicalRect>,
+    new_windows: Vec<std::path::PathBuf>,
 }
 
 impl FrameWindow for TestWindow {
@@ -117,6 +118,9 @@ impl WindowOps for TestWindow {
         self.clipboard.push(bytes);
     }
     fn queue_title(&mut self, _: String) {}
+    fn open_window(&mut self, cwd: &std::path::Path) {
+        self.new_windows.push(cwd.to_owned());
+    }
     fn notify(&mut self, request: Notification) {
         self.notifications.push(request);
     }

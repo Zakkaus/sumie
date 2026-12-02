@@ -14,7 +14,7 @@ use std::{
 
 use sumie_macos::{
     Platform, WindowContext,
-    readiness::Readiness,
+    readiness::Bridge,
     runner::{self as native, RunLoopMode},
 };
 
@@ -53,19 +53,20 @@ pub(in crate::macos) struct Wake {
     /// Nonblocking, like a PTY wake: a re-armed registration can report it after a drain.
     output: UnixStream,
     probe: Rc<Probe>,
+    bridge: Bridge,
     _window: Platform,
 }
 
 impl Wake {
     pub(in crate::macos) fn start(
         context: &WindowContext,
-        readiness: &Readiness,
+        bridge: Bridge,
         window: Platform,
     ) -> Result<Self> {
         let (output, writer) = sumie_pty::socket_pair()?;
         output.set_nonblocking(true)?;
         let (exit, exit_writer) = sumie_pty::socket_pair()?;
-        let mut watches = Watches::new(readiness.clone());
+        let mut watches = Watches::new(bridge.readiness().clone());
         watches.register_pane(PANE, output.as_fd(), exit.as_fd())?;
         let probe = Rc::new(Probe::default());
         let legs = Rc::clone(&probe);
@@ -78,12 +79,16 @@ impl Wake {
             watches,
             output,
             probe,
+            bridge,
             _window: window,
         })
     }
 
     /// Handle `Event::Ready`. Breaks once the exit report arrives.
     pub(in crate::macos) fn ready(&mut self) -> Result<ControlFlow<()>> {
+        if !self.bridge.readiness().accept_wake() {
+            return Ok(ControlFlow::Continue(()));
+        }
         self.watches.dispatch()?;
         let ready = self.watches.take_ready(PANE);
         if ready.output {

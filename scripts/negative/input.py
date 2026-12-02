@@ -46,10 +46,12 @@ def new_window_controls():
     probe("new window shortcut unbound", "test", "crates/sumie-core/src/shortcuts.rs",
           replace_once("        'n' => Shortcut::NewWindow,\n", ""),
           "test shortcuts::tests::new_window_is_ctrl_shift_n_on_linux_and_cmd_n_on_macos ... FAILED")
-    probe("new window passes a frame limit", "test", "src/app/new_window.rs",
-          replace_once("        .arg(WORKING_DIRECTORY_ARG)\n",
-                       "        .args([\"--exit-after-frames\", \"1\"])\n        .arg(WORKING_DIRECTORY_ARG)\n"),
-          "test app::new_window::tests::new_window_command_carries_only_the_directory ... FAILED")
+    # Only Linux starts a process per window.
+    if sys.platform.startswith("linux"):
+        probe("new window passes a frame limit", "test", "src/app/new_window.rs",
+              replace_once("        .arg(WORKING_DIRECTORY_ARG)\n",
+                           "        .args([\"--exit-after-frames\", \"1\"])\n        .arg(WORKING_DIRECTORY_ARG)\n"),
+              "test app::new_window::tests::new_window_command_carries_only_the_directory ... FAILED")
     probe("new window ignores the focused pane's directory", "test", "src/app/pane_layout.rs",
           replace_once(".filter(|p| p.is_dir())\n            .unwrap_or(&self.home)",
                        ".filter(|_| false)\n            .unwrap_or(&self.home)"),

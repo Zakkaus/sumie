@@ -11,6 +11,8 @@ pub(in crate::macos) struct ContextMenu {
     locale: Locale,
     /// The latest menu's own items, which a choice indexes.
     items: &'static [MenuItem],
+    /// Set by each menu until the driver takes it: the choice comes to this window.
+    pub(super) shown: bool,
 }
 
 impl Default for ContextMenu {
@@ -18,6 +20,7 @@ impl Default for ContextMenu {
         Self {
             locale: Locale::from_language(Language::default()),
             items: &[],
+            shown: false,
         }
     }
 }
@@ -30,6 +33,7 @@ impl ContextMenu {
 
     pub(super) fn show(&mut self, platform: &Platform, selection: Option<&str>) {
         self.items = MenuItem::for_selection(selection.is_some());
+        self.shown = true;
         let titles: Vec<&str> = self
             .items
             .iter()

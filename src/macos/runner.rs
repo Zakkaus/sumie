@@ -45,13 +45,14 @@ pub(super) fn run(mode: Mode, options: capture::Options) -> Result<()> {
 /// Run the wake scenario in its own window until its legs are reported.
 fn run_wake() -> Result<()> {
     let mut wake = None;
-    native::run(|context, readiness, event| {
+    native::run(|context, bridges, _, event| {
         match (&mut wake, event) {
             (None, Event::Resumed) => {
                 let window = Platform::create(context, "sumie", WAKE_SIZE)?;
                 native::name_window(&window);
                 window.show();
-                wake = Some(wake::Wake::start(context, readiness, window)?);
+                let bridge = bridges.spawn(window.id())?;
+                wake = Some(wake::Wake::start(context, bridge, window)?);
             }
             (Some(wake), Event::Ready) => return wake.ready(),
             (_, Event::CloseRequested | Event::Quit(_)) => {

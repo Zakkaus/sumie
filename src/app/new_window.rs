@@ -1,4 +1,5 @@
-//! Opens a new window as its own sumie process. Each process keeps one window.
+//! Opens a new Linux window as its own sumie process. Each Linux process keeps one window; macOS
+//! keeps every window in one process.
 
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
@@ -8,7 +9,7 @@ use crate::capture::WORKING_DIRECTORY_ARG;
 
 /// Start a new window whose first shell starts in `cwd`. A detached worker spawns the
 /// process and reaps it when it exits, so the caller never waits and no zombie remains.
-pub(super) fn open(cwd: &Path) {
+pub(crate) fn open(cwd: &Path) {
     if let Err(error) = start(cwd) {
         tracing::warn!(%error, "could not open a new window");
     }

@@ -1,22 +1,25 @@
-//! Drives the terminal session in the `AppKit` window. Callbacks queue native events; winit's
+//! Drives the terminal sessions in their `AppKit` windows, all in this one process: one Dock
+//! tile, one menu bar and one Cmd+Tab entry. Callbacks queue native events; winit's
 //! `about_to_wait`, which fires before the run loop sleeps in every mode (live resize, menu
-//! tracking, modal panels), runs one turn: the batch (ready PTYs, effects, retirement), then
-//! a frame at a free slot.
+//! tracking, modal panels), runs one turn per window: the batch (ready PTYs, effects,
+//! retirement), then a frame at a free slot.
 //!
-//! Every pane starts the login shell that `macos::login::prepare` resolved before the window
-//! opened.
+//! Every pane starts the login shell that `macos::login::prepare` resolved once, before the
+//! first window opened.
 //!
-//! Settings come from the configuration child (`macos::reload`). The session starts from its
-//! first result, under the banner if that is a diagnostic, or from the defaults under a
-//! loading banner if none arrived by [`FIRST_RESULT`]; later results apply through
-//! `App::apply_config`. Closing stops the child, and the driver exits once it and every
-//! closing pane child are reaped.
+//! Each window has its own readiness bridge, so pane ids and the session's keys never meet
+//! another window's. Its settings come from its own configuration child (`macos::reload`).
+//! The session starts from its first result, under the banner if that is a diagnostic, or
+//! from the defaults under a loading banner if none arrived by [`FIRST_RESULT`]; later
+//! results apply through `App::apply_config`. Closing a window stops its child, and the
+//! window is gone once that child and every closing pane child are reaped.
 //!
 //! Close, Quit and a fatal error all drain the same way: retire every pane (SIGHUP), stop the
-//! configuration child, take the window off screen, release the GPU, then reap; the stages go
-//! to `sumie_macos::termination`, whose clock starts at the first of them. A system quit ends
-//! the reaping at its reply deadline, and a fatal error ends the loop with that error once
-//! drained.
+//! configuration child, take the window off screen, release the GPU, then reap. A close drains
+//! its own window; Quit and a fatal error drain every window. The process drains once no window
+//! stays open; its stages go to `sumie_macos::termination`, whose clock starts then. A system
+//! quit ends the reaping at its reply deadline, and a fatal error ends the loop with that error
+//! once drained. The loop ends after the last window is gone.
 
 use std::{
     cell::Cell,
@@ -29,9 +32,12 @@ use sumie_config::{Config, Language};
 use sumie_locale::Locale;
 use sumie_macos::{
     Event, Platform, WindowContext,
-    readiness::{Interest, Key, Readiness},
+    readiness::{Bridge, Interest, Key, Readiness},
     termination::{Quit, Stage, Termination},
 };
+
+mod windows;
+pub(super) use windows::Windows;
 
 use super::{
     login,
@@ -42,7 +48,7 @@ use super::{
     window::MacWindow,
 };
 use crate::{
-    Error, Result,
+    Result,
     app::{App, Session, Wake},
     capture,
     frame_window::FrameWindow as _,
@@ -56,20 +62,21 @@ const DEADLINE: Key = Key::new(u64::MAX - 1, Interest::Timer);
 /// the defaults; a FIFO or stalled include never answers, and half a second of blank window is
 /// still short of looking hung.
 const FIRST_RESULT: Duration = Duration::from_millis(500);
-/// The window's first size in points.
+/// A window's first size in points.
 const SIZE: [u32; 2] = [800, 500];
 /// How long teardown waits for submitted GPU work before dropping the surface anyway. The
 /// window is already off screen; the wait blocks the main thread.
 const DRAIN: Duration = Duration::from_millis(100);
 
 pub(super) enum State {
-    Starting,
     Open(Box<Open>),
     /// `orderOut:` is queued; the GPU and the window drop once it ran.
     Hiding(Box<Open>, Rc<Cell<bool>>),
     /// The window is gone; the configuration child and closing pane children keep their exit
     /// watches until they are reaped.
     Reaping(Box<Reaping>),
+    /// Every child is reaped or given up.
+    Reaped,
 }
 
 /// Fields drop in order: the GPU (renderer, then surface) before the window owner, also when
@@ -91,41 +98,49 @@ pub(super) struct Reaping {
     watches: Watches,
 }
 
+/// One window, from open until its children are reaped.
 pub(super) struct Driver {
     /// Taken when the session starts.
     start: Option<Start>,
     pub(super) state: State,
     presented: u64,
-    /// Entered at the first Close, Quit or fatal error.
-    pub(super) termination: Termination,
-    /// The fatal error the loop ends with once draining is done.
-    failure: Option<Error>,
-    /// The language the New Window menu items are titled in.
+    /// Whether the command line's frame limit applies to this window.
+    counted: bool,
+    /// The language the menus are titled in.
     menu_language: Option<Language>,
+    bridge: Bridge,
 }
 
-/// What the session starts with besides its first settings.
+/// What every window shares: the drain of the process.
+struct Process {
+    /// Entered once no window stays open, or at a system quit or a fatal error.
+    termination: Termination,
+    /// Windows that have not started hiding.
+    open: usize,
+}
+
+/// What a session starts with besides its first settings.
 pub(super) struct Start {
     capture: capture::Options,
     environment: Environment,
 }
 
-/// Run the terminal driver until its window closes and its children are reaped.
+/// Run the terminal driver until its last window closes and every child is reaped.
 pub(super) fn run(capture: capture::Options) -> Result<()> {
     let frames = capture.frames;
-    let mut driver = Driver::new(capture)?;
-    sumie_macos::run(|context, readiness, event| {
-        if let (State::Starting, Event::Resumed) = (&driver.state, &event) {
-            driver.open(readiness, Platform::create(context, "sumie", SIZE)?)?;
-            if let State::Open(open) = &mut driver.state {
-                open.window.set_ime(true);
-            }
+    let mut windows = Windows::new(true)?;
+    let mut first = Some(capture);
+    sumie_macos::run(|context, bridges, target, event| {
+        if let (None, Event::Resumed) = (target, &event)
+            && let Some(capture) = first.take()
+        {
+            windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
             return Ok(ControlFlow::Continue(()));
         }
-        driver.handle(context, readiness, event)
+        windows.handle(context, bridges, target, event)
     })?;
     if let Some(count) = frames {
-        let presented = driver.presented;
+        let presented = windows.presented;
         if presented != count {
             return Err(format!("window closed after {presented} of {count} presentations").into());
         }
@@ -134,120 +149,59 @@ pub(super) fn run(capture: capture::Options) -> Result<()> {
 }
 
 impl Driver {
-    /// Resolve the login shell; call before the window opens.
-    pub(super) fn new(capture: capture::Options) -> Result<Self> {
-        let environment = login::prepare()?;
-        Ok(Self {
-            start: Some(Start {
-                capture,
-                environment,
-            }),
-            state: State::Starting,
-            presented: 0,
-            termination: Termination::default(),
-            failure: None,
-            menu_language: None,
-        })
-    }
-
     /// Show the window and start the configuration child; the session waits for its result
     /// until [`FIRST_RESULT`].
-    pub(super) fn open(&mut self, readiness: &Readiness, platform: Platform) -> Result<()> {
+    fn open(bridge: Bridge, platform: Platform, start: Start) -> Result<Self> {
+        let readiness = bridge.readiness();
         let mut window = MacWindow::new(platform, readiness.clone())?;
         tracing::debug!(refresh = ?window.refresh(), "paced the frame slot to the screen");
         let reload = Reload::spawn(reload::command()?, &mut window.watches)?;
         let animation = Wake::new(window.watches.animation_timer());
         let first_by = Instant::now() + FIRST_RESULT;
         wake_at(readiness, Some(first_by))?;
-        self.state = State::Open(Box::new(Open {
-            app: None,
-            first_by,
-            window,
-            reload,
-            animation,
-        }));
-        Ok(())
+        Ok(Self {
+            counted: start.capture.frames.is_some(),
+            start: Some(start),
+            state: State::Open(Box::new(Open {
+                app: None,
+                first_by,
+                window,
+                reload,
+                animation,
+            })),
+            presented: 0,
+            menu_language: None,
+            bridge,
+        })
     }
 
-    /// Handle every event after the window opened.
-    pub(super) fn handle(
-        &mut self,
-        context: &WindowContext,
-        readiness: &Readiness,
-        event: Event,
-    ) -> Result<ControlFlow<()>> {
-        let result = self.step(context, readiness, event);
-        self.settle(context, readiness, result)
-    }
-
-    /// A fatal error drains like Close; the loop then ends with that error. An error while
-    /// draining after one ends the loop at once, with the first.
-    pub(super) fn settle(
-        &mut self,
-        context: &WindowContext,
-        readiness: &Readiness,
-        result: Result<ControlFlow<()>>,
-    ) -> Result<ControlFlow<()>> {
-        let flow = match result {
-            Ok(flow) => flow,
-            Err(error) => self.fail(context, readiness, error)?,
-        };
-        match (flow, self.failure.take()) {
-            (ControlFlow::Break(()), Some(error)) => Err(error),
-            (flow, failure) => {
-                self.failure = failure;
-                Ok(flow)
-            }
-        }
-    }
-
-    fn fail(
-        &mut self,
-        context: &WindowContext,
-        readiness: &Readiness,
-        error: Error,
-    ) -> Result<ControlFlow<()>> {
-        if let Some(first) = self.failure.take() {
-            tracing::error!(%error, "a second error ended draining");
-            return Err(first);
-        }
-        tracing::error!(%error, "draining after a fatal error");
-        self.failure = Some(error);
-        self.drain(context, readiness, Quit::Ordinary)
-            .or_else(|error| self.fail(context, readiness, error))
-    }
-
-    /// Enter draining, or upgrade it to a system quit, from whatever stage the window is in.
-    fn drain(
-        &mut self,
-        context: &WindowContext,
-        readiness: &Readiness,
-        quit: Quit,
-    ) -> Result<ControlFlow<()>> {
-        self.termination.begin(quit)?;
+    /// The session while the window is open.
+    #[cfg(feature = "macos-ci")]
+    pub(super) fn app(&self) -> Option<&App> {
         match &self.state {
-            State::Starting => return Ok(ControlFlow::Break(())),
-            State::Open(_) => self.hide(context)?,
-            State::Hiding(..) => (),
-            State::Reaping(_) => return self.reap(readiness),
+            State::Open(open) => open.app.as_ref(),
+            _ => None,
         }
-        Ok(ControlFlow::Continue(()))
     }
 
-    fn step(
-        &mut self,
-        context: &WindowContext,
-        readiness: &Readiness,
-        event: Event,
-    ) -> Result<ControlFlow<()>> {
+    /// Enter draining from whatever stage the window is in.
+    fn drain(&mut self, context: &WindowContext, process: &mut Process) -> Result<()> {
+        match &self.state {
+            State::Open(_) => self.hide(context, process),
+            State::Hiding(..) | State::Reaped => Ok(()),
+            State::Reaping(_) => self.reap(process),
+        }
+    }
+
+    fn step(&mut self, context: &WindowContext, event: Event, process: &mut Process) -> Result<()> {
         match (&mut self.state, event) {
             (State::Open(open), Event::Quit(Quit::Ordinary)) if open.app.is_some() => {
                 open.window.queue(Event::CloseRequested);
             }
             (State::Hiding(..) | State::Reaping(_), Event::Quit(Quit::Ordinary)) => (),
-            (_, Event::Quit(quit)) => return self.drain(context, readiness, quit),
+            (_, Event::Quit(_)) => return self.drain(context, process),
             (State::Open(open), Event::AboutToWait) => {
-                let closed = open.turn(readiness, &mut self.start)?;
+                let closed = open.turn(self.bridge.readiness(), &mut self.start)?;
                 if let Some(app) = &open.app {
                     retitle_menu(
                         context,
@@ -257,7 +211,7 @@ impl Driver {
                     );
                 }
                 if closed {
-                    self.hide(context)?;
+                    self.hide(context, process)?;
                 }
             }
             (State::Open(open) | State::Hiding(open, _), Event::Ready) => {
@@ -265,23 +219,26 @@ impl Driver {
             }
             // Without a session the queued close would wait for the first settings.
             (State::Open(open), Event::CloseRequested) if open.app.is_none() => {
-                self.hide(context)?;
+                self.hide(context, process)?;
             }
             (State::Open(open), event) => open.window.queue(event),
             (State::Hiding(_, hidden), Event::AboutToWait) if hidden.get() => {
-                return self.drop_window(readiness);
+                return self.drop_window(process);
             }
-            (State::Reaping(..), Event::Ready | Event::AboutToWait) => return self.reap(readiness),
+            (State::Reaping(..), Event::Ready | Event::AboutToWait) => return self.reap(process),
             _ => (),
         }
-        Ok(ControlFlow::Continue(()))
+        Ok(())
     }
 
     /// Retire every pane and stop the configuration child, then take the window off screen
-    /// outside the handler.
-    fn hide(&mut self, context: &WindowContext) -> Result<()> {
-        self.termination.begin(Quit::Ordinary)?;
-        let State::Open(mut open) = std::mem::replace(&mut self.state, State::Starting) else {
+    /// outside the handler. The process drains once no window stays open.
+    fn hide(&mut self, context: &WindowContext, process: &mut Process) -> Result<()> {
+        if process.open == 1 {
+            process.termination.begin(Quit::Ordinary)?;
+        }
+        process.open -= 1;
+        let State::Open(mut open) = std::mem::replace(&mut self.state, State::Reaped) else {
             unreachable!("only an open window hides");
         };
         let close = match &mut open.app {
@@ -298,14 +255,14 @@ impl Driver {
             .platform()
             .order_out(context, move || done.set(true));
         self.state = State::Hiding(open, hidden);
-        self.termination.stage(Stage::Hiding, 1);
+        process.termination.stage(Stage::Hiding, 1);
         close.and(stop)
     }
 
     /// After `orderOut:`: wait for an empty GPU queue, then drop the renderer and the surface,
     /// then the window owner. Closing children stay watched.
-    fn drop_window(&mut self, readiness: &Readiness) -> Result<ControlFlow<()>> {
-        let State::Hiding(open, _) = std::mem::replace(&mut self.state, State::Starting) else {
+    fn drop_window(&mut self, process: &mut Process) -> Result<()> {
+        let State::Hiding(open, _) = std::mem::replace(&mut self.state, State::Reaped) else {
             unreachable!("only a hidden window drops");
         };
         let Open {
@@ -314,7 +271,7 @@ impl Driver {
             reload,
             ..
         } = *open;
-        self.termination.stage(Stage::Releasing, 1);
+        process.termination.stage(Stage::Releasing, 1);
         if let Some(app) = &app {
             self.presented = app.gpu().present_count();
             if !app.gpu().wait_idle(DRAIN) {
@@ -328,10 +285,10 @@ impl Driver {
             pasteboard,
             watches,
         }));
-        self.reap(readiness)
+        self.reap(process)
     }
 
-    fn reap(&mut self, readiness: &Readiness) -> Result<ControlFlow<()>> {
+    fn reap(&mut self, process: &mut Process) -> Result<()> {
         let State::Reaping(reaping) = &mut self.state else {
             unreachable!("only a closed window reaps");
         };
@@ -346,7 +303,7 @@ impl Driver {
         reload.service(watches)?;
         pasteboard.service(watches)?;
         let now = Instant::now();
-        let reply_by = self.termination.reply_by();
+        let reply_by = process.termination.reply_by();
         // The configuration child's exit watch and kill timer report through `Event::Ready`.
         let mut open = usize::from(!reload.reaped()) + pasteboard.children();
         let mut deadline = reply_by;
@@ -362,13 +319,12 @@ impl Driver {
                     "replying to the system quit; launchd inherits the rest"
                 );
             }
-            self.termination.stage(Stage::Exiting, open);
-            readiness.remove(DEADLINE);
-            return Ok(ControlFlow::Break(()));
+            process.termination.stage(Stage::Exiting, open);
+            self.state = State::Reaped;
+            return Ok(());
         }
-        self.termination.stage(Stage::Reaping, open);
-        wake_at(readiness, deadline)?;
-        Ok(ControlFlow::Continue(()))
+        process.termination.stage(Stage::Reaping, open);
+        wake_at(self.bridge.readiness(), deadline)
     }
 }
 
@@ -441,9 +397,9 @@ fn start(
     Ok(App::new(gpu, capture, config, banner, environment))
 }
 
-/// Title the New Window menu items and the context menu in the settings' language once the
-/// session starts and whenever the language changes; the New Window items appear with the
-/// first title.
+/// Title the New Window menu items, the Window menu and the context menu in the settings'
+/// language once the session starts and whenever the language changes; the New Window items
+/// and the Window menu appear with the first title.
 fn retitle_menu(
     context: &WindowContext,
     current: &mut Option<Language>,
@@ -454,6 +410,7 @@ fn retitle_menu(
         *current = Some(language);
         let locale = Locale::from_language(language);
         sumie_macos::set_new_window_title(context, locale.text("menu.new-window"));
+        sumie_macos::set_window_menu_title(locale.text("menu.window"));
         window.menu.set_locale(locale);
     }
 }

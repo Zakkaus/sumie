@@ -9,7 +9,8 @@ pub(crate) use frame_steps::App;
 mod highlights;
 mod lifetime;
 mod links;
-mod new_window;
+#[cfg(target_os = "linux")]
+pub(crate) mod new_window;
 mod notices;
 mod pane_input;
 mod pane_layout;

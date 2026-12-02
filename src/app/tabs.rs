@@ -393,7 +393,7 @@ impl Session {
         match action {
             Action::Key(TabAction::Open) => self.open_tab(window, config, Launch::Shell)?,
             Action::Settings => self.open_tab(window, config, Launch::Settings)?,
-            Action::NewWindow => super::new_window::open(self.inherited_cwd()),
+            Action::NewWindow => window.open_window(self.inherited_cwd()),
             Action::Close(i)
                 if config.window.confirm_close() && running(&self.tabs.as_slice()[i].panes)? =>
             {

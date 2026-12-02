@@ -10,7 +10,8 @@ import sys
 # its status before and after.
 sys.dont_write_bytecode = True
 from negative.input import input_controls, kitty_controls, new_window_controls, shortcut_controls  # noqa: E402
-from negative.macos import macos_controls, macos_quit_controls, macos_window_controls  # noqa: E402
+from negative.macos import (macos_controls, macos_process_controls, macos_quit_controls,  # noqa: E402
+                            macos_window_controls)
 from negative.padding import padding_controls  # noqa: E402
 from negative.probe import ROOT, GateUnavailable, append, git_status, probe, replace_once  # noqa: E402
 from negative.settings import settings_controls  # noqa: E402
@@ -533,6 +534,7 @@ def pane_controls(writer_only=False):
 PARTS = {"settings": settings_controls, "padding": padding_controls, "gates": gate_controls,
          "tests": test_controls, "kitty": kitty_controls, "app": app_controls, "input": input_controls,
          "new-window": new_window_controls, "macos": macos_controls, "macos-window": macos_window_controls,
+         "macos-process": macos_process_controls,
          "kwin": kwin_controls}
 
 

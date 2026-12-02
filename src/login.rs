@@ -20,6 +20,7 @@ use crate::Result;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The environment every pane's login shell starts from, resolved once per process.
+#[derive(Clone)]
 pub(crate) struct Environment(BTreeMap<OsString, OsString>);
 
 impl Environment {

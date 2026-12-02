@@ -84,6 +84,8 @@ pub(super) struct MacWindow {
     text_cursor: Option<bool>,
     reveal: Reveal,
     pub(super) menu: menu::ContextMenu,
+    /// Where the next window's first shell starts, until the driver opens it.
+    new_window: Option<std::path::PathBuf>,
     /// Set by the runner, which names its window for the controller: terminal titles do not
     /// apply.
     #[cfg(feature = "macos-ci")]
@@ -114,6 +116,7 @@ impl MacWindow {
             text_cursor: None,
             reveal: Reveal::new(Instant::now()),
             menu: menu::ContextMenu::default(),
+            new_window: None,
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
             stats: Stats::default(),
@@ -134,6 +137,16 @@ impl MacWindow {
             self.platform.show();
         }
         self.reveal.deadline()
+    }
+
+    /// Whether this window showed a context menu since the last call: its choice comes here.
+    pub(super) const fn take_menu_shown(&mut self) -> bool {
+        std::mem::replace(&mut self.menu.shown, false)
+    }
+
+    /// The directory of a new window the session asked for.
+    pub(super) fn take_new_window(&mut self) -> Option<std::path::PathBuf> {
+        self.new_window.take()
     }
 
     pub(super) const fn platform(&self) -> &Platform {
@@ -497,6 +510,10 @@ impl WindowOps for MacWindow {
             self.platform.set_title(&title);
             self.title = Some(title);
         }
+    }
+
+    fn open_window(&mut self, cwd: &std::path::Path) {
+        self.new_window = Some(cwd.to_owned());
     }
 
     fn notify(&mut self, _: Notification) {}

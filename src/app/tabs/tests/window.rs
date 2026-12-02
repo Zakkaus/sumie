@@ -29,6 +29,10 @@ fn new_window_shortcut_starts_in_the_focused_pane_directory() {
 
     let home = std::env::home_dir().unwrap();
     assert_eq!(session.inherited_cwd(), home);
+    session
+        .apply(Action::NewWindow, &mut window, &config)
+        .unwrap();
+    assert_eq!(window.new_windows, std::slice::from_ref(&home));
     let first = session.active().id;
     session
         .apply(

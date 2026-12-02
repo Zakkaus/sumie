@@ -18,11 +18,15 @@ FRAME_GATES = {"macos-resize": "resize", "macos-idle": "idle", "macos-flood": "f
 FRAME_TIMEOUT = 300
 # The close and Quit contract; scripts/macos/lifetime.py runs each case in a fresh process.
 # Hosted CI only records macos-cycles' counts (SUMIE_TIMING=record).
-LIFETIME_GATES = {"macos-close": ("close",), "macos-repeat": ("repeat",),
-                  "macos-fatal": ("fatal", "fatal-quit"), "macos-system": ("system", "system-fatal"),
-                  "macos-stuck": ("stuck", "stuck-system"), "macos-exit": ("exit", "cycle-quit"),
-                  "macos-cycles": ("cycles",)}
+LIFETIME_GATES = {"macos-close": ("close", "two-close"), "macos-repeat": ("repeat", "two-quit"),
+                  "macos-fatal": ("fatal", "fatal-quit", "two-fatal"),
+                  "macos-system": ("system", "system-fatal", "two-system"),
+                  "macos-stuck": ("stuck", "stuck-system"), "macos-exit": ("exit", "cycle-quit", "two-exit"),
+                  "macos-new-window": ("new-window",), "macos-cycles": ("cycles", "cycles-kept")}
 LIFETIME_TIMEOUT = 120
+# scripts/macos/windows.py runs the rest, with a second window.
+LIFETIME_CASES = {"close", "repeat", "fatal", "fatal-quit", "system", "system-fatal", "stuck", "stuck-system",
+                  "exit", "cycle-quit", "cycles"}
 # Close and Quit the way a person does; scripts/macos/routes.py needs Accessibility, so hosts
 # without it set SUMIE_QUIT_ROUTES=skip.
 ROUTE_CASES = ("close-button", "cmd-q", "menu-quit", "dock-quit", "minimized")
@@ -168,15 +172,16 @@ def check_macos_routes():
 
 
 def check_macos_lifetime(cases):
-    """Close and Quit cases on the terminal driver; see scripts/macos/lifetime.py."""
+    """Close and Quit cases on the terminal driver; see scripts/macos/lifetime.py and windows.py."""
     if sys.platform != "darwin":
         raise CannotCheck("the close and Quit checks need the macOS window server")
     binary = runner_binary()
     codes = []
     for case in cases:
         try:
-            codes.append(run_check("lifetime.py", case, binary,
-                                   timeout=CYCLES_TIMEOUT if case == "cycles" else LIFETIME_TIMEOUT))
+            script = "lifetime.py" if case in LIFETIME_CASES else "windows.py"
+            codes.append(run_check(script, case, binary,
+                                   timeout=CYCLES_TIMEOUT if case.startswith("cycles") else LIFETIME_TIMEOUT))
         except subprocess.TimeoutExpired:
             print(f"macos-{case}: the case timed out", file=sys.stderr)
             codes.append(1)

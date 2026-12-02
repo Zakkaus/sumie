@@ -25,7 +25,7 @@ use winit::{
         WindowAttributesExtMacOS as _, WindowExtMacOS as _,
     },
     raw_window_handle::{HasWindowHandle as _, RawWindowHandle},
-    window::{CursorIcon, Theme, Window},
+    window::{CursorIcon, Theme, Window, WindowId},
 };
 
 use super::{Event, Result, WindowContext, ime::Ime};
@@ -92,6 +92,11 @@ impl Platform {
         window.set_alpha(0.0);
         window.0.set_visible(true);
         Ok(window)
+    }
+
+    #[must_use]
+    pub fn id(&self) -> WindowId {
+        self.0.id()
     }
 
     #[must_use]
@@ -273,7 +278,7 @@ impl Platform {
 
     /// winit exposes no `NSWindow`; the application's window whose content view is the window
     /// handle's view is this one.
-    fn ns_window(&self) -> Option<Retained<NSWindow>> {
+    pub(super) fn ns_window(&self) -> Option<Retained<NSWindow>> {
         let Ok(RawWindowHandle::AppKit(handle)) =
             self.0.window_handle().map(|handle| handle.as_raw())
         else {

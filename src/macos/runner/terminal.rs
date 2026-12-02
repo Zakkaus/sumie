@@ -1,7 +1,8 @@
 //! The terminal driver under the runner's controller: pings, typed text, window steps and
 //! counters, and one line per present for the frame-slot checks. For the close and Quit
-//! checks it also requests Quit, injects a fatal error or a stalled main thread, and closes
-//! its window and opens the next in one process (`cycle`, then `open`).
+//! checks it also requests Quit, injects a fatal error or a stalled main thread, opens a second
+//! window with Cmd+N, and closes a window and opens the next in one process (`cycle`, then
+//! `open`). Commands go to the newest open window.
 
 use std::{
     env,
@@ -11,12 +12,11 @@ use std::{
 };
 
 use sumie_macos::{
-    Event, Platform, WindowContext,
-    readiness::Readiness,
+    Event, Platform, WindowContext, WindowId,
     runner::{self as native, Command},
 };
 
-use super::super::driver::{Driver, Open, State};
+use super::super::driver::{Driver, Open, State, Windows};
 use crate::{Result, capture};
 
 /// The probe window's size in points: small enough to drag on the smallest panel.
@@ -32,10 +32,12 @@ const STALL: Duration = Duration::from_secs(60);
 struct Control {
     /// Set while a report waits for the session.
     report: Option<Instant>,
-    /// The closing window's driver is replaced once drained; `open` shows the next window.
-    cycle: bool,
+    /// The window a `cycle` closes; once it is drained the runner stays in the process, and
+    /// `open` shows the next window.
+    cycle: Option<WindowId>,
     cycles: u64,
-    presented: u64,
+    /// Each named window and its latest present count.
+    windows: Vec<(WindowId, u64)>,
     /// Injected input-method events, reported once the batch that carries them is delivered.
     injected: Vec<String>,
 }
@@ -43,25 +45,28 @@ struct Control {
 pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
     let readback = env::var_os("SUMIE_MACOS_CI_READBACK").is_some();
     capture.readback = readback;
+    let mut first = Some(capture);
     let mut control = Control::default();
-    let mut driver = Driver::new(capture)?;
+    let mut windows = Windows::new(false)?;
     let started = Instant::now();
-    let result = native::run(|context, readiness, event| {
-        let flow = match event {
-            // A `cycle` leaves the driver starting until `open`.
-            Event::Resumed | Event::RunnerCommand(Command::Open)
-                if matches!(driver.state, State::Starting) =>
-            {
-                open(&mut driver, context, readiness, started)?;
+    let result = native::run(|context, bridges, target, event| {
+        let mut flow = match event {
+            Event::Resumed | Event::RunnerCommand(Command::Open) => {
+                let capture = first.take().unwrap_or(capture::Options {
+                    readback,
+                    ..capture::Options::default()
+                });
+                windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
+                name_windows(&mut windows, &mut control, started);
                 return Ok(ControlFlow::Continue(()));
             }
             Event::RunnerCommand(command) => {
-                let result = self::command(&mut driver, context, command, &mut control, readback);
-                driver.settle(context, readiness, result.map(ControlFlow::Continue))?
+                let result = self::command(&mut windows, context, command, &mut control, readback);
+                windows.settle(context, result.map(ControlFlow::Continue))?
             }
             event => {
                 if matches!(event, Event::Quit(_)) {
-                    control.cycle = false;
+                    control.cycle = None;
                 }
                 let delivered = matches!(event, Event::AboutToWait);
                 match &event {
@@ -71,27 +76,28 @@ pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
                     Event::Resized => println!("runner resized"),
                     _ => (),
                 }
-                let flow = driver.handle(context, readiness, event)?;
+                let flow = windows.handle(context, bridges, target, event)?;
                 if delivered {
                     for injected in control.injected.drain(..) {
                         println!("runner injected {injected}");
                     }
                 }
-                report_presents(&driver, started, &mut control.presented);
-                let pending = pending_report(&driver, &mut control.report);
-                driver.settle(context, readiness, pending.map(|()| flow))?
+                name_windows(&mut windows, &mut control, started);
+                report_presents(&windows, started, &mut control.windows);
+                let pending = pending_report(&mut windows, &mut control.report);
+                windows.settle(context, pending.map(|()| flow))?
             }
         };
-        if flow.is_break() && std::mem::take(&mut control.cycle) {
-            driver.termination.cancel();
-            driver = Driver::new(capture::Options {
-                readback,
-                ..capture::Options::default()
-            })?;
-            control.presented = 0;
+        if let Some(id) = control.cycle
+            && !windows.contains(id)
+        {
+            control.cycle = None;
+            if flow.is_break() {
+                windows.reset();
+                flow = ControlFlow::Continue(());
+            }
             control.cycles += 1;
             println!("runner cycled {}", control.cycles);
-            return Ok(ControlFlow::Continue(()));
         }
         Ok(flow)
     });
@@ -100,16 +106,37 @@ pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
     Ok(())
 }
 
-fn open(
-    driver: &mut Driver,
-    context: &WindowContext,
-    readiness: &Readiness,
-    started: Instant,
-) -> Result<()> {
-    let platform = Platform::create(context, "sumie", SIZE)?;
-    native::name_window(&platform);
-    driver.open(readiness, platform)?;
-    if let State::Open(open) = &mut driver.state {
+/// The newest window that has not started closing.
+fn newest(windows: &mut Windows) -> Option<(WindowId, &mut Open)> {
+    windows
+        .drivers
+        .iter_mut()
+        .rev()
+        .find_map(|(id, driver)| match &mut driver.state {
+            State::Open(open) => Some((*id, &mut **open)),
+            _ => None,
+        })
+}
+
+/// Name each new window for the controller, keep terminal titles off it, and report it; report
+/// each window that is gone.
+fn name_windows(windows: &mut Windows, control: &mut Control, started: Instant) {
+    control.windows.retain(|(id, _)| {
+        let open = windows.drivers.iter().any(|(window, _)| window == id);
+        if !open {
+            println!("runner gone");
+        }
+        open
+    });
+    for (id, driver) in &mut windows.drivers {
+        let State::Open(open) = &mut driver.state else {
+            continue;
+        };
+        if control.windows.iter().any(|(named, _)| named == id) {
+            continue;
+        }
+        control.windows.push((*id, 0));
+        native::name_window(open.window.platform());
         open.window.fixed_title = true;
         println!(
             "runner window {} {}",
@@ -117,7 +144,6 @@ fn open(
             open.window.refresh().as_nanos()
         );
     }
-    Ok(())
 }
 
 /// The key a person presses to answer the close confirmation: `y` confirms, Return cancels.
@@ -137,8 +163,23 @@ fn close_answer(yes: bool) -> Event {
     })
 }
 
+/// Cmd+N, the new-window shortcut.
+fn new_window() -> Event {
+    use sumie_core::{KeyAction, KeyCode, KeyModifiers, PhysicalKey};
+    Event::Key(sumie_macos::Key {
+        physical: PhysicalKey::Code(KeyCode::KeyN),
+        symbol: sumie_macos::Symbol::Character('n'),
+        text: Some("n".into()),
+        modifiers: KeyModifiers {
+            super_key: true,
+            ..KeyModifiers::default()
+        },
+        action: KeyAction::Press,
+    })
+}
+
 fn command(
-    driver: &mut Driver,
+    windows: &mut Windows,
     context: &WindowContext,
     command: Command,
     control: &mut Control,
@@ -146,12 +187,6 @@ fn command(
 ) -> Result<()> {
     match command {
         Command::Ping(sequence) => println!("runner ack {sequence}"),
-        Command::Close | Command::Cycle => {
-            control.cycle = command == Command::Cycle;
-            if !native::perform_close() {
-                return Err("the terminal window is missing at close".into());
-            }
-        }
         Command::RequestQuit(quit) => native::request_quit(context, quit),
         Command::Fail => return Err("injected fault".into()),
         Command::Stall => {
@@ -161,10 +196,18 @@ fn command(
             thread::sleep(STALL);
         }
         command => {
-            let State::Open(open) = &mut driver.state else {
+            let Some((id, open)) = newest(windows) else {
                 return Err("the terminal window is not open".into());
             };
-            open_command(open, context, command, control, readback)?;
+            match command {
+                Command::Close | Command::Cycle => {
+                    control.cycle = (command == Command::Cycle).then_some(id);
+                    if !native::perform_close(open.window.platform()) {
+                        return Err("the terminal window is missing at close".into());
+                    }
+                }
+                command => open_command(open, context, command, control, readback)?,
+            }
         }
     }
     Ok(())
@@ -181,6 +224,7 @@ fn open_command(
     match command {
         Command::Type(text) => open.window.commit_text(text),
         Command::CloseAnswer(yes) => open.window.queue(close_answer(yes)),
+        Command::NewWindow => open.window.queue(new_window()),
         Command::Capture(dir) => {
             if !readback {
                 return Err("capture needs SUMIE_MACOS_CI_READBACK".into());
@@ -296,11 +340,11 @@ fn print_report(open: &Open) -> Result<bool> {
 }
 
 /// Answer a report that waited for the session, or fail once it waited too long.
-fn pending_report(driver: &Driver, report: &mut Option<Instant>) -> Result<()> {
+fn pending_report(windows: &mut Windows, report: &mut Option<Instant>) -> Result<()> {
     let Some(until) = *report else {
         return Ok(());
     };
-    if let State::Open(open) = &driver.state
+    if let Some((_, open)) = newest(windows)
         && print_report(open)?
     {
         *report = None;
@@ -310,20 +354,25 @@ fn pending_report(driver: &Driver, report: &mut Option<Instant>) -> Result<()> {
     Ok(())
 }
 
-fn report_presents(driver: &Driver, started: Instant, presented: &mut u64) {
-    let State::Open(open) = &driver.state else {
-        return;
-    };
-    let Some(app) = &open.app else {
-        return;
-    };
-    let count = app.gpu().present_count();
-    if count != *presented {
-        *presented = count;
-        let at = started.elapsed().as_nanos();
-        if count == 1 {
-            println!("runner first {at}");
+/// Print each window's new presents; its first is also a `runner first` line.
+fn report_presents(windows: &Windows, started: Instant, counts: &mut [(WindowId, u64)]) {
+    for (id, presented) in counts {
+        let Some(app) = windows
+            .drivers
+            .iter()
+            .find_map(|(window, driver)| (window == id).then_some(driver))
+            .and_then(Driver::app)
+        else {
+            continue;
+        };
+        let count = app.gpu().present_count();
+        if count != *presented {
+            *presented = count;
+            let at = started.elapsed().as_nanos();
+            if count == 1 {
+                println!("runner first {at}");
+            }
+            println!("runner present {count} {at}");
         }
-        println!("runner present {count} {at}");
     }
 }

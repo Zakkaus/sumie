@@ -70,6 +70,8 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     fn show_context_menu(&mut self, _selection: Option<String>) {}
     fn write_terminal_clipboard(&mut self, bytes: Option<Vec<u8>>);
     fn queue_title(&mut self, title: String);
+    /// Open a new window whose first shell starts in `cwd`.
+    fn open_window(&mut self, cwd: &std::path::Path);
     /// Queue a desktop notification without waiting. A platform without a service drops it.
     fn notify(&mut self, request: sumie_core::notify::Notification);
     /// Paint the window with `backdrop`, the terminal background as straight sRGB with the

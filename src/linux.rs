@@ -194,6 +194,10 @@ impl WindowOps for LinuxWindow {
         self.platform.queue_title(title);
     }
 
+    fn open_window(&mut self, cwd: &std::path::Path) {
+        crate::app::new_window::open(cwd);
+    }
+
     fn notify(&mut self, request: Notification) {
         self.notifier.send(request);
     }

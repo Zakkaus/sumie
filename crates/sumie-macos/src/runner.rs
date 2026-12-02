@@ -22,8 +22,8 @@ use winit::{
 };
 
 use super::{
-    Bridge, Callback, Event, Handler, Platform, Result, WindowContext, ime::Ime, intercept,
-    termination::Quit, waker,
+    Bridges, Callback, Event, Handler, Platform, Result, WindowContext, ime::Ime, intercept,
+    termination::Quit,
 };
 
 pub use post::{KeyPhase, MousePhase, PostedKey, PostedMouse, post_key, post_mouse};
@@ -86,9 +86,11 @@ pub enum Command {
     Cycle,
     /// Open the next terminal window after a `cycle`.
     Open,
+    /// Cmd+N in the window commands go to, as if typed.
+    NewWindow,
     Invalid,
-    /// Not a controller command: the readiness bridge's wake.
-    Wake,
+    /// Not a controller command: a window's readiness bridge woke.
+    Wake(WindowId),
     /// Not a controller command: `AppKit` asked to quit.
     Quit(Quit),
 }
@@ -121,6 +123,7 @@ impl Command {
             "stall" => Self::Stall,
             "cycle" => Self::Cycle,
             "open" => Self::Open,
+            "new-window" => Self::NewWindow,
             line => {
                 if let Some(text) = line.strip_prefix("type ") {
                     return Self::Type(format!("{text}\r"));
@@ -207,14 +210,14 @@ pub fn describe(ime: &Ime) -> String {
 pub fn run(callback: impl Callback) -> Result<()> {
     let event_loop = EventLoop::<Command>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    let bridge = Bridge::spawn(waker(proxy.clone(), Command::Wake))?;
+    let bridges = Bridges::new(proxy.clone(), Command::Wake);
     let commands = proxy.clone();
     thread::Builder::new()
         .name("sumie-runner-control".into())
         .spawn(move || control(&commands))?;
     let mut handler = RunnerHandler(Handler::new(
         callback,
-        bridge,
+        bridges,
         intercept(proxy, Command::Quit),
     ));
     event_loop.run_app(&mut handler)?;
@@ -250,12 +253,9 @@ impl<F: Callback> ApplicationHandler<Command> for RunnerHandler<F> {
 
     fn user_event(&mut self, context: &WindowContext, event: Command) {
         match event {
-            Command::Wake if self.0.bridge.readiness().accept_wake() => {
-                self.0.emit(context, Event::Ready);
-            }
-            Command::Wake => (),
+            Command::Wake(window) => self.0.emit(context, Some(window), Event::Ready),
             Command::Quit(quit) => self.0.quit(context, quit),
-            command => self.0.emit(context, Event::RunnerCommand(command)),
+            command => self.0.emit(context, None, Event::RunnerCommand(command)),
         }
     }
 
@@ -263,7 +263,7 @@ impl<F: Callback> ApplicationHandler<Command> for RunnerHandler<F> {
         if DECOY.with_borrow(|decoy| decoy.as_ref().is_some_and(|decoy| decoy.id() == id)) {
             return;
         }
-        self.0.window_event(context, id, event);
+        self.0.route(context, id, event);
     }
 
     fn about_to_wait(&mut self, context: &WindowContext) {
@@ -404,10 +404,10 @@ fn input_state(app: &NSApplication, window: &NSWindow) -> (bool, bool) {
     (key, responder)
 }
 
-/// Invoke the standard window close action, not the application Quit action.
+/// Invoke the standard window close action on `window`, not the application Quit action.
 #[must_use]
-pub fn perform_close() -> bool {
-    let Some(window) = app().and_then(|app| window(&app)) else {
+pub fn perform_close(window: &Platform) -> bool {
+    let Some(window) = window.ns_window() else {
         return false;
     };
     window.performClose(None);

@@ -348,6 +348,37 @@ def macos_controls():
               "pasteboard: osc52: a write without focus changed the board")
 
 
+def macos_process_controls():
+    """Every macOS window in one process: Cmd+N stays in it, and a close or Quit reaches exactly
+    the windows it should."""
+    if sys.platform != "darwin":
+        return
+    probe("spawn a process for Cmd+N", "macos-new-window", "src/macos/window.rs",
+          replace_once("        self.new_window = Some(cwd.to_owned());\n",
+                       "        drop(std::process::Command::new(std::env::current_exe().unwrap())\n"
+                       "            .arg(\"--working-directory\").arg(cwd)\n"
+                       "            .env_remove(\"SUMIE_MACOS_CI_RUNNER\").spawn());\n"),
+          "new-window: Cmd+N did not open a window in this process")
+    probe("close every window on one close", "macos-close", "src/macos/driver/windows.rs",
+          replace_once("                self.deliver(context, id, event)?;\n",
+                       "                if let Event::CloseRequested = event {\n"
+                       "                    self.broadcast(context, || Event::CloseRequested)?;\n"
+                       "                }\n"
+                       "                self.deliver(context, id, event)?;\n"),
+          "two-close: closing the second window ended the first window's child")
+    probe("Quit only the focused window", "macos-repeat", "src/macos/driver/windows.rs",
+          replace_once("                self.broadcast(context, || Event::Quit(Quit::Ordinary))?;\n",
+                       "                self.choose(context, self.focused, Event::Quit(Quit::Ordinary))?;\n"),
+          "two-quit: 1 of 2 closing children reaped")
+    # The leak fails cycles-kept right after its warm-up, so 30 cycles are enough.
+    with patch.dict(os.environ, SUMIE_TIMING="enforce", SUMIE_LIFETIME_CYCLES="30"):
+        probe("leak a descriptor at each close of a second window", "macos-cycles", "src/macos/driver.rs",
+              replace_once("            process.termination.begin(Quit::Ordinary)?;\n        }\n",
+                           "            process.termination.begin(Quit::Ordinary)?;\n        } else {\n"
+                           "            std::mem::forget(std::fs::File::open(\"/dev/null\")?);\n        }\n"),
+              "cycles: fds ")
+
+
 def macos_window_controls():
     if sys.platform == "darwin":
         ime_controls()
@@ -393,7 +424,7 @@ def macos_window_controls():
               "cycle capture: the reopened window did not present a PNG")
         probe("swallow Quit while cycling", "macos-exit", "src/macos/runner/terminal.rs",
               replace_once("                if matches!(event, Event::Quit(_)) {\n"
-                           "                    control.cycle = false;\n                }\n", ""),
+                           "                    control.cycle = None;\n                }\n", ""),
               "cycle-quit: Quit did not finish the drain through AppKit")
         probe("accept an early exit from a screenshot run", "macos-shell", "src/macos/driver.rs",
               replace_once("    if let Some(count) = frames {", "    if let Some(count) = frames.filter(|_| false) {"),
@@ -422,7 +453,7 @@ def macos_window_controls():
               "system: no reply within 4 s of the system quit")
         # Hosted CI records the clean run, but every planted leak must fail the gate.
         with patch.dict(os.environ, SUMIE_TIMING="enforce"):
-            releasing = "        self.termination.stage(Stage::Releasing, 1);\n"
+            releasing = "        process.termination.stage(Stage::Releasing, 1);\n"
             for name, leak, marker in (
                 ("leak a descriptor at each close", 'std::mem::forget(std::fs::File::open("/dev/null")?);',
                  "cycles: fds "),
