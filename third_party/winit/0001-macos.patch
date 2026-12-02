@@ -1,5 +1,5 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 71f7c581..e9131594 100644
+index 71f7c581..44ac4f4b 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -86,7 +86,7 @@ cfg_aliases = "0.2.1"
@@ -20,8 +20,28 @@ index 71f7c581..e9131594 100644
      "NSArray",
      "NSAttributedString",
      "NSData",
+@@ -158,6 +160,7 @@ features = [
+     "NSCursor",
+     "NSDragging",
+     "NSEvent",
++    "NSFont",
+     "NSGraphics",
+     "NSGraphicsContext",
+     "NSImage",
+@@ -169,8 +172,11 @@ features = [
+     "NSResponder",
+     "NSRunningApplication",
+     "NSScreen",
++    "NSText",
++    "NSTextContainer",
+     "NSTextInputClient",
+     "NSTextInputContext",
++    "NSTextView",
+     "NSView",
+     "NSWindow",
+     "NSWindowScripting",
 diff --git a/src/platform/macos.rs b/src/platform/macos.rs
-index 30623b01..6a63bc56 100644
+index 30623b01..f6e27b92 100644
 --- a/src/platform/macos.rs
 +++ b/src/platform/macos.rs
 @@ -87,7 +87,7 @@ use std::os::raw::c_void;
@@ -33,7 +53,7 @@ index 30623b01..6a63bc56 100644
  use crate::monitor::MonitorHandle;
  use crate::window::{Window, WindowAttributes};
  
-@@ -170,6 +170,18 @@ pub trait WindowExtMacOS {
+@@ -170,6 +170,28 @@ pub trait WindowExtMacOS {
  
      /// Getter for the [`WindowExtMacOS::set_borderless_game`].
      fn is_borderless_game(&self) -> bool;
@@ -49,10 +69,20 @@ index 30623b01..6a63bc56 100644
 +    /// resizes to the system. Zoom, fullscreen and tiling are not live resizes and keep the
 +    /// size the system picks.
 +    fn set_resize_snap(&self, snap: Option<ResizeSnap>);
++
++    /// Show a context menu for the latest mouse-down in the window, once the event handler
++    /// returns: `items`, titled in order, whose choice
++    /// [`ActiveEventLoopExtMacOS::intercept_context_menu`] reports.
++    ///
++    /// With a `selection`, the system's Look Up and Translate items for it come first and its
++    /// Services follow, as in a text view; they work on a hidden, non-editable text view that
++    /// holds the selection at the pointer and stays behind the content view until the next
++    /// menu. Without one, the menu has only `items`. Does nothing before the first mouse-down.
++    fn show_context_menu(&self, items: &[&str], selection: Option<&str>);
  }
  
  impl WindowExtMacOS for Window {
-@@ -252,6 +264,40 @@ impl WindowExtMacOS for Window {
+@@ -252,6 +274,50 @@ impl WindowExtMacOS for Window {
      fn is_borderless_game(&self) -> bool {
          self.window.maybe_wait_on_main(|w| w.is_borderless_game())
      }
@@ -65,6 +95,16 @@ index 30623b01..6a63bc56 100644
 +    #[inline]
 +    fn set_resize_snap(&self, snap: Option<ResizeSnap>) {
 +        self.window.maybe_queue_on_main(move |w| w.set_resize_snap(snap))
++    }
++
++    #[inline]
++    fn show_context_menu(&self, items: &[&str], selection: Option<&str>) {
++        let items: Vec<String> = items.iter().map(|&item| item.to_owned()).collect();
++        let selection = selection.map(str::to_owned);
++        self.window.maybe_queue_on_main(move |w| {
++            let items: Vec<&str> = items.iter().map(String::as_str).collect();
++            w.show_context_menu(&items, selection.as_deref())
++        })
 +    }
 +}
 +
@@ -93,7 +133,7 @@ index 30623b01..6a63bc56 100644
  }
  
  /// Corresponds to `NSApplicationActivationPolicy`.
-@@ -490,6 +536,63 @@ pub trait ActiveEventLoopExtMacOS {
+@@ -490,6 +556,74 @@ pub trait ActiveEventLoopExtMacOS {
      fn set_allows_automatic_window_tabbing(&self, enabled: bool);
      /// Returns whether the system can automatically organize windows into tabs.
      fn allows_automatic_window_tabbing(&self) -> bool;
@@ -154,10 +194,21 @@ index 30623b01..6a63bc56 100644
 +    /// The Dock menu always gets the item. The application menu gets it after About only
 +    /// with the default menu ([`EventLoopBuilderExtMacOS::with_default_menu`]).
 +    fn set_new_window_title(&self, title: &str);
++    /// Send `event(index)` through `proxy` when the user chooses the item at `index` of the
++    /// items given to [`WindowExtMacOS::show_context_menu`].
++    ///
++    /// # Panics
++    ///
++    /// Panics if context menus are already intercepted.
++    fn intercept_context_menu<T: 'static, F: Fn(usize) -> T + 'static>(
++        &self,
++        proxy: EventLoopProxy<T>,
++        event: F,
++    );
  }
  
  impl ActiveEventLoopExtMacOS for ActiveEventLoop {
-@@ -508,6 +611,47 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
+@@ -508,6 +642,57 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
      fn allows_automatic_window_tabbing(&self) -> bool {
          self.p.allows_automatic_window_tabbing()
      }
@@ -193,6 +244,16 @@ index 30623b01..6a63bc56 100644
 +    fn set_new_window_title(&self, title: &str) {
 +        self.p.set_new_window_title(title)
 +    }
++
++    fn intercept_context_menu<T: 'static, F: Fn(usize) -> T + 'static>(
++        &self,
++        proxy: EventLoopProxy<T>,
++        event: F,
++    ) {
++        self.p.intercept_context_menu(move |index| {
++            let _ = proxy.send_event(event(index));
++        })
++    }
 +}
 +
 +/// Why AppKit asked the application to quit; see [`ActiveEventLoopExtMacOS::intercept_quit`].
@@ -206,7 +267,7 @@ index 30623b01..6a63bc56 100644
  
  /// Option as alt behavior.
 diff --git a/src/platform_impl/macos/app_state.rs b/src/platform_impl/macos/app_state.rs
-index dd2ccd11..3c600c77 100644
+index dd2ccd11..40e75f52 100644
 --- a/src/platform_impl/macos/app_state.rs
 +++ b/src/platform_impl/macos/app_state.rs
 @@ -1,14 +1,20 @@
@@ -242,17 +303,18 @@ index dd2ccd11..3c600c77 100644
  use crate::window::WindowId as RootWindowId;
  
  #[derive(Debug)]
-@@ -40,6 +47,9 @@ pub(super) struct AppState {
+@@ -40,6 +47,10 @@ pub(super) struct AppState {
      start_time: Cell<Option<Instant>>,
      wait_timeout: Cell<Option<Instant>>,
      pending_redraw: RefCell<Vec<WindowId>>,
 +    after_handler: AfterHandler,
 +    quit: QuitHook,
 +    new_window: NewWindowHook,
++    context_menu: ContextMenuHook,
      // NOTE: This is strongly referenced by our `NSWindowDelegate` and our `NSView` subclass, and
      // as such should be careful to not add fields that, in turn, strongly reference those.
  }
-@@ -66,10 +76,29 @@ declare_class!(
+@@ -66,10 +77,39 @@ declare_class!(
              self.did_finish_launching(notification)
          }
  
@@ -279,20 +341,31 @@ index dd2ccd11..3c600c77 100644
 +                request();
 +            }
 +        }
++
++        #[method(winitContextMenuItem:)]
++        fn context_menu_item_chosen(&self, sender: &NSMenuItem) {
++            let index = unsafe { sender.tag() };
++            if let (Some(request), Ok(index)) =
++                (self.ivars().context_menu.request.borrow().as_ref(), usize::try_from(index))
++            {
++                request(index);
++            }
++        }
      }
  );
  
-@@ -98,6 +127,9 @@ impl ApplicationDelegate {
+@@ -98,6 +138,10 @@ impl ApplicationDelegate {
              start_time: Cell::new(None),
              wait_timeout: Cell::new(None),
              pending_redraw: RefCell::new(vec![]),
 +            after_handler: AfterHandler::default(),
 +            quit: QuitHook::default(),
 +            new_window: NewWindowHook::default(),
++            context_menu: ContextMenuHook::default(),
          });
          unsafe { msg_send_id![super(this), init] }
      }
-@@ -163,6 +195,109 @@ impl ApplicationDelegate {
+@@ -163,6 +207,115 @@ impl ApplicationDelegate {
          }
      }
  
@@ -316,6 +389,12 @@ index dd2ccd11..3c600c77 100644
 +    pub fn intercept_new_window(&self, request: impl Fn() + 'static) {
 +        let mut slot = self.ivars().new_window.request.borrow_mut();
 +        assert!(slot.is_none(), "New Window is already intercepted");
++        *slot = Some(Box::new(request));
++    }
++
++    pub fn intercept_context_menu(&self, request: impl Fn(usize) + 'static) {
++        let mut slot = self.ivars().context_menu.request.borrow_mut();
++        assert!(slot.is_none(), "context menus are already intercepted");
 +        *slot = Some(Box::new(request));
 +    }
 +
@@ -402,7 +481,7 @@ index dd2ccd11..3c600c77 100644
      fn will_terminate(&self, _notification: &NSNotification) {
          trace_scope!("applicationWillTerminate:");
          let mtm = MainThreadMarker::from(self);
-@@ -321,7 +456,42 @@ impl ApplicationDelegate {
+@@ -321,7 +474,42 @@ impl ApplicationDelegate {
  
      #[track_caller]
      fn handle_event(&self, event: Event<HandlePendingUserEvents>) {
@@ -446,7 +525,7 @@ index dd2ccd11..3c600c77 100644
      }
  
      /// dispatch `NewEvents(Init)` + `Resumed`
-@@ -415,6 +585,103 @@ impl ApplicationDelegate {
+@@ -415,6 +603,117 @@ impl ApplicationDelegate {
  #[derive(Debug)]
  pub(crate) struct HandlePendingUserEvents;
  
@@ -539,6 +618,20 @@ index dd2ccd11..3c600c77 100644
 +    dock_menu: RefCell<Option<Retained<NSMenu>>>,
 +}
 +
++/// The request a context menu's own item sends with its index.
++#[derive(Default)]
++struct ContextMenuHook {
++    request: RefCell<Option<ContextMenuRequest>>,
++}
++
++type ContextMenuRequest = Box<dyn Fn(usize)>;
++
++impl fmt::Debug for ContextMenuHook {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("ContextMenuHook").finish_non_exhaustive()
++    }
++}
++
 +impl fmt::Debug for NewWindowHook {
 +    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 +        f.debug_struct("NewWindowHook")
@@ -551,7 +644,7 @@ index dd2ccd11..3c600c77 100644
  /// equates to an infinite timeout, not a zero timeout (so can't just use
  /// `Option::min`)
 diff --git a/src/platform_impl/macos/event_loop.rs b/src/platform_impl/macos/event_loop.rs
-index 5c093d5a..65c846a4 100644
+index 5c093d5a..02e96fd9 100644
 --- a/src/platform_impl/macos/event_loop.rs
 +++ b/src/platform_impl/macos/event_loop.rs
 @@ -30,7 +30,7 @@ use crate::event::Event;
@@ -563,7 +656,7 @@ index 5c093d5a..65c846a4 100644
  use crate::platform::pump_events::PumpStatus;
  use crate::platform_impl::platform::cursor::CustomCursor;
  use crate::window::{CustomCursor as RootCustomCursor, CustomCursorSource, Theme};
-@@ -149,6 +149,26 @@ impl ActiveEventLoop {
+@@ -149,6 +149,30 @@ impl ActiveEventLoop {
          OwnedDisplayHandle
      }
  
@@ -581,6 +674,10 @@ index 5c093d5a..65c846a4 100644
 +
 +    pub(crate) fn intercept_new_window(&self, request: impl Fn() + 'static) {
 +        self.delegate.intercept_new_window(request)
++    }
++
++    pub(crate) fn intercept_context_menu(&self, request: impl Fn(usize) + 'static) {
++        self.delegate.intercept_context_menu(request)
 +    }
 +
 +    pub(crate) fn set_new_window_title(&self, title: &str) {
@@ -703,7 +800,7 @@ index 83398030..38b8b9d0 100644
          // SAFETY: The runloop is valid, the mode is a `CFStringRef`, and the block is `'static`.
          unsafe { CFRunLoopPerformBlock(self.0, mode, &block) }
 diff --git a/src/platform_impl/macos/view.rs b/src/platform_impl/macos/view.rs
-index c7ca5bc6..e97389a5 100644
+index c7ca5bc6..4cf70911 100644
 --- a/src/platform_impl/macos/view.rs
 +++ b/src/platform_impl/macos/view.rs
 @@ -7,13 +7,14 @@ use objc2::rc::{Retained, WeakId};
@@ -736,7 +833,17 @@ index c7ca5bc6..e97389a5 100644
      marked_text: RefCell<Retained<NSMutableAttributedString>>,
      accepts_first_mouse: bool,
  
-@@ -177,6 +182,14 @@ declare_class!(
+@@ -139,6 +144,9 @@ pub struct ViewState {
+ 
+     /// The state of the `Option` as `Alt`.
+     option_as_alt: Cell<OptionAsAlt>,
++
++    /// The latest mouse-down, which a context menu opens from.
++    last_press: RefCell<Option<Retained<NSEvent>>>,
+ }
+ 
+ declare_class!(
+@@ -177,6 +185,14 @@ declare_class!(
              self.ivars().tracking_rect.set(Some(tracking_rect));
          }
  
@@ -751,7 +858,7 @@ index c7ca5bc6..e97389a5 100644
          #[method(frameDidChange:)]
          fn frame_did_change(&self, _event: &NSEvent) {
              trace_scope!("frameDidChange:");
-@@ -407,11 +420,30 @@ declare_class!(
+@@ -407,11 +423,30 @@ declare_class!(
  
              let is_control = string.chars().next().is_some_and(|c| c.is_control());
  
@@ -783,7 +890,7 @@ index c7ca5bc6..e97389a5 100644
              }
          }
  
-@@ -441,16 +473,8 @@ declare_class!(
+@@ -441,16 +476,8 @@ declare_class!(
          #[method(keyDown:)]
          fn key_down(&self, event: &NSEvent) {
              trace_scope!("keyDown:");
@@ -802,7 +909,7 @@ index c7ca5bc6..e97389a5 100644
  
              // Get the characters from the event.
              let old_ime_state = self.ivars().ime_state.get();
-@@ -463,7 +487,11 @@ declare_class!(
+@@ -463,7 +490,11 @@ declare_class!(
              // we must send the `KeyboardInput` event during IME if it triggered
              // `doCommandBySelector`. (doCommandBySelector means that the keyboard input
              // is not handled by IME and should be handled by the application)
@@ -815,7 +922,7 @@ index c7ca5bc6..e97389a5 100644
                  let events_for_nsview = NSArray::from_slice(&[&*event]);
                  unsafe { self.interpretKeyEvents(&events_for_nsview) };
  
-@@ -487,7 +515,15 @@ declare_class!(
+@@ -487,7 +518,15 @@ declare_class!(
                  _ => old_ime_state != self.ivars().ime_state.get(),
              };
  
@@ -832,7 +939,7 @@ index c7ca5bc6..e97389a5 100644
                  let key_event = create_key_event(&event, true, unsafe { event.isARepeat() });
                  self.queue_event(WindowEvent::KeyboardInput {
                      device_id: DEVICE_ID,
-@@ -504,11 +540,21 @@ declare_class!(
+@@ -504,11 +543,21 @@ declare_class!(
              let event = replace_event(event, self.option_as_alt());
              self.update_modifiers(&event, false);
  
@@ -859,7 +966,7 @@ index c7ca5bc6..e97389a5 100644
                  self.queue_event(WindowEvent::KeyboardInput {
                      device_id: DEVICE_ID,
                      event: create_key_event(&event, false, false),
-@@ -803,6 +849,7 @@ impl WinitView {
+@@ -803,10 +852,12 @@ impl WinitView {
              input_source: Default::default(),
              ime_allowed: Default::default(),
              forward_key_to_app: Default::default(),
@@ -867,7 +974,12 @@ index c7ca5bc6..e97389a5 100644
              marked_text: Default::default(),
              accepts_first_mouse,
              _ns_window: WeakId::new(&window.retain()),
-@@ -818,7 +865,13 @@ impl WinitView {
+             option_as_alt: Cell::new(option_as_alt),
++            last_press: Default::default(),
+         });
+         let this: Retained<Self> = unsafe { msg_send_id![super(this), init] };
+ 
+@@ -818,7 +869,13 @@ impl WinitView {
                  sel!(frameDidChange:),
                  Some(NSViewFrameDidChangeNotification),
                  Some(&this),
@@ -882,7 +994,7 @@ index c7ca5bc6..e97389a5 100644
          }
  
          *this.ivars().input_source.borrow_mut() = this.current_input_source();
-@@ -847,6 +900,30 @@ impl WinitView {
+@@ -847,6 +904,30 @@ impl WinitView {
          !matches!(self.ivars().ime_state.get(), ImeState::Disabled)
      }
  
@@ -913,7 +1025,7 @@ index c7ca5bc6..e97389a5 100644
      fn current_input_source(&self) -> String {
          self.inputContext()
              .expect("input context")
-@@ -893,6 +970,13 @@ impl WinitView {
+@@ -893,6 +974,13 @@ impl WinitView {
              self.ivars().ime_state.set(ImeState::Disabled);
              self.queue_event(WindowEvent::Ime(Ime::Disabled));
          }
@@ -927,7 +1039,29 @@ index c7ca5bc6..e97389a5 100644
      }
  
      pub(super) fn set_ime_cursor_area(&self, position: NSPoint, size: NSSize) {
-@@ -1140,3 +1224,14 @@ fn replace_event(event: &NSEvent, option_as_alt: OptionAsAlt) -> Retained<NSEven
+@@ -914,6 +1002,11 @@ impl WinitView {
+         self.ivars().option_as_alt.set(value)
+     }
+ 
++    /// The latest mouse-down event in this view.
++    pub(super) fn last_press(&self) -> Option<Retained<NSEvent>> {
++        self.ivars().last_press.borrow().clone()
++    }
++
+     pub(super) fn option_as_alt(&self) -> OptionAsAlt {
+         self.ivars().option_as_alt.get()
+     }
+@@ -1048,6 +1141,9 @@ impl WinitView {
+ 
+     fn mouse_click(&self, event: &NSEvent, button_state: ElementState) {
+         let button = mouse_button(event);
++        if button_state == ElementState::Pressed {
++            *self.ivars().last_press.borrow_mut() = Some(event.retain());
++        }
+ 
+         self.update_modifiers(event, false);
+ 
+@@ -1140,3 +1236,14 @@ fn replace_event(event: &NSEvent, option_as_alt: OptionAsAlt) -> Retained<NSEven
          event.copy()
      }
  }
@@ -943,19 +1077,38 @@ index c7ca5bc6..e97389a5 100644
 +    unsafe { event.modifierFlags() }.contains(NSEventModifierFlags::NSEventModifierFlagCommand)
 +}
 diff --git a/src/platform_impl/macos/window_delegate.rs b/src/platform_impl/macos/window_delegate.rs
-index e293505e..bc17c5e5 100644
+index e293505e..43be32b1 100644
 --- a/src/platform_impl/macos/window_delegate.rs
 +++ b/src/platform_impl/macos/window_delegate.rs
-@@ -14,7 +14,7 @@ use objc2_app_kit::{
+@@ -13,16 +13,17 @@ use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClas
+ use objc2_app_kit::{
      NSAppKitVersionNumber, NSAppKitVersionNumber10_12, NSAppearance, NSAppearanceCustomization,
      NSAppearanceNameAqua, NSApplication, NSApplicationPresentationOptions, NSBackingStoreType,
-     NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
+-    NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
 -    NSRequestUserAttentionType, NSScreen, NSView, NSWindowButton, NSWindowDelegate,
-+    NSRequestUserAttentionType, NSScreen, NSView, NSWindow, NSWindowButton, NSWindowDelegate,
-     NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
-     NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
+-    NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
+-    NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
++    NSColor, NSDraggingDestination, NSEvent, NSFilenamesPboardType, NSFont, NSMenu, NSMenuItem,
++    NSPasteboard, NSRequestUserAttentionType, NSScreen, NSTextView, NSView, NSWindow,
++    NSWindowButton, NSWindowDelegate, NSWindowFullScreenButton, NSWindowLevel,
++    NSWindowOcclusionState, NSWindowOrderingMode, NSWindowSharingType, NSWindowStyleMask,
++    NSWindowTabbingMode, NSWindowTitleVisibility,
  };
-@@ -36,7 +36,7 @@ use super::{ffi, Fullscreen, MonitorHandle, OsError, WindowId};
+ use objc2_foundation::{
+     ns_string, CGFloat, MainThreadMarker, NSArray, NSCopying, NSDictionary, NSKeyValueChangeKey,
+     NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions, NSObject,
+     NSObjectNSDelayedPerforming, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint,
+-    NSRect, NSSize, NSString,
++    NSRange, NSRect, NSSize, NSString,
+ };
+ use tracing::{trace, warn};
+ 
+@@ -32,11 +33,11 @@ use super::monitor::{self, flip_window_screen_coordinates, get_display_id};
+ use super::observer::RunLoop;
+ use super::view::WinitView;
+ use super::window::WinitWindow;
+-use super::{ffi, Fullscreen, MonitorHandle, OsError, WindowId};
++use super::{ffi, menu, Fullscreen, MonitorHandle, OsError, WindowId};
  use crate::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size};
  use crate::error::{ExternalError, NotSupportedError, OsError as RootOsError};
  use crate::event::{InnerSizeWriter, WindowEvent};
@@ -964,16 +1117,18 @@ index e293505e..bc17c5e5 100644
  use crate::window::{
      Cursor, CursorGrabMode, Icon, ImePurpose, ResizeDirection, Theme, UserAttentionType,
      WindowAttributes, WindowButtons, WindowLevel,
-@@ -95,6 +95,8 @@ pub(crate) struct State {
+@@ -95,6 +96,10 @@ pub(crate) struct State {
  
      /// The current resize increments for the window content.
      resize_increments: Cell<NSSize>,
 +    /// The grid each live resize step snaps to.
 +    resize_snap: Cell<Option<ResizeSnap>>,
++    /// The hidden text view behind the latest context menu's system items.
++    selection_view: RefCell<Option<Retained<NSTextView>>>,
      /// Whether the window is showing decorations.
      decorations: Cell<bool>,
      resizable: Cell<bool>,
-@@ -167,6 +169,17 @@ declare_class!(
+@@ -167,6 +172,17 @@ declare_class!(
              self.emit_move_event();
          }
  
@@ -991,15 +1146,16 @@ index e293505e..bc17c5e5 100644
          #[method(windowWillStartLiveResize:)]
          fn window_will_start_live_resize(&self, _: Option<&AnyObject>) {
              trace_scope!("windowWillStartLiveResize:");
-@@ -723,6 +736,7 @@ impl WindowDelegate {
+@@ -723,6 +739,8 @@ impl WindowDelegate {
              previous_position: Cell::new(flip_window_screen_coordinates(window.frame())),
              previous_scale_factor: Cell::new(scale_factor),
              resize_increments: Cell::new(resize_increments),
 +            resize_snap: Cell::new(None),
++            selection_view: RefCell::new(None),
              decorations: Cell::new(attrs.decorations),
              resizable: Cell::new(attrs.resizable),
              maximized: Cell::new(attrs.maximized),
-@@ -1867,6 +1881,37 @@ impl WindowExtMacOS for WindowDelegate {
+@@ -1867,6 +1885,121 @@ impl WindowExtMacOS for WindowDelegate {
      fn is_borderless_game(&self) -> bool {
          self.ivars().is_borderless_game.get()
      }
@@ -1020,6 +1176,90 @@ index e293505e..bc17c5e5 100644
 +    fn set_resize_snap(&self, snap: Option<ResizeSnap>) {
 +        self.ivars().resize_snap.set(snap);
 +    }
++
++    fn show_context_menu(&self, items: &[&str], selection: Option<&str>) {
++        let view = self.view();
++        let Some(event) = view.last_press() else {
++            return;
++        };
++        let mtm = MainThreadMarker::from(self);
++        let app_delegate = &self.ivars().app_delegate;
++        if let Some(old) = self.ivars().selection_view.take() {
++            unsafe { old.removeFromSuperview() };
++        }
++        let menu = NSMenu::new(mtm);
++        let anchor = match selection.and_then(|text| selection_view(&view, &event, text)) {
++            Some(text_view) => {
++                // The system's Look Up and Translate items are the ones that target themselves.
++                if let Some(system) = unsafe { text_view.menuForEvent(&event) } {
++                    for item in unsafe { system.itemArray() }.iter() {
++                        let target = unsafe { item.target() };
++                        if target.is_some_and(|target| {
++                            ptr::eq(Retained::as_ptr(&target).cast::<NSMenuItem>(), item)
++                        }) {
++                            unsafe { system.removeItem(item) };
++                            menu.addItem(item);
++                        }
++                    }
++                }
++                if unsafe { menu.numberOfItems() } > 0 {
++                    menu.addItem(&NSMenuItem::separatorItem(mtm));
++                }
++                let anchor = Retained::into_super(Retained::into_super(text_view.clone()));
++                *self.ivars().selection_view.borrow_mut() = Some(text_view);
++                anchor
++            },
++            None => {
++                // AppKit would add AutoFill for the view's text input client.
++                unsafe { menu.setAllowsContextMenuPlugIns(false) };
++                Retained::into_super(view)
++            },
++        };
++        let target: &AnyObject = app_delegate;
++        for (index, title) in items.iter().enumerate() {
++            let title = NSString::from_str(title);
++            let item = menu::action_item(mtm, &title, sel!(winitContextMenuItem:), target);
++            unsafe { item.setTag(index as isize) };
++            menu.addItem(&item);
++        }
++        // The menu tracks in a nested run loop, which must not run inside an event handler.
++        app_delegate.run_after_handler(move || unsafe {
++            NSMenu::popUpContextMenu_withEvent_forView(&menu, &event, &anchor)
++        });
++    }
++}
++
++/// A hidden, non-editable text view holding `text`, all selected, at `event`'s location. It sits
++/// behind `view`, the content view, so it never takes a click.
++fn selection_view(view: &WinitView, event: &NSEvent, text: &str) -> Option<Retained<NSTextView>> {
++    let frame_view = unsafe { view.superview() }?;
++    let mtm = MainThreadMarker::from(view);
++    let string = NSString::from_str(text);
++    let text_view = unsafe { NSTextView::initWithFrame(mtm.alloc(), NSRect::ZERO) };
++    unsafe {
++        text_view.setString(&string);
++        text_view.setEditable(false);
++        text_view.setDrawsBackground(false);
++        text_view.setAlphaValue(0.0);
++        text_view.setFont(NSFont::userFixedPitchFontOfSize(0.0).as_deref());
++        // One unwrapped line per selected line.
++        text_view.setHorizontallyResizable(true);
++        if let Some(container) = text_view.textContainer() {
++            container.setWidthTracksTextView(false);
++            container.setContainerSize(NSSize::new(CGFloat::MAX, CGFloat::MAX));
++        }
++        text_view.sizeToFit();
++        text_view.setSelectedRange(NSRange::new(0, string.length()));
++        let point = frame_view.convertPoint_fromView(event.locationInWindow(), None);
++        let height = if frame_view.isFlipped() { 0.0 } else { text_view.frame().size.height };
++        text_view.setFrameOrigin(NSPoint::new(point.x, point.y - height));
++        frame_view.addSubview_positioned_relativeTo(
++            &text_view,
++            NSWindowOrderingMode::NSWindowBelow,
++            Some(view),
++        );
++    }
++    Some(text_view)
 +}
 +
 +/// The frame size whose content is `frame_size`'s content snapped to `snap` in pixels, then

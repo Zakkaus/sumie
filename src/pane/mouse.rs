@@ -179,6 +179,7 @@ impl LocalPane {
             Dispatch::Select(step) => return Ok(PaneEffect::Select(step)),
             Dispatch::OpenLink => return Ok(PaneEffect::OpenLink),
             Dispatch::PastePrimary => return Ok(PaneEffect::PastePrimary),
+            Dispatch::ContextMenu => return Ok(PaneEffect::ContextMenu),
             Dispatch::Press(b) => (MouseAction::Press, Some(b)),
             Dispatch::Release(b) => (MouseAction::Release, Some(b)),
             // A held-back press and its release, as one click.

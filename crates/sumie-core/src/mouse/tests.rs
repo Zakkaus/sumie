@@ -288,6 +288,38 @@ fn control_alt_left_stays_local_only_on_linux() {
 }
 
 #[test]
+fn mac_context_menu_opens_only_without_tracking() {
+    use MousePhase::{Press, Release};
+    let (left, right) = (Button::Left, Button::Right);
+    let control = KeyModifiers {
+        control: true,
+        ..KeyModifiers::default()
+    };
+    for tracking in [false, true] {
+        let modes = MouseModes {
+            tracking,
+            alternate: false,
+            alternate_scroll: false,
+        };
+        let mut mac = MouseState::new(Platform::MacOS);
+        let mut linux = MouseState::new(Platform::Linux);
+        let right_press = mac_event(Press(right, 0), 0, KeyModifiers::default());
+        let control_press = mac_event(Press(left, 0), 0, control);
+        if tracking {
+            // The program owns both presses, as in Ghostty.
+            assert_eq!(mac.dispatch(right_press, modes), Dispatch::Press(right));
+            assert_eq!(mac.dispatch(control_press, modes), Dispatch::Ignore);
+        } else {
+            assert_eq!(mac.dispatch(right_press, modes), Dispatch::ContextMenu);
+            let release = mac_event(Release(right), 0, KeyModifiers::default());
+            assert_eq!(mac.dispatch(release, modes), Dispatch::Ignore);
+            assert_eq!(mac.dispatch(control_press, modes), Dispatch::ContextMenu);
+            assert_eq!(linux.dispatch(right_press, modes), Dispatch::Ignore);
+        }
+    }
+}
+
+#[test]
 fn alt_is_consumed_while_a_reported_left_button_is_held() {
     let alt = KeyModifiers {
         alt: true,

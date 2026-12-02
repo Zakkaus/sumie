@@ -165,6 +165,8 @@
 "search.prompt" = "搜索："
 
 "menu.new-window" = "新建窗口"
+"menu.copy" = "复制"
+"menu.paste" = "粘贴"
 
 "banner.loading" = "正在加载设置…"
 "banner.unreadable" = "无法读取设置文件。"

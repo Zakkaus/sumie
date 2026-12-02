@@ -7,7 +7,7 @@ use sumie_core::{
 use crate::{
     Error, Result,
     pane::LocalPane,
-    platform::{Event, LogicalKey},
+    platform::{Event, LogicalKey, MenuItem},
 };
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -18,6 +18,7 @@ pub(crate) enum Effect {
     Preedit(String, Option<(usize, usize)>),
     ReadClipboard,
     ReadPrimary,
+    ContextMenu,
     Copy,
     CopyOnRelease,
     Select(SelectStep),
@@ -242,6 +243,8 @@ pub(crate) fn route(
         }
         Event::ImeCommit { ref text, .. } => PaneCommand::Text(text.as_bytes()),
         Event::ClipboardText { text, .. } => PaneCommand::Paste(text),
+        Event::ContextMenuItem(MenuItem::Copy) => return Ok(Effect::Copy),
+        Event::ContextMenuItem(MenuItem::Paste) => return Ok(Effect::ReadClipboard),
         Event::Key {
             physical,
             logical,
@@ -428,6 +431,7 @@ impl Routing {
             PaneEffect::Select(step) => Effect::Select(step),
             PaneEffect::OpenLink => Effect::OpenLink,
             PaneEffect::PastePrimary => Effect::ReadPrimary,
+            PaneEffect::ContextMenu => Effect::ContextMenu,
             _ => Effect::None,
         })
     }

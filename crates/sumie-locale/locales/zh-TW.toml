@@ -166,6 +166,8 @@
 "search.prompt" = "搜尋："
 
 "menu.new-window" = "新增視窗"
+"menu.copy" = "複製"
+"menu.paste" = "貼上"
 
 "banner.loading" = "正在載入設定…"
 "banner.unreadable" = "無法讀取設定檔。"

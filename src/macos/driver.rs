@@ -249,7 +249,12 @@ impl Driver {
             (State::Open(open), Event::AboutToWait) => {
                 let closed = open.turn(readiness, &mut self.start)?;
                 if let Some(app) = &open.app {
-                    retitle_menu(context, &mut self.menu_language, app.language());
+                    retitle_menu(
+                        context,
+                        &mut self.menu_language,
+                        app.language(),
+                        &mut open.window,
+                    );
                 }
                 if closed {
                     self.hide(context)?;
@@ -436,13 +441,20 @@ fn start(
     Ok(App::new(gpu, capture, config, banner, environment))
 }
 
-/// Title the New Window menu items in the settings' language once the session starts and
-/// whenever the language changes; the items appear with the first title.
-fn retitle_menu(context: &WindowContext, current: &mut Option<Language>, language: Language) {
+/// Title the New Window menu items and the context menu in the settings' language once the
+/// session starts and whenever the language changes; the New Window items appear with the
+/// first title.
+fn retitle_menu(
+    context: &WindowContext,
+    current: &mut Option<Language>,
+    language: Language,
+    window: &mut MacWindow,
+) {
     if *current != Some(language) {
         *current = Some(language);
-        let title = Locale::from_language(language).text("menu.new-window");
-        sumie_macos::set_new_window_title(context, title);
+        let locale = Locale::from_language(language);
+        sumie_macos::set_new_window_title(context, locale.text("menu.new-window"));
+        window.menu.set_locale(locale);
     }
 }
 

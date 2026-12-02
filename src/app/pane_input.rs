@@ -305,58 +305,71 @@ impl Session {
             }
         }
         match target {
-            Target::Pane(id) => {
-                let tab = self.tabs.active_mut().expect("live window");
-                let focused = tab.tree.focused() == id;
-                let pane = tab.get_mut(id);
-                let searching = focused && pane.search.is_some();
-                if self.pane_pointer.image_click.handle(
-                    pane,
-                    &mut self.view,
-                    &mut self.routing,
-                    window,
-                    event,
-                )? {
-                    if pane.viewer.is_some() {
-                        self.link_pointer.clear_link();
-                    }
-                    return Ok(());
-                }
-                // The search bar and the config banner sit over the grid; they would slide with it.
-                if self.smooth_scroll && !searching && !(banner && focused) {
-                    let now = self.clock.elapsed();
-                    let smooth = || pane.pane.wheel_scrolls_history() && !window.reduce_motion();
-                    let scroll = &mut pane.scroll;
-                    let (scale, cell) = (self.view.scale(), pane.cell[1]);
-                    if scroll.wheel(event.phase, scale, cell, self.wheel_lines, now, smooth) {
-                        return Ok(());
-                    }
-                }
-                let effect = pointer_effect(
-                    pane,
-                    &self.view,
-                    &mut self.routing,
-                    &self.host,
-                    event,
-                    searching,
-                    banner && focused,
-                )?;
-                apply_pane_effect(
-                    pane,
-                    &mut self.view,
-                    &mut self.routing,
-                    window,
-                    &mut self.link_pointer,
-                    searching,
-                    effect,
-                )
-            }
+            Target::Pane(id) => self.pane_pointer_input(id, event, window, banner),
             Target::Divider(id) if matches!(event.phase, Phase::Motion | Phase::Release(_)) => {
                 let pixel = self.view.window_pixel(event.position);
                 self.drag_divider(id, device_point(pixel))
             }
             Target::Divider(_) => Ok(()),
         }
+    }
+
+    /// A pointer event that `target`s pane `id`.
+    fn pane_pointer_input(
+        &mut self,
+        id: u64,
+        event: PointerEvent,
+        window: &mut impl WindowOps,
+        banner: bool,
+    ) -> Result<()> {
+        let tab = self.tabs.active_mut().expect("live window");
+        let focused = tab.tree.focused() == id;
+        let pane = tab.get_mut(id);
+        let searching = focused && pane.search.is_some();
+        if self.pane_pointer.image_click.handle(
+            pane,
+            &mut self.view,
+            &mut self.routing,
+            window,
+            event,
+        )? {
+            if pane.viewer.is_some() {
+                self.link_pointer.clear_link();
+            }
+            return Ok(());
+        }
+        // The search bar and the config banner sit over the grid; they would slide with it.
+        if self.smooth_scroll && !searching && !(banner && focused) {
+            let now = self.clock.elapsed();
+            let smooth = || pane.pane.wheel_scrolls_history() && !window.reduce_motion();
+            let scroll = &mut pane.scroll;
+            let (scale, cell) = (self.view.scale(), pane.cell[1]);
+            if scroll.wheel(event.phase, scale, cell, self.wheel_lines, now, smooth) {
+                return Ok(());
+            }
+        }
+        let effect = pointer_effect(
+            pane,
+            &self.view,
+            &mut self.routing,
+            &self.host,
+            event,
+            searching,
+            banner && focused,
+        )?;
+        if matches!(effect, Effect::ContextMenu) {
+            // The menu takes the release; a held button would keep motion here.
+            self.pane_pointer.cancel();
+        }
+        apply_pane_effect(
+            pane,
+            &mut self.view,
+            &mut self.routing,
+            window,
+            &mut self.link_pointer,
+            searching,
+            effect,
+        )
     }
 
     pub(super) fn pane_under_pointer(&self, position: Position) -> Option<u64> {
@@ -444,6 +457,7 @@ fn apply_pane_effect(
         Effect::ReadClipboard => {
             window.read_clipboard(*pane.text_recipient.get_or_insert(routing.generation));
         }
+        Effect::ContextMenu => window.show_context_menu(pane.selected_text()?),
         Effect::ReadPrimary => {
             window.read_primary(*pane.text_recipient.get_or_insert(routing.generation));
         }

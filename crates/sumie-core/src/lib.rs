@@ -143,6 +143,7 @@ pub enum PaneEffect {
     Select(mouse::SelectStep),
     OpenLink,
     PastePrimary,
+    ContextMenu,
     ViewportChanged,
     ReportedPress { viewport_changed: bool },
 }

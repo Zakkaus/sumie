@@ -62,6 +62,44 @@ pub(crate) struct PointerEvent {
     pub(crate) modifiers: Modifiers,
 }
 
+/// An item of the context menu that sumie titles itself; only macOS shows the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "linux", not(test)),
+    expect(dead_code, reason = "only macOS has the context menu")
+)]
+pub(crate) enum MenuItem {
+    Copy,
+    Paste,
+}
+
+impl MenuItem {
+    /// The context menu's own items, in order: Copy only over a selection.
+    #[cfg_attr(
+        all(target_os = "linux", not(test)),
+        expect(dead_code, reason = "only macOS shows the context menu")
+    )]
+    pub(crate) const fn for_selection(selected: bool) -> &'static [Self] {
+        if selected {
+            &[Self::Copy, Self::Paste]
+        } else {
+            &[Self::Paste]
+        }
+    }
+
+    /// The locale key of the item's title.
+    #[cfg_attr(
+        target_os = "linux",
+        expect(dead_code, reason = "only macOS titles the context menu")
+    )]
+    pub(crate) const fn title_key(self) -> &'static str {
+        match self {
+            Self::Copy => "menu.copy",
+            Self::Paste => "menu.paste",
+        }
+    }
+}
+
 /// Events are delivered in dispatch order. Do not log input text.
 pub(crate) enum Event {
     Configured {
@@ -107,6 +145,12 @@ pub(crate) enum Event {
         expect(dead_code, reason = "only macOS has the New Window menu items")
     )]
     NewWindow,
+    /// The user chose a context menu item; it acts as the matching shortcut does.
+    #[cfg_attr(
+        all(target_os = "linux", not(test)),
+        expect(dead_code, reason = "only macOS has the context menu")
+    )]
+    ContextMenuItem(MenuItem),
     ClipboardText {
         text: String,
         generation: u64,

@@ -53,6 +53,8 @@ On macOS, the terminal uses Metal and reads the same `sumie.toml` as on Linux. U
 
 Dragging selects without copying; Cmd+click opens a link. When the program tracks the mouse, hold Option to send it a left-button drag instead of selecting. Left Option is Meta for keyboard input; right Option types the layout's characters, including dead keys. Input methods compose in place.
 
+Right-click or Control-click a pane for its context menu. When the pane has a selection, the menu offers Look Up and Translate for the selected text, Copy, Paste, and the Services submenu, as a macOS text view does; otherwise it offers Paste. Sumie titles Copy and Paste in the interface language; macOS titles the rest. When the program tracks the mouse, it receives the right-click instead, and a Control-click reaches it like any other click.
+
 ## Motion, scaling and input methods
 
 On macOS, the system's Reduce Motion setting switches history scrolling to whole lines without coasting. On Wayland, in-place input method composition and fractional scaling are available when the compositor supports them.

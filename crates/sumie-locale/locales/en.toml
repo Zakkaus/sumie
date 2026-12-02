@@ -55,6 +55,8 @@
 "search.prompt" = "Search: "
 
 "menu.new-window" = "New Window"
+"menu.copy" = "Copy"
+"menu.paste" = "Paste"
 
 "banner.loading" = "Loading settings…"
 "banner.unreadable" = "Could not read the settings file."

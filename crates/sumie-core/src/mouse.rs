@@ -79,6 +79,8 @@ pub enum Dispatch {
     Select(SelectStep),
     OpenLink,
     PastePrimary,
+    /// A right press, or a Control+left one, on macOS without tracking: open the context menu.
+    ContextMenu,
     Press(Button),
     Release(Button),
     /// A held-back left press, carried here, ended in its cell: report it and the release
@@ -292,6 +294,13 @@ impl MouseState {
         {
             self.reset_clicks();
             return Dispatch::PastePrimary;
+        }
+        if self.platform == Platform::MacOS
+            && !modes.tracking
+            && (button == Button::Right || left && event.modifiers.control)
+        {
+            self.reset_clicks();
+            return Dispatch::ContextMenu;
         }
         if left
             && modes.tracking

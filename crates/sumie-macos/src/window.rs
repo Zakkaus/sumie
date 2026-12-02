@@ -206,6 +206,13 @@ impl Platform {
         self.0.set_blur(blur);
     }
 
+    /// Show a context menu for the latest press once the handler returns: `items` in order,
+    /// whose choice arrives as [`crate::Event::ContextMenuItem`], after the system's Look Up
+    /// and Translate items for a `selection`, followed by its Services.
+    pub fn show_context_menu(&self, items: &[&str], selection: Option<&str>) {
+        self.0.show_context_menu(items, selection);
+    }
+
     pub fn set_cursor_text(&self, text: bool) {
         self.0.set_cursor(if text {
             CursorIcon::Text

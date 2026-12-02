@@ -4,7 +4,7 @@
 //! pass the composition as they are delivered, after every input generation the session set
 //! for the events before them.
 
-use std::{collections::VecDeque, os::fd::BorrowedFd, time::Instant};
+use std::{collections::VecDeque, time::Instant};
 
 use native::{device_px, key_event, paste_event, wheel_phase};
 use sumie_core::notify::Notification;
@@ -25,14 +25,13 @@ use super::{
 use crate::{
     Result,
     frame_window::FrameWindow,
-    platform::{
-        CaretBounds, CursorIcon, Effects, Event, ExitWatches, LogicalRect, PaneWatches,
-        PointerEvent, Ready, WindowOps,
-    },
+    platform::{CaretBounds, CursorIcon, Effects, Event, LogicalRect, PointerEvent, WindowOps},
     view,
 };
 
+mod menu;
 mod native;
+mod watches;
 
 /// The frame slot's wake. Readiness timer IDs count up from 1, so this one never collides;
 /// the driver's deadline uses the next one down.
@@ -84,6 +83,7 @@ pub(super) struct MacWindow {
     title: Option<String>,
     text_cursor: Option<bool>,
     reveal: Reveal,
+    pub(super) menu: menu::ContextMenu,
     /// Set by the runner, which names its window for the controller: terminal titles do not
     /// apply.
     #[cfg(feature = "macos-ci")]
@@ -113,6 +113,7 @@ impl MacWindow {
             title: None,
             text_cursor: None,
             reveal: Reveal::new(Instant::now()),
+            menu: menu::ContextMenu::default(),
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
             stats: Stats::default(),
@@ -187,6 +188,7 @@ impl MacWindow {
             }
             Native::CloseRequested => self.push(Event::CloseRequested),
             Native::NewWindow => self.push(Event::NewWindow),
+            Native::ContextMenuItem(index) => self.menu_item_chosen(index),
             Native::Key(key) => self.batch.push_back(Queued::Key(key)),
             Native::ModifiersChanged(modifiers) => self.push(Event::ModifiersChanged(modifiers)),
             Native::Ime(ime) => self.ime(ime),
@@ -468,6 +470,10 @@ impl WindowOps for MacWindow {
             .request(Request::Write(Some(text)), &mut self.watches);
     }
 
+    fn show_context_menu(&mut self, selection: Option<String>) {
+        self.menu.show(&self.platform, selection.as_deref());
+    }
+
     /// OSC 52: a terminal may write or clear the pasteboard only while the window is key.
     fn write_terminal_clipboard(&mut self, bytes: Option<Vec<u8>>) {
         if !self.focused {
@@ -539,58 +545,5 @@ impl WindowOps for MacWindow {
         );
         self.hold_slot(wake);
         true
-    }
-}
-
-impl ExitWatches for MacWindow {
-    fn take_exit_ready(&mut self, id: u64) -> bool {
-        self.watches.take_exit_ready(id)
-    }
-
-    fn unregister(&mut self, id: u64) {
-        self.watches.unregister(id);
-    }
-}
-
-impl PaneWatches for MacWindow {
-    fn register_pane(
-        &mut self,
-        id: u64,
-        output: BorrowedFd<'_>,
-        exit: BorrowedFd<'_>,
-    ) -> Result<()> {
-        self.watches.register_pane(id, output, exit)
-    }
-
-    fn take_ready(&mut self, id: u64) -> Ready {
-        self.watches.take_ready(id)
-    }
-
-    fn watch_input(&mut self, id: u64, fd: Option<BorrowedFd<'_>>) -> Result<()> {
-        self.watches.watch_input(id, fd)
-    }
-
-    fn stop_output(&mut self, id: u64) {
-        self.watches.stop_output(id);
-    }
-
-    fn stop_exit(&mut self, id: u64) {
-        self.watches.stop_exit(id);
-    }
-
-    fn watch_blink(&mut self, id: u64, enabled: bool) -> Result<()> {
-        self.watches.watch_blink(id, enabled)
-    }
-
-    fn reset_blink(&mut self, id: u64) {
-        self.watches.reset_blink(id);
-    }
-
-    fn cursor_hidden(&self, id: u64) -> bool {
-        self.watches.cursor_hidden(id)
-    }
-
-    fn retire_pane(&mut self, id: u64) {
-        self.watches.retire_pane(id);
     }
 }

@@ -51,6 +51,8 @@ pub enum Event {
     Quit(Quit),
     /// The user chose New Window from the application menu or the Dock menu.
     NewWindow,
+    /// The user chose the item at this index of the latest context menu's own items.
+    ContextMenuItem(usize),
     Key(Key),
     /// The keyboard modifiers changed; winit reports empty modifiers when the window loses
     /// focus with any held.
@@ -88,6 +90,7 @@ enum Wake {
     Ready,
     Quit(Quit),
     NewWindow,
+    ContextMenu(usize),
 }
 
 /// The application callback: registrations go through the [`Readiness`] handle.
@@ -105,10 +108,11 @@ fn waker<T: Clone + Send + 'static>(proxy: EventLoopProxy<T>, event: T) -> impl 
 /// Installs the Quit hook once the loop runs; requests arrive as the loop's own user event.
 type Intercept = Box<dyn FnOnce(&WindowContext)>;
 
-/// The Quit hook and the New Window menu items' request.
+/// The Quit hook and the requests of the New Window and context menu items.
 fn hooks(proxy: EventLoopProxy<Wake>) -> Intercept {
     let quit = intercept(proxy.clone(), Wake::Quit);
     Box::new(move |context| {
+        context.intercept_context_menu(proxy.clone(), Wake::ContextMenu);
         context.intercept_new_window(proxy, || Wake::NewWindow);
         quit(context);
     })
@@ -207,6 +211,7 @@ impl<F: Callback> ApplicationHandler<Wake> for Handler<F> {
             Wake::Ready => (),
             Wake::Quit(quit) => self.quit(context, quit),
             Wake::NewWindow => self.emit(context, Event::NewWindow),
+            Wake::ContextMenu(index) => self.emit(context, Event::ContextMenuItem(index)),
         }
     }
 

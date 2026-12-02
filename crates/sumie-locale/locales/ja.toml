@@ -165,6 +165,8 @@
 "search.prompt" = "検索："
 
 "menu.new-window" = "新規ウインドウ"
+"menu.copy" = "コピー"
+"menu.paste" = "ペースト"
 
 "banner.loading" = "設定を読み込み中…"
 "banner.unreadable" = "設定ファイルを読み込めませんでした。"

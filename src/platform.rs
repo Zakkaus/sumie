@@ -65,6 +65,9 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     }
     fn read_primary(&mut self, recipient: u64);
     fn write_clipboard(&mut self, text: String, on_release: bool);
+    /// Open the context menu for the press being handled, with the selected text if any.
+    /// A platform without one ignores the request.
+    fn show_context_menu(&mut self, _selection: Option<String>) {}
     fn write_terminal_clipboard(&mut self, bytes: Option<Vec<u8>>);
     fn queue_title(&mut self, title: String);
     /// Queue a desktop notification without waiting. A platform without a service drops it.
