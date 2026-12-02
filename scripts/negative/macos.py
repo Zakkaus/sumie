@@ -376,6 +376,13 @@ def macos_controls():
         probe("OSC 52 write without focus", "macos-pasteboard", "src/macos/window.rs",
               replace_once("        if !self.focused {\n", "        if false && !self.focused {\n"),
               "pasteboard: osc52: a write without focus changed the board")
+        # Both signed apps go through the pin check release.yml runs on the mounted app.
+        probe("signed with another certificate", "macos-signing", "scripts/gates/macos.py",
+              replace_once("        pem, p12 = pinned\n", '        pem, p12 = certificate(tmp, "other")\n'),
+              "macos-signing: release: the app does not satisfy the pinned requirement")
+        probe("signed ad hoc without the keychain", "macos-signing", "scripts/gates/macos.py",
+              replace_once(',\n               "SUMIE_SIGN_KEYCHAIN": str(keychain)}', "}"),
+              "macos-signing: release: the app does not satisfy the pinned requirement")
 
 
 def macos_process_controls():

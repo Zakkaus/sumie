@@ -1,4 +1,4 @@
-"""The macOS window gates: wake, keys, typed shell, pasteboard, frame slot, and close and Quit."""
+"""The macOS gates: wake, keys, typed shell, pasteboard, frame slot, close and Quit, and signing."""
 import contextlib
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from gates.build import ROOT, CannotCheck, runner_binary
+from gates.build import ROOT, CannotCheck, built_binary, runner_binary
 
 WAKE_MODES = ("default", "event-tracking", "modal-panel")
 WAKE_LIMIT_NS = 100_000_000
@@ -34,6 +34,9 @@ LIFETIME_CASES = {"close", "repeat", "closed-stderr", "fatal", "fatal-twice", "f
 ROUTE_CASES = ("close-button", "cmd-q", "menu-quit", "dock-quit", "minimized")
 # 200 cycles, with repeated resource probes after each reap.
 CYCLES_TIMEOUT = 900
+MACOS = ROOT / "scripts/macos"
+# The two Mach-Os the CI macOS job builds anyway; they differ, so their CDHashes do.
+SIGNING_BUILDS = {"release": ("--release", "--features", "macos-ci"), "debug": ()}
 
 
 def run_check(script, *args, timeout):
@@ -189,3 +192,76 @@ def check_macos_lifetime(cases):
             print(f"macos-{case}: the case timed out", file=sys.stderr)
             codes.append(1)
     return 2 if 2 in codes else int(any(codes))
+
+
+def certificate(directory, name):
+    """A disposable code-signing certificate and its p12. `security import` does not read the AES
+    and PBKDF2 that OpenSSL 3 and later default to; 3DES with a SHA-1 MAC it reads, and unlike
+    -legacy's RC2 they need no legacy provider (the runner's openssl is OpenSSL 4)."""
+    key, pem, p12 = (directory / f"{name}.{suffix}" for suffix in ("key", "pem", "p12"))
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-days", "1",
+                    "-subj", f"/CN=sumie signing gate {name}", "-keyout", key, "-out", pem,
+                    "-passout", "pass:gate", "-addext", "basicConstraints=critical,CA:false",
+                    "-addext", "keyUsage=critical,digitalSignature",
+                    "-addext", "extendedKeyUsage=critical,codeSigning"], check=True, capture_output=True)
+    subprocess.run(["openssl", "pkcs12", "-export", "-inkey", key, "-in", pem, "-out", p12,
+                    "-passin", "pass:gate", "-passout", "pass:gate", "-keypbe", "PBE-SHA1-3DES",
+                    "-certpbe", "PBE-SHA1-3DES", "-macalg", "sha1"], check=True, capture_output=True)
+    return pem, p12
+
+
+def codesign_display(app, *flags):
+    result = subprocess.run(["codesign", "-d", *flags, app], capture_output=True, text=True)
+    return (result.stdout + result.stderr).splitlines()
+
+
+def check_macos_signing():
+    """The release signing path with a disposable certificate: keychain.sh, bundle.sh and the pin
+    check that release.yml runs on the mounted app, on two different builds; each build also
+    satisfies the other's designated requirement, as an update must."""
+    if sys.platform != "darwin":
+        raise CannotCheck("codesign and security exist only on macOS")
+    binaries = {name: built_binary(*flags) for name, flags in SIGNING_BUILDS.items()}
+    with tempfile.TemporaryDirectory(prefix="sumie-signing.") as directory:
+        tmp = Path(directory)
+        pinned = certificate(tmp, "pinned")
+        pem, p12 = pinned
+        keychain = tmp / "gate.keychain-db"
+        licenses = tmp / "THIRD-PARTY-LICENSES"
+        licenses.write_text("gate\n")
+        env = {**os.environ, "SUMIE_SIGN_PEM": str(pem), "SUMIE_SIGN_P12_PASSWORD": "gate",
+               "SUMIE_SIGN_KEYCHAIN": str(keychain)}
+        try:
+            subprocess.run([MACOS / "keychain.sh", "create", keychain, p12], env=env, check=True)
+            apps = {name: subprocess.run([MACOS / "bundle.sh", binary, tmp / name, licenses], env=env,
+                                         check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+                    for name, binary in binaries.items()}
+        finally:
+            subprocess.run([MACOS / "keychain.sh", "delete", keychain], check=True)
+        errors = signing_errors(apps, pinned[0])
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
+
+
+def signing_errors(apps, pinned_pem):
+    errors = []
+    pinned_env = {**os.environ, "SUMIE_SIGN_PEM": str(pinned_pem)}
+    for name, app in apps.items():
+        if subprocess.run([MACOS / "signing.sh", "verify", app], env=pinned_env).returncode:
+            errors.append(f"macos-signing: {name}: the app does not satisfy the pinned requirement")
+    cdhashes = {line for app in apps.values() for line in codesign_display(app, "-vvv")
+                if line.startswith("CDHash=")}
+    if len(cdhashes) != len(apps):
+        errors.append(f"macos-signing: expected {len(apps)} different CDHashes, got {sorted(cdhashes)}")
+    designated = {name: [line.removeprefix("designated => ") for line in codesign_display(app, "-r-")
+                         if line.startswith("designated => ")] for name, app in apps.items()}
+    for name, app in apps.items():
+        for other, requirement in designated.items():
+            if other != name and (len(requirement) != 1 or subprocess.run(
+                    ["codesign", "--verify", "--deep", "--strict", "-R", "=" + requirement[0], app]).returncode):
+                errors.append(f"macos-signing: {name}: the app does not satisfy {other}'s explicit "
+                              f"designated requirement {requirement}")
+    if not errors:
+        print(f"macos-signing: {' and '.join(apps)} satisfy the pinned requirement and each other's")
+    return errors
