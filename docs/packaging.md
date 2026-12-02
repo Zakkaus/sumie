@@ -213,9 +213,19 @@ uploading it. The disk image stays ad-hoc signed.
 - The p12 and its password are in 1Password as `sumie macOS signing p12` and
   `sumie macOS signing p12 password`.
 - The `build-macos` job of the release workflow reads them from the GitHub environment
-  `macos-signing` as `MACOS_SIGNING_P12` (the base64 p12, exported with `openssl pkcs12 -legacy`)
-  and `MACOS_SIGNING_P12_PASSWORD`. The environment admits only `main` and `v*` tags, and each
-  run waits for the owner's approval. The job also stops unless the commit is on `main`.
+  `macos-signing` as `MACOS_SIGNING_P12` (the base64 p12) and `MACOS_SIGNING_P12_PASSWORD`.
+  The environment admits only `main` and `v*` tags, and each run waits for the owner's approval. The job also stops unless the commit is on `main`.
+- Export the p12 as the macos-signing gate does: `security import` does not read the AES and
+  PBKDF2 that OpenSSL 3 and later default to. With the certificate's private key in
+  `signing.key` and the password in `SUMIE_SIGN_P12_PASSWORD`, run
+
+  ```sh
+  openssl pkcs12 -export -inkey signing.key -in packaging/macos/signing.pem -out sumie.p12 \
+      -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout env:SUMIE_SIGN_P12_PASSWORD
+  ```
+
+  Never pass the password as `pass:`, which puts it in argv. It must be ASCII, because
+  `scripts/macos/keychain.sh` hands it to `security import -P`.
 - Replacing the certificate changes the designated requirement, which voids every user's
   Screen Recording and Accessibility grants: each user must reset and grant them again. Keep the
   key unless it is compromised.
