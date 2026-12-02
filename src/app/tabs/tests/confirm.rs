@@ -346,3 +346,33 @@ fn copy_without_a_selection_is_swallowed_and_writes_nothing() {
         "a copy without a selection wrote the clipboard"
     );
 }
+
+/// Quit asks once for every window: `y` quits instead of closing only this window, and a
+/// cancel does nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn quit_confirmation_reports_only_a_yes() {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    session.ask(Confirmation::Quit, config.language());
+    session.confirmation_presented = true;
+    let cancel = confirmation_key(KeyCode::Escape, LogicalKey::Escape);
+    assert!(
+        !session
+            .dispatch_input(cancel, &mut window, true, &config)
+            .unwrap()
+    );
+    assert!(session.confirmation.is_none());
+    assert_eq!(window.quits, 0);
+
+    session.ask(Confirmation::Quit, config.language());
+    session.confirmation_presented = true;
+    let yes = confirmation_key(KeyCode::KeyY, LogicalKey::Character('y'));
+    assert!(
+        !session
+            .dispatch_input(yes, &mut window, true, &config)
+            .unwrap()
+    );
+    assert_eq!(window.quits, 1);
+}

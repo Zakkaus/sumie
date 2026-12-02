@@ -218,6 +218,12 @@ impl Platform {
         self.0.show_context_menu(items, selection);
     }
 
+    /// Bring the window forward and make it key, restoring it from the Dock if minimised.
+    pub fn raise(&self) {
+        self.0.set_minimized(false);
+        self.0.focus_window();
+    }
+
     pub fn set_cursor_text(&self, text: bool) {
         self.0.set_cursor(if text {
             CursorIcon::Text

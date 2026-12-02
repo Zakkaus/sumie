@@ -132,7 +132,7 @@ background-opacity = 0.8
 | `background-opacity` | number, 0.0–1.0 | `0.9` | 預設背景、窗格內距與分割間隙的不透明度。文字、分頁列及終端機程式設定的背景色維持原色。低於 `1.0` 時可透出後方的桌面。 |
 | `titlebar-color` | choice: `background`, `system` | `"background"` | 僅 macOS；見[標題列](#標題列macos)。Linux 接受此設定但會忽略。 |
 | `background-blur` | bool | `true` | 模糊半透明視窗後方的內容。Linux 需要 Wayland 合成器宣告支援 `ext-background-effect-v1`；否則視窗仍為半透明，但不會模糊。macOS 與其他終端機一樣使用視窗伺服器的私有呼叫。 |
-| `confirm-close` | bool | `true` | 關閉仍在執行前景程式的視窗、分頁或窗格前先確認。 |
+| `confirm-close` | bool | `true` | 關閉仍在執行前景程式的視窗、分頁或窗格前先確認；在 macOS 上結束 sumie 時，所有視窗只確認一次。 |
 
 按 `y` 確認關閉，按 Enter 取消。macOS 上，Cmd+Q 與「結束」選單也會詢問，但登出或關機時不詢問。
 

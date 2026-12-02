@@ -50,6 +50,8 @@ struct TestWindow {
     notifications: Vec<Notification>,
     ime_rects: Vec<LogicalRect>,
     new_windows: Vec<std::path::PathBuf>,
+    #[cfg(target_os = "macos")]
+    quits: usize,
 }
 
 impl FrameWindow for TestWindow {
@@ -120,6 +122,10 @@ impl WindowOps for TestWindow {
     fn queue_title(&mut self, _: String) {}
     fn open_window(&mut self, cwd: &std::path::Path) {
         self.new_windows.push(cwd.to_owned());
+    }
+    #[cfg(target_os = "macos")]
+    fn quit(&mut self) {
+        self.quits += 1;
     }
     fn notify(&mut self, request: Notification) {
         self.notifications.push(request);

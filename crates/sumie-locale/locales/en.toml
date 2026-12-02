@@ -32,6 +32,7 @@
 "ui.no-terminal" = "Open settings from an interactive terminal."
 "ui.no-config-path" = "Could not find the settings directory."
 "confirm.window" = "Close window? y · Enter/Esc/n · Programs running"
+"confirm.quit" = "Quit sumie? y · Enter/Esc/n · Programs running"
 "confirm.tab" = "Close tab? y · Enter/Esc/n · Programs running"
 "confirm.pane" = "Close pane? y · Enter/Esc/n · Program running"
 "confirm.paste" = "Paste lines? Enter/y · Esc/n · May run commands"

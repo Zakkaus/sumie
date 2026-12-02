@@ -105,6 +105,23 @@ impl App {
         Ok(())
     }
 
+    /// Whether quitting would end programs in this window that confirm-close protects.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn quit_needs_confirmation(&self) -> Result<bool> {
+        match &self.session {
+            Some(session) => session.closing_needs_confirmation(&self.config),
+            None => Ok(false),
+        }
+    }
+
+    /// Ask whether to quit the application; `y` reaches [`WindowOps::quit`].
+    #[cfg(target_os = "macos")]
+    pub(crate) fn ask_quit(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.ask(Confirmation::Quit, self.config.language());
+        }
+    }
+
     /// Apply one window event. Returns whether the window closes.
     pub(crate) fn handle_event<W: WindowOps>(
         &mut self,
@@ -242,15 +259,22 @@ fn menu_action(event: &Event) -> Option<tabs::Action> {
 
 pub(super) enum Confirmation {
     Window,
+    #[cfg(target_os = "macos")]
+    Quit,
     Tab(u64),
     Pane(u64),
-    Paste { text: String, generation: u64 },
+    Paste {
+        text: String,
+        generation: u64,
+    },
 }
 
 impl Confirmation {
     pub(super) fn text(&self, locale: Locale) -> &'static str {
         locale.text(match self {
             Self::Window => "confirm.window",
+            #[cfg(target_os = "macos")]
+            Self::Quit => "confirm.quit",
             Self::Tab(_) => "confirm.tab",
             Self::Pane(_) => "confirm.pane",
             Self::Paste { .. } => "confirm.paste",
@@ -260,6 +284,8 @@ impl Confirmation {
     pub(super) fn targets(&self, pane: &PaneState) -> bool {
         match *self {
             Self::Window => false,
+            #[cfg(target_os = "macos")]
+            Self::Quit => false,
             Self::Tab(id) | Self::Pane(id) => id == pane.id,
             Self::Paste { generation, .. } => pane.text_recipient == Some(generation),
         }
@@ -284,17 +310,25 @@ pub(super) fn running(panes: &[PaneState]) -> Result<bool> {
 
 impl Session {
     pub(super) fn request_window_close(&mut self, config: &Config) -> Result<bool> {
+        if self.closing_needs_confirmation(config)? {
+            if !matches!(self.confirmation, Some((Confirmation::Window, _))) {
+                self.ask(Confirmation::Window, config.language());
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Whether closing the window would end programs that confirm-close protects.
+    fn closing_needs_confirmation(&self, config: &Config) -> Result<bool> {
         if config.window.confirm_close() {
             for tab in self.tabs.as_slice() {
                 if running(&tab.panes)? {
-                    if !matches!(self.confirmation, Some((Confirmation::Window, _))) {
-                        self.ask(Confirmation::Window, config.language());
-                    }
-                    return Ok(false);
+                    return Ok(true);
                 }
             }
         }
-        Ok(true)
+        Ok(false)
     }
 
     pub(super) fn confirmation_text(&self) -> Option<&'static str> {
@@ -369,6 +403,8 @@ impl Session {
         }
         match self.dismiss_confirmation().expect("pending confirmation") {
             Confirmation::Window => return Ok(true),
+            #[cfg(target_os = "macos")]
+            Confirmation::Quit => window.quit(),
             Confirmation::Paste { text, generation } => {
                 self.input(
                     Event::ClipboardText { text, generation },

@@ -68,8 +68,7 @@ impl Reload {
     pub(super) fn spawn(mut command: Command, watches: &mut Watches) -> Result<Self> {
         let (socket, remote) = sumie_pty::socket_pair()?;
         socket.set_nonblocking(true)?;
-        let mut child =
-            sumie_pty::spawn(command.stdin(OwnedFd::from(remote)).stdout(Stdio::null()))?;
+        let child = sumie_pty::spawn(command.stdin(OwnedFd::from(remote)).stdout(Stdio::null()))?;
         // The command holds the child's end; the child alone must keep it open.
         drop(command);
         let registered = (|| -> Result<ExitWatch> {
@@ -80,7 +79,7 @@ impl Reload {
         let exit = match registered {
             Ok(exit) => exit,
             Err(error) => {
-                let _ = child.kill();
+                abandon(child);
                 return Err(error);
             }
         };
@@ -187,6 +186,18 @@ impl Reload {
             }
         }
         fault
+    }
+}
+
+/// Kill a child that nothing watches and reap it off the main thread: the other windows keep
+/// the process, and with it a zombie, running.
+fn abandon(mut child: Child) {
+    let _ = child.kill();
+    let reaper = std::thread::Builder::new()
+        .name("sumie-reap".into())
+        .spawn(move || child.wait());
+    if let Err(error) = reaper {
+        tracing::warn!(%error, "could not reap the configuration watcher");
     }
 }
 

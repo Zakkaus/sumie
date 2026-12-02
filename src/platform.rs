@@ -72,6 +72,9 @@ pub(crate) trait WindowOps: PaneWatches + crate::frame_window::FrameWindow {
     fn queue_title(&mut self, title: String);
     /// Open a new window whose first shell starts in `cwd`.
     fn open_window(&mut self, cwd: &std::path::Path);
+    /// Quit the application: the person confirmed it.
+    #[cfg(target_os = "macos")]
+    fn quit(&mut self);
     /// Queue a desktop notification without waiting. A platform without a service drops it.
     fn notify(&mut self, request: sumie_core::notify::Notification);
     /// Paint the window with `backdrop`, the terminal background as straight sRGB with the

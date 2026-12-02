@@ -63,6 +63,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(launch: Launch, timeout: Duration) -> Self {
+        Self::with_order(launch, timeout, Order::default())
+    }
+
+    /// A window's helpers whose requests take turns with the other windows' in `order`.
+    fn with_order(launch: Launch, timeout: Duration, order: Order) -> Self {
         let (sender, wakes) = mpsc::channel();
         let bridge = Bridge::spawn(move || {
             let _ = sender.send(());
@@ -70,7 +75,7 @@ impl Fixture {
         .unwrap();
         let watches = Watches::new(bridge.readiness().clone());
         Self {
-            pasteboard: Pasteboard::with_launch(launch, timeout, &watches),
+            pasteboard: Pasteboard::with_launch(launch, timeout, &watches, order),
             watches,
             wakes,
             pasted: Vec::new(),
@@ -125,6 +130,26 @@ fn a_reply_written_during_reap_is_delivered() {
         .unwrap();
     let pasted = finish(running.recipient, outcome).unwrap();
     assert_eq!((pasted.text.as_str(), pasted.recipient), ("late reply", 42));
+}
+
+/// A copy in one window waits behind that window's earlier request; a paste in another window
+/// then waits for the copy instead of reading the board before it.
+#[test]
+fn a_paste_in_another_window_reads_an_earlier_copy() {
+    let board = unique();
+    let order = Order::default();
+    let mut first = Fixture::with_order(child(&board), TIMEOUT, order.clone());
+    let mut second = Fixture::with_order(child(&board), TIMEOUT, order);
+    first.request(Request::Write(Some("before".to_owned())));
+    first.request(Request::Write(Some("copied".to_owned())));
+    second.request(Request::Read { recipient: 5 });
+    assert!(
+        second.pasteboard.running.is_none(),
+        "the paste started before the other window's copy"
+    );
+    first.settle();
+    second.settle();
+    assert_eq!(second.pasted, [("copied".to_owned(), 5)]);
 }
 
 #[test]

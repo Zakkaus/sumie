@@ -9,10 +9,16 @@ Exit 0 on a pass, 1 on a violation, 2 if it cannot check.
   cycles-kept   The same with the first window open throughout: Cmd+N in it opens each cycle's
                 window, and the cycle closes only that one.
   new-window    Cmd+N opens a second window in the same process, with no other sumie process.
+  new-twice     Cmd+N twice in one batch opens two windows.
+  new-close     Cmd+N and a close in one batch of the only window: the new window opens and
+                the process does not drain.
   two-close     Closing the second window reaps only its child; the process and the first
                 window's child stay.
   two-exit      `exit` in the second window closes it without draining the process.
   two-quit      One Quit intercept drains both windows: both children reaped, one grant, exit 0.
+  two-quit-cancel  With confirm-close on, the first window at its prompt and a program in the
+                second: Quit asks once, Enter cancels and closes neither window; Quit again
+                and y drain both, exit 0.
   two-system    A system quit drains both windows and replies within 4 s, exit 0.
   two-fatal     An injected error drains both windows: both children reaped, exit 1.
 """
@@ -26,7 +32,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lifetime import (HARD, MARKS, CannotCheck, case_cycles, drained, group_alive, main,  # noqa: E402
-                      reap_errors, start_child, system_errors, trigger)
+                      reap_errors, start_child, system_errors, trigger, wait_quit_prompt)
 
 
 def sumie_children(pid, binary):
@@ -86,6 +92,49 @@ def case_new_window(runner, _tool, result):
         errors.append(f"new-window: {windows} windows reported, expected 2")
     if not errors:
         print(f"new-window: two windows in pid {runner.process.pid}")
+    return errors
+
+
+def windows_after(runner, since, count, timeout=15):
+    """Wait until `count` windows opened since `since`; returns how many did."""
+    end = time.monotonic() + timeout
+    while (opened := len(runner.lines("out", "runner window", since))) < count and time.monotonic() < end:
+        if runner.process.poll() is not None:
+            break
+        time.sleep(0.05)
+    return opened
+
+
+def case_new_twice(runner, _tool, result):
+    sent = time.monotonic()
+    runner.send("new-window-twice")
+    opened = windows_after(runner, sent, 2)
+    time.sleep(0.5)
+    opened = len(runner.lines("out", "runner window", sent))
+    result["opened"] = opened
+    if opened != 2:
+        return [f"new-twice: two Cmd+N in one batch opened {opened} windows"]
+    print(f"new-twice: two Cmd+N in one batch opened two windows in pid {runner.process.pid}")
+    return []
+
+
+def case_new_close(runner, _tool, result):
+    sent = time.monotonic()
+    runner.send("new-window-close")
+    errors = []
+    if windows_after(runner, sent, 1) < 1:
+        errors.append("new-close: the closing window's Cmd+N opened no window")
+    if runner.wait_for("out", "runner gone", 10, sent) is None:
+        errors.append("new-close: the first window did not close")
+    time.sleep(1.0)
+    if runner.process.poll() is not None:
+        errors.append(f"new-close: the process exited {runner.process.returncode}")
+    elif not answers(runner):
+        errors.append("new-close: the new window does not answer")
+    if runner.first("err", MARKS["draining"], sent) is not None:
+        errors.append("new-close: the process drained while the new window opened")
+    if not errors:
+        print(f"new-close: the first window closed and its new window runs in pid {runner.process.pid}")
     return errors
 
 
@@ -162,6 +211,41 @@ def case_two_quit(runner, tool, result):
     return errors
 
 
+def case_two_quit_cancel(runner, tool, result):
+    if not open_second(runner):
+        raise CannotCheck("Cmd+N did not open a second window")
+    second = start_child(runner, "second")
+    sent = trigger(runner, tool, "quit")
+    if not wait_quit_prompt(runner, True):
+        return ["two-quit-cancel: Quit did not ask in the second window"]
+    runner.send("close-cancel")
+    if not wait_quit_prompt(runner, False):
+        return ["two-quit-cancel: Enter did not cancel Quit"]
+    time.sleep(1.0)
+    errors = []
+    if runner.first("out", "runner gone", sent) is not None:
+        errors.append("two-quit-cancel: a window closed although Quit was cancelled")
+    if runner.first("err", MARKS["draining"], sent) is not None:
+        errors.append("two-quit-cancel: the process drained although Quit was cancelled")
+    if errors:
+        return errors
+    trigger(runner, tool, "quit")
+    if not wait_quit_prompt(runner, True):
+        return ["two-quit-cancel: Quit was not offered again after cancellation"]
+    accepted = time.monotonic()
+    runner.send("close-yes")
+    code, marks = drained(runner, result, accepted, HARD["ordinary"])
+    errors = both_reaped("two-quit-cancel", runner, [second], accepted)
+    if len(runner.lines("out", "runner gone", sent)) != 2:
+        errors.append("two-quit-cancel: y did not close both windows")
+    if code != 0:
+        errors.append(f"two-quit-cancel: exited {code}")
+    if not errors:
+        print(f"two-quit-cancel: cancel kept both windows; y drained both, exit "
+              f"{runner.exited - accepted:.3f} s after confirmation")
+    return errors
+
+
 def case_two_system(runner, _tool, result):
     children = two_children(runner)
     sent = time.monotonic()
@@ -189,8 +273,9 @@ def case_two_fatal(runner, _tool, result):
     return errors
 
 
-CASES = {"cycles-kept": case_cycles_kept, "new-window": case_new_window, "two-close": case_two_close,
-         "two-exit": case_two_exit, "two-quit": case_two_quit, "two-system": case_two_system,
+CASES = {"cycles-kept": case_cycles_kept, "new-window": case_new_window, "new-twice": case_new_twice,
+         "new-close": case_new_close, "two-close": case_two_close, "two-exit": case_two_exit,
+         "two-quit": case_two_quit, "two-quit-cancel": case_two_quit_cancel, "two-system": case_two_system,
          "two-fatal": case_two_fatal}
 
 

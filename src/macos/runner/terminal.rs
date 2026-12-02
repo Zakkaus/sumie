@@ -16,7 +16,7 @@ use sumie_macos::{
     runner::{self as native, Command},
 };
 
-use super::super::driver::{Driver, Open, State, Windows};
+use super::super::driver::{Driver, Open, State, Windows, release_on_panic};
 use crate::{Result, capture};
 
 /// The probe window's size in points: small enough to drag on the smallest panel.
@@ -50,57 +50,70 @@ pub(in crate::macos) fn run(mut capture: capture::Options) -> Result<()> {
     let mut windows = Windows::new(false)?;
     let started = Instant::now();
     let result = native::run(|context, bridges, target, event| {
-        let mut flow = match event {
-            Event::Resumed | Event::RunnerCommand(Command::Open) => {
-                let capture = first.take().unwrap_or(capture::Options {
-                    readback,
-                    ..capture::Options::default()
-                });
-                windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
-                name_windows(&mut windows, &mut control, started);
-                return Ok(ControlFlow::Continue(()));
-            }
-            Event::RunnerCommand(command) => {
-                let result = self::command(&mut windows, context, command, &mut control, readback);
-                windows.settle(context, result.map(ControlFlow::Continue))?
-            }
-            event => {
-                if matches!(event, Event::Quit(_)) {
-                    control.cycle = None;
+        release_on_panic(&mut windows, |windows| {
+            let mut flow = match event {
+                Event::Resumed | Event::RunnerCommand(Command::Open) => {
+                    let capture = first.take().unwrap_or(capture::Options {
+                        readback,
+                        ..capture::Options::default()
+                    });
+                    windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
+                    name_windows(windows, &mut control, started);
+                    return Ok(ControlFlow::Continue(()));
                 }
-                let delivered = matches!(event, Event::AboutToWait);
-                match &event {
-                    Event::Focused(focused) => println!("runner focused {focused}"),
-                    Event::Ime(ime) => println!("runner ime {}", native::describe(ime)),
-                    Event::Occluded(occluded) => println!("runner occluded {occluded}"),
-                    Event::Resized => println!("runner resized"),
-                    _ => (),
+                Event::RunnerCommand(Command::FailTwice) => {
+                    let _ = windows.settle(context, Err("injected fault".into()))?;
+                    windows.settle(context, Err("second injected fault".into()))?
                 }
-                let flow = windows.handle(context, bridges, target, event)?;
-                if delivered {
-                    for injected in control.injected.drain(..) {
-                        println!("runner injected {injected}");
+                Event::RunnerCommand(command) => {
+                    let result = self::command(windows, context, command, &mut control, readback);
+                    windows.settle(context, result.map(ControlFlow::Continue))?
+                }
+                event => {
+                    if matches!(event, Event::Quit(_)) {
+                        control.cycle = None;
                     }
+                    let delivered = matches!(event, Event::AboutToWait);
+                    match &event {
+                        Event::Focused(focused) => println!("runner focused {focused}"),
+                        Event::Ime(ime) => println!("runner ime {}", native::describe(ime)),
+                        Event::Occluded(occluded) => println!("runner occluded {occluded}"),
+                        Event::Resized => println!("runner resized"),
+                        _ => (),
+                    }
+                    let flow = windows.handle(context, bridges, target, event)?;
+                    if delivered {
+                        for injected in control.injected.drain(..) {
+                            println!("runner injected {injected}");
+                        }
+                    }
+                    name_windows(windows, &mut control, started);
+                    report_presents(windows, started, &mut control.windows);
+                    let pending = pending_report(windows, &mut control.report);
+                    windows.settle(context, pending.map(|()| flow))?
                 }
-                name_windows(&mut windows, &mut control, started);
-                report_presents(&windows, started, &mut control.windows);
-                let pending = pending_report(&mut windows, &mut control.report);
-                windows.settle(context, pending.map(|()| flow))?
+            };
+            if let Some(id) = control.cycle
+                && !windows.contains(id)
+            {
+                control.cycle = None;
+                if flow.is_break() {
+                    windows.reset();
+                    flow = ControlFlow::Continue(());
+                }
+                control.cycles += 1;
+                println!("runner cycled {}", control.cycles);
             }
-        };
-        if let Some(id) = control.cycle
-            && !windows.contains(id)
-        {
-            control.cycle = None;
-            if flow.is_break() {
-                windows.reset();
-                flow = ControlFlow::Continue(());
-            }
-            control.cycles += 1;
-            println!("runner cycled {}", control.cycles);
-        }
-        Ok(flow)
+            Ok(flow)
+        })
     });
+    // winit cannot close a window after its loop ended.
+    let alive = windows
+        .drivers
+        .iter()
+        .filter(|(_, d)| d.has_window())
+        .count();
+    println!("runner windows after the loop {alive}");
     result?;
     println!("runner dropped");
     Ok(())
@@ -225,6 +238,14 @@ fn open_command(
         Command::Type(text) => open.window.commit_text(text),
         Command::CloseAnswer(yes) => open.window.queue(close_answer(yes)),
         Command::NewWindow => open.window.queue(new_window()),
+        Command::NewWindowTwice => {
+            open.window.queue(new_window());
+            open.window.queue(new_window());
+        }
+        Command::NewWindowClose => {
+            open.window.queue(new_window());
+            open.window.queue(Event::CloseRequested);
+        }
         Command::Capture(dir) => {
             if !readback {
                 return Err("capture needs SUMIE_MACOS_CI_READBACK".into());

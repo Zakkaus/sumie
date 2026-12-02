@@ -80,6 +80,8 @@ pub enum Command {
     RequestQuit(Quit),
     /// Fail the terminal driver with an injected error.
     Fail,
+    /// `fail-twice`: an injected error, then a second one while the windows drain.
+    FailTwice,
     /// Block the main thread for a minute: a stuck stage for the watchdog.
     Stall,
     /// Close the terminal window and drain it, staying in the same process without a window.
@@ -88,6 +90,10 @@ pub enum Command {
     Open,
     /// Cmd+N in the window commands go to, as if typed.
     NewWindow,
+    /// `new-window-twice`: Cmd+N twice in one batch.
+    NewWindowTwice,
+    /// `new-window-close`: Cmd+N, then the close button, in one batch.
+    NewWindowClose,
     Invalid,
     /// Not a controller command: a window's readiness bridge woke.
     Wake(WindowId),
@@ -120,10 +126,13 @@ impl Command {
             "quit" => Self::RequestQuit(Quit::Ordinary),
             "system-quit" => Self::RequestQuit(Quit::System),
             "fail" => Self::Fail,
+            "fail-twice" => Self::FailTwice,
             "stall" => Self::Stall,
             "cycle" => Self::Cycle,
             "open" => Self::Open,
             "new-window" => Self::NewWindow,
+            "new-window-twice" => Self::NewWindowTwice,
+            "new-window-close" => Self::NewWindowClose,
             line => {
                 if let Some(text) = line.strip_prefix("type ") {
                     return Self::Type(format!("{text}\r"));

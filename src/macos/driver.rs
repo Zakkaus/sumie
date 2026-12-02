@@ -16,8 +16,8 @@
 //!
 //! Close, Quit and a fatal error all drain the same way: retire every pane (SIGHUP), stop the
 //! configuration child, take the window off screen, release the GPU, then reap. A close drains
-//! its own window; Quit and a fatal error drain every window. The process drains once no window
-//! stays open; its stages go to `sumie_macos::termination`, whose clock starts then. A system
+//! its own window; Quit and a fatal error drain every window, Quit after one confirmation for
+//! the whole process while programs run. The process drains once no window stays open; its stages go to `sumie_macos::termination`, whose clock starts then. A system
 //! quit ends the reaping at its reply deadline, and a fatal error ends the loop with that error
 //! once drained. The loop ends after the last window is gone.
 
@@ -33,11 +33,11 @@ use sumie_locale::Locale;
 use sumie_macos::{
     Event, Platform, WindowContext,
     readiness::{Bridge, Interest, Key, Readiness},
-    termination::{Quit, Stage, Termination},
+    termination::{Stage, Termination},
 };
 
 mod windows;
-pub(super) use windows::Windows;
+pub(super) use windows::{Windows, release_on_panic};
 
 use super::{
     login,
@@ -45,7 +45,7 @@ use super::{
     reload::{self, Reload},
     sources::{Timers, Watches},
     surface,
-    window::MacWindow,
+    window::{MacWindow, Shared},
 };
 use crate::{
     Result,
@@ -131,13 +131,15 @@ pub(super) fn run(capture: capture::Options) -> Result<()> {
     let mut windows = Windows::new(true)?;
     let mut first = Some(capture);
     sumie_macos::run(|context, bridges, target, event| {
-        if let (None, Event::Resumed) = (target, &event)
-            && let Some(capture) = first.take()
-        {
-            windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
-            return Ok(ControlFlow::Continue(()));
-        }
-        windows.handle(context, bridges, target, event)
+        release_on_panic(&mut windows, |windows| {
+            if let (None, Event::Resumed) = (target, &event)
+                && let Some(capture) = first.take()
+            {
+                windows.open(bridges, Platform::create(context, "sumie", SIZE)?, capture)?;
+                return Ok(ControlFlow::Continue(()));
+            }
+            windows.handle(context, bridges, target, event)
+        })
     })?;
     if let Some(count) = frames {
         let presented = windows.presented;
@@ -150,15 +152,15 @@ pub(super) fn run(capture: capture::Options) -> Result<()> {
 
 impl Driver {
     /// Show the window and start the configuration child; the session waits for its result
-    /// until [`FIRST_RESULT`].
-    fn open(bridge: Bridge, platform: Platform, start: Start) -> Result<Self> {
+    /// until [`FIRST_RESULT`]. Nothing can fail after the child starts.
+    fn open(bridge: Bridge, platform: Platform, start: Start, shared: &Shared) -> Result<Self> {
         let readiness = bridge.readiness();
-        let mut window = MacWindow::new(platform, readiness.clone())?;
+        let mut window = MacWindow::new(platform, readiness.clone(), shared)?;
         tracing::debug!(refresh = ?window.refresh(), "paced the frame slot to the screen");
-        let reload = Reload::spawn(reload::command()?, &mut window.watches)?;
         let animation = Wake::new(window.watches.animation_timer());
         let first_by = Instant::now() + FIRST_RESULT;
         wake_at(readiness, Some(first_by))?;
+        let reload = Reload::spawn(reload::command()?, &mut window.watches)?;
         Ok(Self {
             counted: start.capture.frames.is_some(),
             start: Some(start),
@@ -184,6 +186,11 @@ impl Driver {
         }
     }
 
+    /// Whether the native window is still alive: its id is not free for another window.
+    pub(super) const fn has_window(&self) -> bool {
+        matches!(self.state, State::Open(_) | State::Hiding(..))
+    }
+
     /// Enter draining from whatever stage the window is in.
     fn drain(&mut self, context: &WindowContext, process: &mut Process) -> Result<()> {
         match &self.state {
@@ -195,10 +202,6 @@ impl Driver {
 
     fn step(&mut self, context: &WindowContext, event: Event, process: &mut Process) -> Result<()> {
         match (&mut self.state, event) {
-            (State::Open(open), Event::Quit(Quit::Ordinary)) if open.app.is_some() => {
-                open.window.queue(Event::CloseRequested);
-            }
-            (State::Hiding(..) | State::Reaping(_), Event::Quit(Quit::Ordinary)) => (),
             (_, Event::Quit(_)) => return self.drain(context, process),
             (State::Open(open), Event::AboutToWait) => {
                 let closed = open.turn(self.bridge.readiness(), &mut self.start)?;
@@ -232,11 +235,9 @@ impl Driver {
     }
 
     /// Retire every pane and stop the configuration child, then take the window off screen
-    /// outside the handler. The process drains once no window stays open.
+    /// outside the handler. The process drains once no window stays open
+    /// ([`Windows`] begins it after the turn).
     fn hide(&mut self, context: &WindowContext, process: &mut Process) -> Result<()> {
-        if process.open == 1 {
-            process.termination.begin(Quit::Ordinary)?;
-        }
         process.open -= 1;
         let State::Open(mut open) = std::mem::replace(&mut self.state, State::Reaped) else {
             unreachable!("only an open window hides");
@@ -274,7 +275,10 @@ impl Driver {
         process.termination.stage(Stage::Releasing, 1);
         if let Some(app) = &app {
             self.presented = app.gpu().present_count();
-            if !app.gpu().wait_idle(DRAIN) {
+            if !app
+                .gpu()
+                .wait_idle(gpu_wait(Instant::now(), process.termination.reply_by()))
+            {
                 tracing::warn!("GPU work was still pending when the surface dropped");
             }
         }
@@ -422,6 +426,12 @@ fn still_loading() -> String {
         .to_owned()
 }
 
+/// How long a window's teardown waits for the GPU: [`DRAIN`], cut to what is left before a
+/// system quit's reply, which many windows waiting in turn would otherwise pass.
+fn gpu_wait(now: Instant, reply_by: Option<Instant>) -> Duration {
+    reply_by.map_or(DRAIN, |at| at.saturating_duration_since(now).min(DRAIN))
+}
+
 /// Wake the loop at the session's next deadline, replacing the previous one.
 fn wake_at(readiness: &Readiness, at: Option<Instant>) -> Result<()> {
     match at {
@@ -435,8 +445,23 @@ fn wake_at(readiness: &Readiness, at: Option<Instant>) -> Result<()> {
 mod tests {
     use std::collections::BTreeMap;
 
+    use std::time::{Duration, Instant};
+
     use sumie_macos::termination::SYSTEM_KILL;
     use sumie_pty::{Command, Size, SpawnOptions};
+
+    use super::{DRAIN, gpu_wait};
+
+    /// Forty windows each waiting the full [`DRAIN`] would reply to a system quit after 4 s.
+    #[test]
+    fn the_gpu_wait_ends_by_the_system_quit_reply() {
+        let now = Instant::now();
+        assert_eq!(gpu_wait(now, None), DRAIN);
+        assert_eq!(gpu_wait(now, Some(now + Duration::from_secs(3))), DRAIN);
+        let close = Duration::from_millis(30);
+        assert_eq!(gpu_wait(now, Some(now + close)), close);
+        assert_eq!(gpu_wait(now + close, Some(now)), Duration::ZERO);
+    }
 
     /// A system quit kills closing children by `SYSTEM_KILL`; panes rely on the PTY's grace
     /// period never being longer, since nothing shortens it.

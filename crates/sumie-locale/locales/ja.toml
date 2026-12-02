@@ -33,6 +33,7 @@
 "ui.no-terminal" = "対話型ターミナルから設定を開いてください。"
 "ui.no-config-path" = "設定ディレクトリが見つかりません。"
 "confirm.window" = "ウインドウを閉じますか？y · Enter/Esc/n · プログラム実行中"
+"confirm.quit" = "sumie を終了しますか？y · Enter/Esc/n · プログラム実行中"
 "confirm.tab" = "タブを閉じますか？y · Enter/Esc/n · プログラム実行中"
 "confirm.pane" = "ペインを閉じますか？y · Enter/Esc/n · プログラム実行中"
 "confirm.paste" = "複数行をペースト？Enter/y · Esc/n · コマンド実行の可能性あり"

@@ -4,7 +4,8 @@
 //! Each request runs in its own child: this executable in [`CHILD_ARG`] mode, its stdin one
 //! end of a socket pair, as for the configuration child (`macos::reload`). The app writes one
 //! request frame (`reload::frame`) without blocking and reads one reply. Requests run one at a
-//! time, in the order they were made, so a paste after a copy reads that copy. A child that
+//! time, in the order they were made, so a paste after a copy reads that copy: across windows
+//! too, which share one board through one [`Order`]. A child that
 //! has not replied within [`TIMEOUT`] is cancelled: the app closes its end, the child exits on
 //! that EOF even while a lazy provider blocks it, and SIGKILL follows at a deadline. The app
 //! reaps every child on exit readiness with `try_wait` and never waits or joins.
@@ -18,13 +19,15 @@
 //! touches the user's pasteboard.
 
 use std::{
-    collections::VecDeque,
+    cell::RefCell,
+    collections::{BTreeSet, VecDeque},
     io::{self, ErrorKind, Read as _, Write as _},
     os::{
         fd::{AsFd as _, OwnedFd},
         unix::net::UnixStream,
     },
     process::{self, Child, Command, ExitStatus, Stdio},
+    rc::Rc,
     thread,
     time::{Duration, Instant},
 };
@@ -71,12 +74,36 @@ pub(super) struct Pasted {
 
 type Launch = Box<dyn Fn() -> io::Result<Command>>;
 
+/// The order of every window's requests: each takes a ticket when queued and starts once it
+/// holds the earliest one left, which it keeps until it finishes or is dropped. Holds the next
+/// ticket and those left.
+#[derive(Clone, Default)]
+pub(super) struct Order(Rc<RefCell<(u64, BTreeSet<u64>)>>);
+
+impl Order {
+    fn take(&self) -> u64 {
+        let (next, left) = &mut *self.0.borrow_mut();
+        *next += 1;
+        left.insert(*next);
+        *next
+    }
+
+    fn turn(&self, ticket: u64) -> bool {
+        self.0.borrow().1.first() == Some(&ticket)
+    }
+
+    fn release(&self, ticket: u64) {
+        self.0.borrow_mut().1.remove(&ticket);
+    }
+}
+
 /// The app's side of the helper children. Call [`Pasteboard::service`] every turn.
 pub(super) struct Pasteboard {
     launch: Launch,
     timeout: Duration,
     timers: Timers,
-    queue: VecDeque<Request>,
+    order: Order,
+    queue: VecDeque<(u64, Request)>,
     running: Option<Running>,
     /// Finished or cancelled children that are not yet reaped.
     closing: Vec<Helper>,
@@ -86,6 +113,7 @@ pub(super) struct Pasteboard {
 
 /// The request in flight.
 struct Running {
+    ticket: u64,
     helper: Helper,
     /// The paste's recipient; `None` for a copy.
     recipient: Option<u64>,
@@ -126,21 +154,22 @@ const fn write_key(id: u64) -> Key {
 
 impl Pasteboard {
     /// The production helpers: this executable in [`CHILD_ARG`] mode.
-    pub(super) fn new(watches: &Watches) -> Result<Self> {
+    pub(super) fn new(watches: &Watches, order: Order) -> Result<Self> {
         let program = std::env::current_exe()?;
         let launch = move || {
             let mut command = Command::new(&program);
             command.arg(CHILD_ARG);
             Ok(command)
         };
-        Ok(Self::with_launch(Box::new(launch), TIMEOUT, watches))
+        Ok(Self::with_launch(Box::new(launch), TIMEOUT, watches, order))
     }
 
-    fn with_launch(launch: Launch, timeout: Duration, watches: &Watches) -> Self {
+    fn with_launch(launch: Launch, timeout: Duration, watches: &Watches, order: Order) -> Self {
         Self {
             launch,
             timeout,
             timers: watches.animation_timer(),
+            order,
             queue: VecDeque::new(),
             running: None,
             closing: Vec::new(),
@@ -174,7 +203,7 @@ impl Pasteboard {
             tracing::warn!("too many pasteboard requests are waiting; dropped one");
             return;
         }
-        self.queue.push_back(request);
+        self.queue.push_back((self.order.take(), request));
         self.start_next(watches);
     }
 
@@ -192,6 +221,7 @@ impl Pasteboard {
             };
             if !matches!(outcome, Outcome::Pending) {
                 let running = self.running.take().expect("a running request");
+                self.order.release(running.ticket);
                 self.timers.cancel(running.deadline.1);
                 if let Some(text) = finish(running.recipient, outcome) {
                     pasted.push(text);
@@ -216,8 +246,11 @@ impl Pasteboard {
     /// [`Pasteboard::children`] is zero.
     pub(super) fn close(&mut self, watches: &mut Watches) -> Result<()> {
         self.closed = true;
-        self.queue.clear();
+        for (ticket, _) in self.queue.drain(..) {
+            self.order.release(ticket);
+        }
         if let Some(running) = self.running.take() {
+            self.order.release(running.ticket);
             self.timers.cancel(running.deadline.1);
             self.retire(running.helper, watches)?;
         }
@@ -234,27 +267,30 @@ impl Pasteboard {
         self.running
             .as_ref()
             .is_some_and(|running| running.recipient == Some(recipient))
-            || self
-                .queue
-                .iter()
-                .any(|request| matches!(*request, Request::Read { recipient: r } if r == recipient))
+            || self.queue.iter().any(
+                |(_, request)| matches!(*request, Request::Read { recipient: r } if r == recipient),
+            )
     }
 
-    fn start_next(&mut self, watches: &mut Watches) {
+    /// Start the next request once it holds the earliest ticket.
+    pub(super) fn start_next(&mut self, watches: &mut Watches) {
         while self.running.is_none()
             && !self.closed
-            && let Some(request) = self.queue.pop_front()
+            && let Some(&(ticket, _)) = self.queue.front()
+            && self.order.turn(ticket)
         {
-            match self.spawn(request, watches) {
+            let (ticket, request) = self.queue.pop_front().expect("a waiting request");
+            match self.spawn(ticket, request, watches) {
                 Ok(running) => self.running = Some(running),
                 Err(error) => {
+                    self.order.release(ticket);
                     tracing::warn!(%error, "could not start the pasteboard helper; dropped a request");
                 }
             }
         }
     }
 
-    fn spawn(&mut self, request: Request, watches: &mut Watches) -> Result<Running> {
+    fn spawn(&mut self, ticket: u64, request: Request, watches: &mut Watches) -> Result<Running> {
         let (kind, body, recipient) = match request {
             Request::Read { recipient } => (Kind::Read, Vec::new(), Some(recipient)),
             Request::Write(Some(text)) => (Kind::Write, text.into_bytes(), None),
@@ -296,6 +332,7 @@ impl Pasteboard {
             }
         };
         Ok(Running {
+            ticket,
             helper: Helper {
                 id,
                 child,
@@ -338,7 +375,11 @@ impl Pasteboard {
 
 impl Drop for Pasteboard {
     fn drop(&mut self) {
+        for (ticket, _) in self.queue.drain(..) {
+            self.order.release(ticket);
+        }
         let running = self.running.take().map(|running| {
+            self.order.release(running.ticket);
             self.timers.cancel(running.deadline.1);
             running.helper
         });

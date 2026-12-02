@@ -221,8 +221,11 @@ fn log_to_stderr() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(LevelFilter::INFO);
+    // A closed stderr, as after the terminal that started sumie closed, must not end it: the
+    // subscriber would report the failed write with `eprintln!`, which panics.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
+        .log_internal_errors(false)
         .with_max_level(level)
         .init();
 }

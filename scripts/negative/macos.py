@@ -354,7 +354,7 @@ def macos_process_controls():
     if sys.platform != "darwin":
         return
     probe("spawn a process for Cmd+N", "macos-new-window", "src/macos/window.rs",
-          replace_once("        self.new_window = Some(cwd.to_owned());\n",
+          replace_once("        self.process_requests\n            .push(ProcessRequest::NewWindow(cwd.to_owned()));\n",
                        "        drop(std::process::Command::new(std::env::current_exe().unwrap())\n"
                        "            .arg(\"--working-directory\").arg(cwd)\n"
                        "            .env_remove(\"SUMIE_MACOS_CI_RUNNER\").spawn());\n"),
@@ -367,14 +367,44 @@ def macos_process_controls():
                        "                self.deliver(context, id, event)?;\n"),
           "two-close: closing the second window ended the first window's child")
     probe("Quit only the focused window", "macos-repeat", "src/macos/driver/windows.rs",
-          replace_once("                self.broadcast(context, || Event::Quit(Quit::Ordinary))?;\n",
-                       "                self.choose(context, self.focused, Event::Quit(Quit::Ordinary))?;\n"),
+          replace_once("            return self.drain(context, Quit::Ordinary);\n",
+                       "            self.choose(context, self.focused, Event::Quit(Quit::Ordinary))?;\n"
+                       "            return Ok(self.finish());\n"),
           "two-quit: 1 of 2 closing children reaped")
+    probe("confirm Quit in each window", "macos-repeat", "src/macos/driver/windows.rs",
+          replace_once("                return self.quit(context);\n",
+                       "                for (_, driver) in &mut self.drivers {\n"
+                       "                    if let State::Open(open) = &mut driver.state {\n"
+                       "                        open.window.queue(Event::CloseRequested);\n"
+                       "                    }\n"
+                       "                }\n"),
+          "two-quit-cancel: a window closed although Quit was cancelled")
+    probe("keep one Cmd+N a batch", "macos-new-window", "src/macos/window.rs",
+          replace_once("        self.process_requests\n            .push(ProcessRequest::NewWindow(cwd.to_owned()));\n",
+                       "        self.process_requests.clear();\n"
+                       "        self.process_requests\n            .push(ProcessRequest::NewWindow(cwd.to_owned()));\n"),
+          "new-twice: two Cmd+N in one batch opened 1 windows")
+    probe("drop a closing window's Cmd+N", "macos-new-window", "src/macos/driver/windows.rs",
+          replace_once("let (State::Open(open) | State::Hiding(open, _)) = &mut driver.state else {",
+                       "let State::Open(open) = &mut driver.state else {"),
+          "new-close: the closing window's Cmd+N opened no window")
+    probe("drain when the last window hides", "macos-new-window", "src/macos/driver.rs",
+          replace_once("        process.open -= 1;\n",
+                       "        process.open -= 1;\n        if process.open == 0 {\n"
+                       "            process.termination.begin(sumie_macos::termination::Quit::Ordinary)?;\n"
+                       "        }\n"),
+          "new-close: the process drained while the new window opened")
+    probe("panic on a closed stderr", "macos-fatal", "src/main.rs",
+          replace_once("        .log_internal_errors(false)\n", ""),
+          ("closed-stderr: the runner exited 101 before its first frame", "closed-stderr: exited 101"))
+    probe("end the loop with a window still hiding", "macos-fatal", "src/macos/driver/windows.rs",
+          replace_once("            self.drivers.clear();\n", ""),
+          "fatal-twice: a window was still open when the event loop ended")
     # The leak fails cycles-kept right after its warm-up, so 30 cycles are enough.
     with patch.dict(os.environ, SUMIE_TIMING="enforce", SUMIE_LIFETIME_CYCLES="30"):
         probe("leak a descriptor at each close of a second window", "macos-cycles", "src/macos/driver.rs",
-              replace_once("            process.termination.begin(Quit::Ordinary)?;\n        }\n",
-                           "            process.termination.begin(Quit::Ordinary)?;\n        } else {\n"
+              replace_once("        process.open -= 1;\n",
+                           "        process.open -= 1;\n        if process.open > 0 {\n"
                            "            std::mem::forget(std::fs::File::open(\"/dev/null\")?);\n        }\n"),
               "cycles: fds ")
 

@@ -13,6 +13,10 @@ Each case starts a fresh `SUMIE_MACOS_CI_RUNNER=terminal` process with a throwaw
                 during the drain.
   fatal         An injected error with the child alive: it is killed at the grace period and
                 reaped, the process exits 1 with the original diagnostic, and no Quit runs.
+  closed-stderr Every write to stderr fails, as after the terminal that started sumie closed: the
+                runner presents, answers and exits 0 at Quit.
+  fatal-twice   A second error while the window drains: exit 1 with the first diagnostic, and
+                every window released inside the event loop (no panic after it).
   fatal-quit    The same error while an ordinary Quit drains: exit 1 and no grant (no
                 second `terminate:`).
   system        A quit Apple event with a log-out reason bypasses confirmation. AppKit gets
@@ -35,8 +39,6 @@ the close button), `cmdq` (Cmd+Q through the HID tap), `ax` (AX press on the Qui
 import json
 import os
 from pathlib import Path
-import re
-import signal
 import statistics
 import subprocess
 import sys
@@ -47,9 +49,9 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cycles import CLEANUP, REGION_SLACK, REGIONS, WINDOW, grown, regions, settled  # noqa: E402
+from runner import Runner, group_alive  # noqa: E402,F401
 
 SCRIPTS = Path(__file__).resolve().parent
-CONFIG = '[font]\nfamily = "Menlo"\n\n[cursor]\nblink = false\n\n[window]\nconfirm-close = {confirm}\n'
 GRACE = 3.0
 HARD = {"ordinary": 10.0, "system": 6.0}
 REPLY = 4.0
@@ -65,89 +67,10 @@ MARKS = {
     "draining": "draining reason=",
     "after-fatal": "replying to the system quit after a fatal error",
 }
-PHASE = re.compile(r"winit::quit: (\w+)")
 
 
 class CannotCheck(Exception):
     pass
-
-
-class Runner:
-    def __init__(self, binary, home, confirm_close):
-        self.home = Path(home)
-        config = self.home / "config"
-        (config / "sumie").mkdir(parents=True)
-        state = Path(home) / "Library/Application Support/sumie"  # the first-run hint takes a key
-        state.mkdir(parents=True)
-        (state / "first-run").touch()
-        (config / "sumie/sumie.toml").write_text(CONFIG.format(confirm=str(confirm_close).lower()))
-        env = {**os.environ, "SUMIE_MACOS_CI_RUNNER": "terminal", "HOME": home, "XDG_CONFIG_HOME": str(config),
-               "SHELL": "/bin/sh", "RUST_LOG": "debug"}
-        self.binary = binary
-        self.process = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, bufsize=0, env=env)
-        self.lock = threading.Lock()
-        self.out, self.err = [], []
-        self.exited = None
-        self.child = None
-        self.children = []
-        for stream, lines in ((self.process.stdout, self.out), (self.process.stderr, self.err)):
-            threading.Thread(target=self.read, args=(stream, lines), daemon=True).start()
-        self.waiter = threading.Thread(target=self.wait, daemon=True)
-        self.waiter.start()
-
-    def wait(self):
-        self.process.wait()
-        self.exited = time.monotonic()
-
-    def read(self, stream, lines):
-        for raw in stream:
-            with self.lock:
-                lines.append((time.monotonic(), raw.decode(errors="replace").rstrip("\n")))
-
-    def send(self, command):
-        try:
-            self.process.stdin.write((command + "\n").encode())
-        except BrokenPipeError:
-            pass
-
-    def lines(self, which, needle, since=0.0):
-        with self.lock:
-            return [(at, line) for at, line in (self.out if which == "out" else self.err)
-                    if at >= since and needle in line]
-
-    def first(self, which, needle, since=0.0):
-        found = self.lines(which, needle, since)
-        return found[0][0] if found else None
-
-    def wait_for(self, which, needle, timeout, since=0.0):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            at = self.first(which, needle, since)
-            if at is not None:
-                return at
-            if self.process.poll() is not None:
-                time.sleep(0.05)
-                return self.first(which, needle, since)
-            time.sleep(0.01)
-        return None
-
-    def phases(self):
-        with self.lock:
-            return [match[1] for _, line in self.err if (match := PHASE.search(line))]
-
-    def wait_exit(self, timeout):
-        self.waiter.join(max(timeout, 0.1))
-        # Let the readers take the last lines.
-        time.sleep(0.1)
-        return None if self.waiter.is_alive() else self.process.returncode
-
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.kill()
-        self.process.wait()
-        for child in self.children:
-            kill_group(child)
 
 
 def cgtool(scratch):
@@ -227,16 +150,6 @@ def start_child(runner, name="child"):
     runner.child = int(pidfile.read_text())
     runner.children.append(runner.child)
     return runner.child
-
-
-def group_alive(pgid):
-    out = subprocess.run(["ps", "-A", "-o", "pgid=,pid="], capture_output=True, text=True).stdout.split("\n")
-    return [int(f[1]) for line in out if len(f := line.split()) == 2 and int(f[0]) == pgid]
-
-
-def kill_group(pgid):
-    if group_alive(pgid):
-        os.killpg(pgid, signal.SIGKILL)
 
 
 def drained(runner, result, start, limit):
@@ -354,6 +267,40 @@ def case_fatal(runner, _tool, result):
     errors = fatal_errors("fatal", runner, code, marks, result)
     if result["phases"]:
         errors.append(f"fatal: a Quit ran after the error: {result['phases']}")
+    return errors
+
+
+def case_closed_stderr(runner, _tool, result):
+    asked = time.monotonic()
+    runner.send("report")
+    errors = []
+    if runner.wait_for("out", "runner report", 5, asked) is None:
+        errors.append("closed-stderr: the runner stopped answering")
+    sent = time.monotonic()
+    runner.send("quit")
+    code = runner.wait_exit(HARD["ordinary"])
+    result.update(exit=code)
+    if code != 0:
+        errors.append(f"closed-stderr: exited {code} at Quit, expected 0")
+    if not errors:
+        print(f"closed-stderr: answered with stderr closed and exited 0 {runner.exited - sent:.3f} s after Quit")
+    return errors
+
+
+def case_fatal_twice(runner, _tool, result):
+    sent = time.monotonic()
+    runner.send("fail-twice")
+    code = runner.wait_exit(HARD["ordinary"])
+    result.update(exit=code, exited=None if code is None else round(runner.exited - sent, 3))
+    errors = []
+    if code != 1:
+        errors.append(f"fatal-twice: exited {code}, expected 1")
+    if runner.lines("err", "panicked"):
+        errors.append("fatal-twice: panicked")
+    if not runner.lines("err", "sumie: injected fault"):
+        errors.append("fatal-twice: the first diagnostic was not printed")
+    if not errors:
+        print(f"fatal-twice: exit 1 with the first diagnostic {result['exited']:.3f} s after the errors")
     return errors
 
 
@@ -555,7 +502,9 @@ def case_cycles(runner, _tool, result, kept=False):
     return errors
 
 
-CASES = {"close": case_close, "repeat": case_repeat, "fatal": case_fatal, "fatal-quit": case_fatal_quit,
+CASES = {"close": case_close, "repeat": case_repeat, "closed-stderr": case_closed_stderr, "fatal": case_fatal,
+         "fatal-twice": case_fatal_twice,
+         "fatal-quit": case_fatal_quit,
          "system": case_system, "system-fatal": case_system_fatal, "stuck": case_stuck,
          "stuck-system": case_stuck_system, "exit": case_exit, "cycle-quit": case_cycle_quit, "cycles": case_cycles}
 
@@ -572,14 +521,20 @@ def main(cases=None, usage=__doc__):
     with tempfile.TemporaryDirectory(prefix="sumie-lifetime.", ignore_cleanup_errors=True) as scratch:
         try:
             tool = cgtool(scratch)
-            runner = Runner(binary, str(Path(scratch) / "home"), name in ("repeat", "system"))
+            runner = Runner(binary, str(Path(scratch) / "home"), name in ("repeat", "system", "two-quit-cancel"),
+                            stderr_closed=name == "closed-stderr")
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"lifetime: could not start: {error}", file=sys.stderr)
             return 2
         try:
-            if runner.wait_for("out", "runner first", 30) is None:
+            if runner.wait_for("out", "runner first", 30) is not None:
+                errors = cases[name](runner, tool, result)
+                errors += [f"{name}: a window was still open when the event loop ended" for _, line
+                           in runner.lines("out", "runner windows after the loop") if not line.endswith(" 0")]
+            elif name == "closed-stderr" and runner.process.poll() is not None:
+                errors = [f"closed-stderr: the runner exited {runner.process.returncode} before its first frame"]
+            else:
                 raise CannotCheck("no first frame")
-            errors = cases[name](runner, tool, result)
         except CannotCheck as error:
             print(f"lifetime: {name}: could not check: {error}", file=sys.stderr)
             return 2

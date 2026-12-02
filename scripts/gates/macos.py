@@ -18,15 +18,16 @@ FRAME_GATES = {"macos-resize": "resize", "macos-idle": "idle", "macos-flood": "f
 FRAME_TIMEOUT = 300
 # The close and Quit contract; scripts/macos/lifetime.py runs each case in a fresh process.
 # Hosted CI only records macos-cycles' counts (SUMIE_TIMING=record).
-LIFETIME_GATES = {"macos-close": ("close", "two-close"), "macos-repeat": ("repeat", "two-quit"),
-                  "macos-fatal": ("fatal", "fatal-quit", "two-fatal"),
+LIFETIME_GATES = {"macos-close": ("close", "two-close"),
+                  "macos-repeat": ("repeat", "two-quit", "two-quit-cancel"),
+                  "macos-fatal": ("fatal", "fatal-twice", "fatal-quit", "two-fatal", "closed-stderr"),
                   "macos-system": ("system", "system-fatal", "two-system"),
                   "macos-stuck": ("stuck", "stuck-system"), "macos-exit": ("exit", "cycle-quit", "two-exit"),
-                  "macos-new-window": ("new-window",), "macos-cycles": ("cycles", "cycles-kept")}
+                  "macos-new-window": ("new-window", "new-twice", "new-close"), "macos-cycles": ("cycles", "cycles-kept")}
 LIFETIME_TIMEOUT = 120
 # scripts/macos/windows.py runs the rest, with a second window.
-LIFETIME_CASES = {"close", "repeat", "fatal", "fatal-quit", "system", "system-fatal", "stuck", "stuck-system",
-                  "exit", "cycle-quit", "cycles"}
+LIFETIME_CASES = {"close", "repeat", "closed-stderr", "fatal", "fatal-twice", "fatal-quit", "system", "system-fatal",
+                  "stuck", "stuck-system", "exit", "cycle-quit", "cycles"}
 # Close and Quit the way a person does; scripts/macos/routes.py needs Accessibility, so hosts
 # without it set SUMIE_QUIT_ROUTES=skip.
 ROUTE_CASES = ("close-button", "cmd-q", "menu-quit", "dock-quit", "minimized")

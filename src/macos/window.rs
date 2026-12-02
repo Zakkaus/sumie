@@ -17,7 +17,7 @@ use sumie_macos::{
 };
 
 use super::{
-    pasteboard::{Pasteboard, Request},
+    pasteboard::{self, Pasteboard, Request},
     reveal::Reveal,
     sources::Watches,
     surface::FrameSlot,
@@ -84,8 +84,8 @@ pub(super) struct MacWindow {
     text_cursor: Option<bool>,
     reveal: Reveal,
     pub(super) menu: menu::ContextMenu,
-    /// Where the next window's first shell starts, until the driver opens it.
-    new_window: Option<std::path::PathBuf>,
+    /// What the session asked of the process, in order, until the driver takes it.
+    process_requests: Vec<ProcessRequest>,
     /// Set by the runner, which names its window for the controller: terminal titles do not
     /// apply.
     #[cfg(feature = "macos-ci")]
@@ -93,11 +93,28 @@ pub(super) struct MacWindow {
     pub(super) stats: Stats,
 }
 
+/// A request for the whole process.
+pub(super) enum ProcessRequest {
+    /// A new window whose first shell starts in this directory.
+    NewWindow(std::path::PathBuf),
+    /// Quit, as the person confirmed.
+    Quit,
+}
+
+/// What every window of the process shares.
+#[derive(Default)]
+pub(super) struct Shared {
+    /// One order for the requests of every window's pasteboard helpers.
+    pasteboard: pasteboard::Order,
+    /// Whether a context menu showed in this turn.
+    pub(super) menu: menu::Turn,
+}
+
 impl MacWindow {
-    pub(super) fn new(platform: Platform, readiness: Readiness) -> Result<Self> {
+    pub(super) fn new(platform: Platform, readiness: Readiness, shared: &Shared) -> Result<Self> {
         let watches = Watches::new(readiness.clone());
         let mut window = Self {
-            pasteboard: Pasteboard::new(&watches)?,
+            pasteboard: Pasteboard::new(&watches, shared.pasteboard.clone())?,
             watches,
             slot: FrameSlot::new(platform.maximum_frames_per_second()),
             readiness,
@@ -115,8 +132,8 @@ impl MacWindow {
             title: None,
             text_cursor: None,
             reveal: Reveal::new(Instant::now()),
-            menu: menu::ContextMenu::default(),
-            new_window: None,
+            menu: menu::ContextMenu::new(shared.menu.clone()),
+            process_requests: Vec::new(),
             #[cfg(feature = "macos-ci")]
             fixed_title: false,
             stats: Stats::default(),
@@ -144,9 +161,8 @@ impl MacWindow {
         std::mem::replace(&mut self.menu.shown, false)
     }
 
-    /// The directory of a new window the session asked for.
-    pub(super) fn take_new_window(&mut self) -> Option<std::path::PathBuf> {
-        self.new_window.take()
+    pub(super) fn take_process_requests(&mut self) -> Vec<ProcessRequest> {
+        std::mem::take(&mut self.process_requests)
     }
 
     pub(super) const fn platform(&self) -> &Platform {
@@ -165,6 +181,11 @@ impl MacWindow {
             self.push(paste_event(pasted, self.text_recipient));
         }
         Ok(())
+    }
+
+    /// Start the next pasteboard request once it is its turn.
+    pub(super) fn start_pasteboard(&mut self) {
+        self.pasteboard.start_next(&mut self.watches);
     }
 
     /// Cancel pasteboard requests: draining drops paste results.
@@ -513,7 +534,12 @@ impl WindowOps for MacWindow {
     }
 
     fn open_window(&mut self, cwd: &std::path::Path) {
-        self.new_window = Some(cwd.to_owned());
+        self.process_requests
+            .push(ProcessRequest::NewWindow(cwd.to_owned()));
+    }
+
+    fn quit(&mut self) {
+        self.process_requests.push(ProcessRequest::Quit);
     }
 
     fn notify(&mut self, _: Notification) {}

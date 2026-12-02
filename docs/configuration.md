@@ -151,7 +151,7 @@ The defaults are Windows Terminal's Campbell palette.
 | `background-opacity` | number, 0.0–1.0 | `0.9` | Opacity of the default background, the padding and the split gutters. Text, the tab bar and backgrounds set by terminal programs keep their colors. Below `1.0` the desktop shows through the window. |
 | `titlebar-color` | choice: `background`, `system` | `"background"` | macOS only; see [Title bar](#title-bar-macos). Linux accepts and ignores it. |
 | `background-blur` | bool | `true` | Blur what is behind a translucent window. On Linux this needs a Wayland compositor that advertises `ext-background-effect-v1`; otherwise the window stays translucent without blur. macOS uses a private window-server call, as other terminals do. |
-| `confirm-close` | bool | `true` | Ask before closing a window, tab or pane that still runs a foreground program. |
+| `confirm-close` | bool | `true` | Ask before closing a window, tab or pane that still runs a foreground program; on macOS, Quit asks once for all windows. |
 
 Press `y` to confirm closing; Enter cancels. On macOS this also applies to Cmd+Q and the Quit
 menu, but not to logout or shutdown.

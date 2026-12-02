@@ -310,3 +310,24 @@ fn malformed_results_and_early_eof_are_faults_that_end_the_watcher() {
         fixture.close_and_reap();
     }
 }
+
+/// A child whose watches could not register is reaped while other windows keep the process.
+#[test]
+fn an_abandoned_child_leaves_no_zombie() {
+    let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let pid = child.id().to_string();
+    abandon(child);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let ps = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid])
+            .output()
+            .unwrap();
+        if ps.stdout.is_empty() {
+            break;
+        }
+        let state = String::from_utf8_lossy(&ps.stdout);
+        assert!(Instant::now() < deadline, "pid {pid} is still {state}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

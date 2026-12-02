@@ -33,6 +33,7 @@
 "ui.no-terminal" = "请在交互式终端中打开设置。"
 "ui.no-config-path" = "找不到设置目录。"
 "confirm.window" = "关闭窗口？y · Enter/Esc/n · 程序仍在运行"
+"confirm.quit" = "退出 sumie？y · Enter/Esc/n · 程序仍在运行"
 "confirm.tab" = "关闭标签页？y · Enter/Esc/n · 程序仍在运行"
 "confirm.pane" = "关闭窗格？y · Enter/Esc/n · 程序仍在运行"
 "confirm.paste" = "粘贴多行？Enter/y · Esc/n · 可能执行命令"
