@@ -325,6 +325,13 @@ mod tests {
             assert!(events.next().is_none());
         }
 
+        // tmux's Ms sends an empty selection parameter, which means the clipboard.
+        terminal.write(b"\x1b]52;;dG11eA==\x07");
+        assert!(matches!(
+            terminal.drain_events().next(),
+            Some(Event::Clipboard(Some(bytes))) if bytes == b"tmux"
+        ));
+
         terminal.write(b"\x1b]52;c;");
         terminal.write(&b"YWFh".repeat(OUTPUT_LIMIT / 3));
         terminal.write(b"YWE=\x07"); // 1 MiB + 1 decoded bytes.

@@ -75,7 +75,7 @@ On Wayland, programs can send desktop notifications from panes that are not visi
 
 ## Scrolling
 
-The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. History scrolls in whole lines when search or a configuration banner is showing in the focused pane, or when `smooth = false` is set in `[scroll]` (default `true`). A wheel notch scrolls `wheel-lines` lines, set in `[scroll]` (default 3). If the program tracks the mouse, it receives wheel reports instead. Otherwise, in alternate-screen programs such as `less`, the wheel sends that many arrow keys per notch when mode 1007 is enabled (the default). Scrolling clears the selection once the view moves by a whole row.
+The wheel and touchpad scroll history smoothly in whole device pixels, and a touchpad keeps coasting for a moment after you lift your fingers. History scrolls in whole lines when search or a configuration banner is showing in the focused pane, or when `smooth = false` is set in `[scroll]` (default `true`). A wheel notch scrolls `wheel-lines` lines, set in `[scroll]` (default 3). If the program tracks the mouse, it receives wheel reports instead. Otherwise, in alternate-screen programs such as `less`, the wheel sends that many arrow keys per notch when mode 1007 is enabled (the default). The selection stays on its text while you scroll or new output pushes it into the history, so Cmd+C (Ctrl+Shift+C on Linux) still copies it; it clears when output changes that text, when the window resizes, or when you scroll during a drag.
 
 ## Mouse reporting
 

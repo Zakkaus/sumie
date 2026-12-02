@@ -451,7 +451,6 @@ fn apply_pane_effect(
             pane.scroll.reset();
             link_pointer.clear_link();
             pane.frame_dirty |= searching || pane.selection.range().is_some();
-            pane.clear_selection();
             pane.snapshot_dirty = true;
         }
         Effect::ReadClipboard => {

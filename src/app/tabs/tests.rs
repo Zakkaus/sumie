@@ -578,6 +578,7 @@ fn exit_drain_waits_for_the_end_of_output() {
 }
 
 mod confirm;
+mod copy;
 mod menu;
 mod scroll;
 mod window;

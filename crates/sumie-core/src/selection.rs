@@ -124,6 +124,17 @@ impl Selection {
     pub fn range(&self) -> Option<CellRange> {
         self.range
     }
+
+    /// Keep a finished range on its text when the view moves `rows` rows down the content.
+    /// A drag in progress is dropped with its range, since its press cell moved away.
+    pub fn view_moved(&mut self, rows: i64) {
+        if self.drag.is_some() {
+            *self = Self::default();
+        } else if let Some(range) = &mut self.range {
+            range.start.row -= rows;
+            range.end.row -= rows;
+        }
+    }
 }
 
 #[cfg(test)]

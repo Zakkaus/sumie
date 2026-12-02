@@ -324,17 +324,11 @@ impl Terminal {
         }
     }
 
+    /// Resolve a point in screen coordinates, so it may lie above or below the viewport.
     fn selection_ref(&self, point: SelectionPoint) -> Result<ffi::GridRef, Error> {
-        let (tag, row) = if point.row < 0 {
-            (
-                ffi::POINT_TAG_SCREEN,
-                i64::from(self.viewport_top()?) + point.row,
-            )
-        } else {
-            (ffi::POINT_TAG_VIEWPORT, point.row)
-        };
+        let row = i64::from(self.viewport_top()?) + point.row;
         let row = u32::try_from(row).map_err(|_| Error(ffi::INVALID_VALUE))?;
-        self.grid_ref(tag, point.column, row)
+        self.grid_ref(ffi::POINT_TAG_SCREEN, point.column, row)
     }
 
     /// Format an inclusive selection as plain UTF-8, joining soft-wrapped rows.
@@ -444,6 +438,30 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn copies_wrapped_wide_and_blank_cells_on_and_off_screen() {
+        // Five columns: "ab界cd" wraps after "界", and "xy" has trailing blanks.
+        let mut terminal = Terminal::new(5, 2).unwrap();
+        terminal.write("ab界cdef\r\nxy   \r\n1\r\n2\r\n3".as_bytes());
+        let point = |row, column| SelectionPoint { row, column };
+        let at_bottom = terminal.viewport_top().unwrap();
+        // Rows above the viewport: the wrapped line joins, the blanks are trimmed.
+        let range = CellRange {
+            start: point(-4, 0),
+            end: point(-2, 4),
+        };
+        assert_eq!(terminal.selection_text(range).unwrap(), "ab界cdef\nxy");
+        // The same text below the viewport after scrolling to the top.
+        terminal.restore_viewport(0).unwrap();
+        let moved = i64::from(at_bottom);
+        let below = CellRange {
+            start: point(range.start.row + moved, 0),
+            end: point(range.end.row + moved, 4),
+        };
+        assert_eq!((below.start.row, below.end.row), (0, 2));
+        assert_eq!(terminal.selection_text(below).unwrap(), "ab界cdef\nxy");
     }
 
     #[test]

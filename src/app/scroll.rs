@@ -184,7 +184,6 @@ impl PaneState {
         self.pane.terminal.scroll_rows(rows as i32)?;
         self.snapshot_dirty = true;
         self.frame_dirty |= self.search.is_some() || self.selection.range().is_some();
-        self.clear_selection();
         Ok(true)
     }
 }

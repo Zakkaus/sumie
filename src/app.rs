@@ -126,6 +126,8 @@ struct PaneState {
     search: Option<search::Bar>,
     viewer: Option<viewer::Viewer>,
     selection: Selection,
+    /// The viewport's top screen row when the selection last matched it.
+    selection_top: u32,
     selected_text: String,
     pane: LocalPane,
     directory: directory::Directory,
@@ -284,6 +286,7 @@ impl PaneState {
         let range = self.selection.range();
         if old != range {
             self.frame_dirty = true;
+            self.selection_top = self.pane.terminal.viewport_top()?;
             if let Some(range) = range {
                 self.pane
                     .terminal

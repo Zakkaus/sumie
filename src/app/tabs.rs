@@ -160,6 +160,17 @@ impl PaneState {
             self.snapshot_pace.rebuilt(Instant::now());
             self.hover.before_snapshot(&self.pane.terminal);
             let next = self.pane.snapshot()?;
+            let top = self.pane.terminal.viewport_top()?;
+            if top != self.selection_top {
+                // Scrolling, or output that pushed rows into history, moved the view.
+                let moved = i64::from(top) - i64::from(self.selection_top);
+                self.selection.view_moved(moved);
+                self.selection_top = top;
+                if self.selection.range().is_none() {
+                    self.clear_selection();
+                    self.frame_dirty = true;
+                }
+            }
             if let Some(range) = self.selection.range()
                 && !self
                     .pane
