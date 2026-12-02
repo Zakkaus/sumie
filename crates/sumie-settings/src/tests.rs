@@ -366,6 +366,26 @@ fn options_frame() {
 }
 
 #[test]
+fn footer_hints_never_touch_the_page_title() {
+    let dir = Scratch::new();
+    let editor = model(&dir.file("sumie.toml", "language='en'"));
+    // The panel is 80 wide, where the English hints once fitted with no cell to spare.
+    let (w, h) = (82, 24);
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    let frame = term.draw(|f| View::default().draw(&editor, f)).unwrap();
+    let buf = frame.buffer;
+    let bottom = (0..h)
+        .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .find(|row| row.contains('╰'))
+        .unwrap();
+    let after = bottom.split("1/1 ↓").nth(1).unwrap();
+    assert!(
+        !after.contains("Select") || after.starts_with('─'),
+        "{bottom}"
+    );
+}
+
+#[test]
 fn changed_marker_survives_a_title_wider_than_the_column() {
     let dir = Scratch::new();
     let mut editor = model(&dir.file("sumie.toml", "language='en'"));

@@ -142,7 +142,8 @@ impl View {
             .border_type(BorderType::Rounded)
             .border_style(theme.border)
             .title_bottom(Line::from(page.as_str()).bold());
-        if keys.width() + page.width() + 2 <= usize::from(panel.width) {
+        // Two corners, the page title, and at least one border cell before the hints.
+        if keys.width() + page.width() + 3 <= usize::from(panel.width) {
             block = block.title_bottom(Line::from(keys).right_aligned().dim());
         }
         frame.render_widget(block, panel);
