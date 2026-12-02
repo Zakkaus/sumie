@@ -86,8 +86,16 @@ its top row.
 
 To change a setting, use either entry point:
 
-- Press Cmd+, on macOS or Ctrl+, on Linux to open the settings editor in a new tab.
-  `sumie config` opens it in any terminal. Each change is saved at once.
+- The settings editor saves each change immediately. To open it in any terminal, run:
+
+  ```sh
+  sumie config
+  ```
+
+  Press `Cmd+,` on macOS or `Ctrl+,` on Linux to open it in a new tab; use `↑`/`↓` to select, `←`/`→` to change values and `/` to search.
+
+  ![Settings editor with numbered category tabs, arrow controls and a description pane](docs/images/settings.png)
+
 - Edit `sumie.toml`: uncomment a line, change the value and save. sumie applies the change
   without a restart.
 

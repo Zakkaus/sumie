@@ -67,7 +67,16 @@ Linux 與 macOS 版的 sumie 都將設定存放在 `~/.config/sumie/sumie.toml`�
 
 變更設定可透過以下任一方式：
 
-- 在 macOS 按 Cmd+,、在 Linux 按 Ctrl+, 可在新分頁開啟設定編輯器。在任何終端機執行 `sumie config` 也可開啟。每次變更都會立即儲存。
+- 設定編輯器會立即儲存每次變更。可在任何終端機執行以下指令開啟：
+
+  ```sh
+  sumie config
+  ```
+
+  在 macOS 按 `Cmd+,`、在 Linux 按 `Ctrl+,` 可在新分頁開啟。按 `↑`／`↓` 選取設定、`←`／`→` 變更值、`/` 搜尋。
+
+  ![設定編輯器畫面，包含編號的分類分頁、方向鍵提示及設定說明區](docs/images/settings.zh-TW.png)
+
 - 編輯 `sumie.toml`：取消註解一行、修改數值後儲存。sumie 會直接套用變更，不必重新啟動。
 
 例如，變更字型、配色與背景不透明度：
