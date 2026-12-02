@@ -73,6 +73,10 @@ const MAX_WEIGHT: u16 = 900;
 pub struct Config {
     #[serde(skip)]
     font_source: Option<(String, usize)>,
+    /// Copy a selection to the clipboard when the mouse button is released; on Linux, also to
+    /// the primary selection. Otherwise only the copy shortcut copies it.
+    #[schemars(with = "bool", default = "default_copy_on_select", title = "Copy on select", extend("x-sumie-category" = "behavior"))]
+    copy_on_select: Option<bool>,
     /// Share settings across machines. Paths are relative to the file that lists them.
     /// Later includes override earlier ones; this file overrides all of them per key.
     #[schemars(with = "Vec<PathBuf>", title = "Include files", extend("x-sumie-category" = "behavior"))]
@@ -139,6 +143,10 @@ const fn default_settings_vim_keys() -> bool {
     true
 }
 
+const fn default_copy_on_select() -> bool {
+    true
+}
+
 impl Config {
     /// Encode resolved settings and the font diagnostic location for another sumie process.
     ///
@@ -181,6 +189,11 @@ impl Config {
     }
 
     #[must_use]
+    pub fn copy_on_select(&self) -> bool {
+        self.copy_on_select.unwrap_or_else(default_copy_on_select)
+    }
+
+    #[must_use]
     pub fn scrollback_limit(&self) -> usize {
         self.scrollback_limit
             .unwrap_or_else(default_scrollback_limit)
@@ -198,6 +211,7 @@ impl Config {
         self.scroll.overlay(&file.scroll);
         self.keybinds.overlay(file.keybinds);
         self.settings_vim_keys = file.settings_vim_keys.or(self.settings_vim_keys);
+        self.copy_on_select = file.copy_on_select.or(self.copy_on_select);
         self.minimum_contrast = file.minimum_contrast.or(self.minimum_contrast);
         self.scrollback_limit = file.scrollback_limit.or(self.scrollback_limit);
     }

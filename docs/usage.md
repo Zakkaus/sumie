@@ -4,7 +4,7 @@
 
 ## Selection and clipboard
 
-On Linux Wayland, drag with the left mouse button to select text. When the program does not track the mouse, double-click to select a word or full URL, or triple-click to select a logical line including soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
+On Linux Wayland, drag with the left mouse button to select text. When the program does not track the mouse, double-click to select a word or full URL, or triple-click to select a logical line including soft wraps. Drag after a double- or triple-click to extend the selection by words or lines. Releasing the button copies the selection to the clipboard and, if the compositor supports it, to primary selection; set `copy-on-select = false` to copy only with the shortcut. Ctrl+Shift+C copies to the clipboard again, and Ctrl+Shift+V pastes from it.
 
 Middle-click in a terminal pane to paste the primary selection. If the program tracks the mouse, it receives the middle click instead. Without the Wayland primary-selection protocol, middle-click paste is disabled.
 
@@ -51,7 +51,7 @@ Press Ctrl+= or Ctrl++ to increase the terminal font size by 1 pt, or Ctrl+- to 
 
 On macOS, the terminal uses Metal and reads the same `sumie.toml` as on Linux. Use Cmd+C and Cmd+V to copy and paste. Cmd+T opens a tab and Cmd+N a window; Cmd+E splits right and Cmd+O splits down. Cmd+W closes the focused pane. Use Cmd+= and Cmd+- to zoom and Cmd+0 to restore the font size. Cmd+1 through Cmd+8 select tabs by position; Cmd+9 selects the last tab. Cmd+Arrow moves between panes, and Cmd+Shift+Return toggles pane zoom.
 
-Dragging selects without copying; Cmd+click opens a link. When the program tracks the mouse, hold Option to send it a left-button drag instead of selecting. Left Option is Meta for keyboard input; right Option types the layout's characters, including dead keys. Input methods compose in place.
+Releasing a drag copies the selection to the clipboard, and Cmd+C copies it again; set `copy-on-select = false` to copy only with Cmd+C. Cmd+click opens a link. When the program tracks the mouse, hold Option to send it a left-button drag instead of selecting. Left Option is Meta for keyboard input; right Option types the layout's characters, including dead keys. Input methods compose in place.
 
 Right-click or Control-click a pane for its context menu. When the pane has a selection, the menu offers Look Up and Translate for the selected text, Copy, Paste, and the Services submenu, as a macOS text view does; otherwise it offers Paste. Sumie titles Copy and Paste in the interface language; macOS titles the rest. When the program tracks the mouse, it receives the right-click instead, and a Control-click reaches it like any other click.
 

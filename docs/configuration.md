@@ -87,6 +87,7 @@ of the listed strings. A setting that is not in the file takes its default.
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
+| `copy-on-select` | bool | `true` | Copy a selection to the clipboard when the mouse button is released; on Linux, also to the primary selection. With `false`, only the copy shortcut copies it. |
 | `include` | list of paths | none | Files to read before this one, relative to the file that lists them. Later includes override earlier ones; the including file overrides all of them per key. |
 | `language` | choice: `auto`, `en`, `zh-TW`, `zh-CN`, `ja` | `"auto"` | Language of the settings editor and window messages. `auto` uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` or `LANG`, with English as the fallback; in a Chinese tag, `Hans` or `Hant` takes precedence over the region. |
 | `minimum-contrast` | number, 1.0–21.0 | `1.1` | Minimum WCAG contrast ratio for text. `1.0` disables the correction. |

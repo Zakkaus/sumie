@@ -56,7 +56,7 @@ impl PaneHost {
             pane.set_click_interval(millis);
         }
         pane.set_primary_selection(self.primary_selection);
-        pane.set_wheel_lines(config.scroll.wheel_lines());
+        pane.configure_mouse(config);
         watches.register_pane(
             id,
             pane.pty.output_fd(),

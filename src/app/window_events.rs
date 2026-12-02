@@ -58,7 +58,7 @@ impl App {
                 session.resize_grid()?;
             }
             for tab in session.all_panes_mut() {
-                tab.pane.set_wheel_lines(next.scroll.wheel_lines());
+                tab.pane.configure_mouse(&next);
                 if changes.scrollback_limit {
                     tab.pane
                         .terminal

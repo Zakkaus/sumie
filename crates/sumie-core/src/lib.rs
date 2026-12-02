@@ -97,13 +97,6 @@ impl Platform {
     pub const fn link_survives_motion(self) -> bool {
         matches!(self, Self::MacOS)
     }
-
-    /// Whether releasing a selection drag copies it: Linux mirrors the X11 habit, macOS copies
-    /// only on Cmd+C.
-    #[must_use]
-    pub const fn copies_on_release(self) -> bool {
-        matches!(self, Self::Linux)
-    }
 }
 
 /// Commands accepted by the pane owner. The view never writes to a PTY directly.

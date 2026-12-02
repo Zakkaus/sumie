@@ -185,7 +185,7 @@ fn mac_event(phase: MousePhase, column: u16, modifiers: KeyModifiers) -> MouseEv
 }
 
 #[test]
-fn mac_drag_selects_without_copying_and_tracking_tells_a_click_from_a_drag() {
+fn mac_drag_selects_and_tracking_tells_a_click_from_a_drag() {
     use MousePhase::{Motion, Press, Release};
     let (left, right) = (Button::Left, Button::Right);
     let plain = KeyModifiers::default();
@@ -194,12 +194,12 @@ fn mac_drag_selects_without_copying_and_tracking_tells_a_click_from_a_drag() {
     let drag = Dispatch::Select(SelectStep::Drag(SelectionUnit::Cell));
     let finish = Dispatch::Select(SelectStep::Finish {
         unit: SelectionUnit::Cell,
-        copy: false,
+        copy: true,
     });
     let from = Dispatch::Select(SelectStep::DragFrom(CellPosition { row: 0, column: 3 }));
     let mut state = MouseState::new(Platform::MacOS);
     for (step, (phase, column, modifiers, tracking, expected)) in [
-        // Without tracking a drag selects, and its release does not copy.
+        // Without tracking a drag selects, and its release copies.
         (Press(left, 0), 0, plain, false, begin),
         (Motion, 2, plain, false, drag),
         (Release(left), 2, plain, false, finish),
@@ -288,6 +288,33 @@ fn control_alt_left_stays_local_only_on_linux() {
 }
 
 #[test]
+fn turning_copy_on_select_off_keeps_the_release_from_copying() {
+    use MousePhase::{Press, Release};
+    let modes = MouseModes {
+        tracking: false,
+        alternate: false,
+        alternate_scroll: false,
+    };
+    for platform in [Platform::Linux, Platform::MacOS] {
+        let mut state = MouseState::new(platform);
+        state.set_copy_on_select(false);
+        let plain = KeyModifiers::default();
+        let press = state.dispatch(mac_event(Press(Button::Left, 0), 0, plain), modes);
+        assert_eq!(
+            press,
+            Dispatch::Select(SelectStep::Begin(SelectionUnit::Cell))
+        );
+        assert_eq!(
+            state.dispatch(mac_event(Release(Button::Left), 0, plain), modes),
+            Dispatch::Select(SelectStep::Finish {
+                unit: SelectionUnit::Cell,
+                copy: false,
+            })
+        );
+    }
+}
+
+#[test]
 fn mac_context_menu_opens_only_without_tracking() {
     use MousePhase::{Press, Release};
     let (left, right) = (Button::Left, Button::Right);
@@ -364,7 +391,7 @@ fn a_held_back_press_is_a_click_only_inside_its_cell() {
     let from = Dispatch::Select(SelectStep::DragFrom(CellPosition { row: 0, column: 9 }));
     let finish = Dispatch::Select(SelectStep::Finish {
         unit: SelectionUnit::Cell,
-        copy: false,
+        copy: true,
     });
     held_back_steps(&[
         // The click reports the press where it landed, not where it was released.
@@ -489,7 +516,7 @@ fn mac_links_take_command_and_a_drag_off_cancels_the_open() {
         let release = send(Release(Button::Left), 3, command, false);
         assert!(matches!(
             release,
-            Dispatch::Select(SelectStep::Finish { copy: false, .. })
+            Dispatch::Select(SelectStep::Finish { copy: true, .. })
         ));
         // Ctrl is not the macOS link modifier.
         send(Press(Button::Left, 5000), 1, control, true);

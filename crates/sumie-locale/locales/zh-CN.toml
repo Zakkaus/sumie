@@ -99,6 +99,8 @@
 "setting.scroll.wheel-lines.help" = "鼠标滚轮每格滚动历史记录的行数，或在 `less` 等程序中发送的方向键数。"
 "setting.settings-vim-keys.label" = "设置中的 Vim 键"
 "setting.settings-vim-keys.help" = "在设置编辑器中，除了方向键还可使用 h、j、k、l。"
+"setting.copy-on-select.label" = "选中即复制"
+"setting.copy-on-select.help" = "松开鼠标时将选中内容复制到剪贴板；Linux 还会写入主选区。关闭后只有复制快捷键会复制。"
 
 "setting.keybinds.help" = "按 Enter 录制快捷键（限一组）。"
 "setting.keybinds.copy.label" = "复制"

@@ -99,6 +99,8 @@
 "setting.scroll.wheel-lines.help" = "マウスホイール 1 目盛りで履歴をスクロールする行数、または `less` などのプログラムに送る矢印キーの数です。"
 "setting.settings-vim-keys.label" = "設定の Vim キー"
 "setting.settings-vim-keys.help" = "設定エディタで矢印キーに加えて h、j、k、l を使います。"
+"setting.copy-on-select.label" = "選択時にコピー"
+"setting.copy-on-select.help" = "マウスボタンを離したときに選択範囲をクリップボードへコピーします。Linux ではプライマリセレクションにも書き込みます。オフにするとコピーのショートカットでのみコピーします。"
 
 "setting.keybinds.help" = "Enter でキーを割り当て（1 組）。"
 "setting.keybinds.copy.label" = "コピー"

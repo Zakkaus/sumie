@@ -312,10 +312,11 @@ mod tests {
     fn every_leaf_has_title_and_category() {
         let settings = settings();
         let paths: Vec<_> = settings.iter().map(|info| info.path.as_str()).collect();
-        assert_eq!(paths.len(), 28 + sumie_core::BINDINGS.len(), "{paths:?}");
+        assert_eq!(paths.len(), 29 + sumie_core::BINDINGS.len(), "{paths:?}");
         assert_eq!(
             paths[..9],
             [
+                "copy-on-select",
                 "include",
                 "language",
                 "minimum-contrast",
@@ -324,7 +325,6 @@ mod tests {
                 "font.family",
                 "font.size",
                 "font.weight",
-                "font.hinting",
             ]
         );
         for info in &settings {
@@ -346,7 +346,7 @@ mod tests {
                 .count()
         };
         let counts = Category::ALL.map(count);
-        assert_eq!(counts, [9, 4, 7, 8, sumie_core::BINDINGS.len(), 0, 0]);
+        assert_eq!(counts, [9, 4, 7, 9, sumie_core::BINDINGS.len(), 0, 0]);
     }
 
     #[test]

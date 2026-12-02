@@ -103,8 +103,12 @@ impl LocalPane {
         self.mouse.state.set_click_interval(millis);
     }
 
-    pub(crate) fn set_wheel_lines(&mut self, lines: u8) {
-        self.mouse.state.set_wheel_lines(lines);
+    /// Apply the mouse settings: wheel lines and copy on select.
+    pub(crate) fn configure_mouse(&mut self, config: &sumie_config::Config) {
+        self.mouse
+            .state
+            .set_wheel_lines(config.scroll.wheel_lines());
+        self.mouse.state.set_copy_on_select(config.copy_on_select());
     }
 
     pub(crate) fn pointer_modifiers_changed(&mut self, modifiers: sumie_core::KeyModifiers) {

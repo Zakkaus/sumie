@@ -131,6 +131,7 @@ pub struct MouseState {
     held: [Option<Button>; 3],
     wheel: Wheel,
     wheel_lines: u8,
+    copy_on_select: bool,
 }
 
 impl MouseState {
@@ -147,6 +148,7 @@ impl MouseState {
             held: [None; 3],
             wheel: Wheel::default(),
             wheel_lines: 3,
+            copy_on_select: true,
         }
     }
 
@@ -157,6 +159,11 @@ impl MouseState {
     /// Lines or arrow keys one wheel notch scrolls when the program does not take the wheel.
     pub fn set_wheel_lines(&mut self, lines: u8) {
         self.wheel_lines = lines;
+    }
+
+    /// Whether releasing a selection drag copies it.
+    pub fn set_copy_on_select(&mut self, copy: bool) {
+        self.copy_on_select = copy;
     }
 
     /// Enable Linux middle-click paste when the compositor offers primary selection.
@@ -343,7 +350,7 @@ impl MouseState {
             if let Some((unit, _)) = self.selecting.take() {
                 return Dispatch::Select(SelectStep::Finish {
                     unit,
-                    copy: self.platform.copies_on_release(),
+                    copy: self.copy_on_select,
                 });
             }
         }
