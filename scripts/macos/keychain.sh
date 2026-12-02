@@ -37,13 +37,16 @@ case ${1-}:$# in
         ;;
     delete:2)
         keychain=$2
+        # The keychain holds the private key, so a failed restore must not keep it.
+        status=0
         if [ -f "$keychain.search" ]; then
-            xargs security list-keychains -d user -s < "$keychain.search"
+            xargs security list-keychains -d user -s < "$keychain.search" || status=$?
             rm -f "$keychain.search"
         fi
         if [ -e "$keychain" ]; then
-            security delete-keychain "$keychain"
+            security delete-keychain "$keychain" || status=$?
         fi
+        exit "$status"
         ;;
     *)
         printf 'usage: %s create KEYCHAIN P12 | delete KEYCHAIN\n' "$0" >&2

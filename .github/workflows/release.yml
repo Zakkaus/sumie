@@ -34,23 +34,21 @@ jobs:
             zig-sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    steps: &build-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    # build-macos repeats the shared steps by alias, so only it holds the signing steps.
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The signing key reaches only commits on main, after the owner approves the environment.
-      - name: Check that the commit is on main
-        if: runner.os == 'macOS'
-        run: |
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       # The runner context is not available in job-level env, so export these here.
-      - name: Point the build caches at the runner temp directory
+      - &target-dirs
+        name: Point the build caches at the runner temp directory
         shell: bash
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/sumie-target" >> "$GITHUB_ENV"
           echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
-      - name: Resolve the version
+      - &version
+        name: Resolve the version
         id: version
         shell: bash
         env:
@@ -68,8 +66,10 @@ jobs:
             '' | *[!0-9A-Za-z.+-]*) echo "unusable version: $version" >&2; exit 1 ;;
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: rustup toolchain install stable --profile minimal
-      - name: Check the tag against the workspace version
+      - &toolchain
+        run: rustup toolchain install stable --profile minimal
+      - &tag-version
+        name: Check the tag against the workspace version
         if: github.ref_type == 'tag'
         shell: bash
         env:
@@ -82,16 +82,17 @@ jobs:
             exit 1
           fi
       - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev
       # ziglang.org sometimes serves a runner at a few KiB/s; keep the checked archive.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &zig-archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zig-archive
           key: zig-${{ matrix.target }}-${{ matrix.zig-sha256 }}
-      - name: Install Zig 0.17.1
+      - &zig
+        name: Install Zig 0.17.1
         shell: bash
         env:
           ZIG_PLATFORM: ${{ matrix.target }}
@@ -113,7 +114,8 @@ jobs:
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       # libghostty-vt's Zig build takes most of a cold run; manual runs reuse it and Cargo's
       # output. Tags build cold: a restored Ghostty extraction keeps older build.rs patches.
-      - if: github.event_name != 'push'
+      - &build-cache
+        if: github.event_name != 'push'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -121,14 +123,15 @@ jobs:
             ${{ runner.temp }}/sumie-target
           key: release-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'crates/sumie-vt/build.rs') }}
           restore-keys: release-${{ matrix.runner }}-
-      - if: runner.os == 'macOS'
-        run: echo 'MACOSX_DEPLOYMENT_TARGET=13.0' >> "$GITHUB_ENV"
-      - name: Build the release binary
+      - &build
+        name: Build the release binary
         run: cargo build --release --locked --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.jsonl"
-      - name: Binary reads its configuration without a window
+      - &config-check
+        name: Binary reads its configuration without a window
         run: '"$CARGO_TARGET_DIR/release/sumie" config show --defaults > /dev/null'
 
-      - name: Generate third-party license notices
+      - &licenses
+        name: Generate third-party license notices
         run: |
           cargo install --locked --version 0.9.3 --features cli --root "$RUNNER_TEMP/license-tool" cargo-about
           PATH="$RUNNER_TEMP/license-tool/bin:$PATH" cargo about generate --locked --fail \
@@ -137,7 +140,6 @@ jobs:
             > "$RUNNER_TEMP/THIRD-PARTY-LICENSES"
 
       - name: Package the Linux tarball
-        if: runner.os == 'Linux'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           TARGET: ${{ matrix.target }}
@@ -149,7 +151,6 @@ jobs:
           tar -xOzf "$archive" "sumie-$VERSION-$TARGET/THIRD-PARTY-LICENSES" |
             cmp - "$RUNNER_TEMP/THIRD-PARTY-LICENSES"
       - name: Run the Linux desktop install examples
-        if: runner.os == 'Linux'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           TARGET: ${{ matrix.target }}
@@ -172,8 +173,45 @@ jobs:
                 '
               )
           done
+      - &upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
+  # Only this job reads the signing key: the macos-signing environment admits main and v* tags
+  # and waits for the owner's approval of each run.
+  build-macos:
+    environment: macos-signing
+    strategy:
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-macos
+            zig-sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      # The signing key reaches only commits on main, after the owner approves the environment.
+      # The full refspec keeps a tag named main from standing in for the branch.
+      - name: Check that the commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - *target-dirs
+      - *version
+      - *toolchain
+      - *tag-version
+      - *zig-archive
+      - *zig
+      - *build-cache
+      - run: echo 'MACOSX_DEPLOYMENT_TARGET=13.0' >> "$GITHUB_ENV"
+      - *build
+      - *config-check
+      - *licenses
       - name: Create the signing keychain
-        if: runner.os == 'macOS'
         env:
           P12: ${{ secrets.MACOS_SIGNING_P12 }}
           SUMIE_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
@@ -184,7 +222,6 @@ jobs:
           scripts/macos/keychain.sh create "$RUNNER_TEMP/signing/sumie.keychain-db" "$RUNNER_TEMP/signing/sumie.p12"
       # rsvg-convert renders the icon master; scripts/macos/bundle.sh fails without it.
       - name: Bundle sumie.app and create the disk image
-        if: runner.os == 'macOS'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           SUMIE_REQUIRE_ICON: '1'
@@ -209,30 +246,11 @@ jobs:
           mv "$dmg" "$RUNNER_TEMP/dist/"
           ls -l "$RUNNER_TEMP/dist"
       - name: Delete the signing keychain
-        if: always() && runner.os == 'macOS'
+        if: always()
         run: |
+          trap 'rm -rf "$RUNNER_TEMP/signing"' EXIT
           scripts/macos/keychain.sh delete "$RUNNER_TEMP/signing/sumie.keychain-db"
-          rm -rf "$RUNNER_TEMP/signing"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ matrix.target }}
-          path: ${{ runner.temp }}/dist/*
-          if-no-files-found: error
-
-  # Only this job reads the signing key: the macos-signing environment admits main and v* tags
-  # and waits for the owner's approval of each run.
-  build-macos:
-    environment: macos-signing
-    strategy:
-      matrix:
-        include:
-          - runner: macos-26
-            target: aarch64-macos
-            zig-sha256: 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    steps: *build-steps
+      - *upload
 
   draft-release:
     if: github.ref_type == 'tag'
