@@ -2,6 +2,10 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.5
+
+- On macOS, the app is signed with sumie's own self-signed certificate instead of ad hoc. If you granted 0.1.4 or earlier Screen Recording or Accessibility, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
+
 ## What's new in 0.1.4
 
 - On macOS, the title bar shares the terminal's background, opacity and blur, with the title centered and dimmed as in native windows. Set `window.titlebar-color = "system"` to keep the system title bar.
@@ -37,13 +41,10 @@ Checksums are in `SHA256SUMS`.
 ## macOS
 
 - arm64 (Apple silicon) only.
-- Drag `sumie.app` to Applications. From this release on, the app is signed with sumie's own
-  self-signed certificate; it is not notarized. If Gatekeeper blocks the first launch, dismiss
-  the warning, then go to System Settings → Privacy & Security and choose **Open Anyway**. Or run
-  `xattr -dr com.apple.quarantine /Applications/sumie.app`.
-- Earlier releases were signed ad hoc. If you granted one of them Screen Recording or
-  Accessibility, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and
-  `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
+- Drag `sumie.app` to Applications. Releases after 0.1.4 are signed with sumie's own
+  self-signed certificate, earlier ones ad hoc; none is notarized. If Gatekeeper blocks the first
+  launch, dismiss the warning, then go to System Settings → Privacy & Security and choose
+  **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/sumie.app`.
 - The app uses the system monospaced font by default and does not bundle fonts.
 - The deployment target is macOS 13.0. Only macOS 26 and 27 are tested.
 
