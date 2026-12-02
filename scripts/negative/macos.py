@@ -388,7 +388,11 @@ def macos_process_controls():
           "two-close: closing the second window ended the first window's child")
     probe("Quit only the focused window", "macos-repeat", "src/macos/driver/windows.rs",
           replace_once("            return self.drain(context, Quit::Ordinary);\n",
-                       "            self.choose(context, self.focused, Event::Quit(Quit::Ordinary))?;\n"
+                       "            for (id, driver) in &mut self.drivers {\n"
+                       "                if Some(*id) == self.focused {\n"
+                       "                    driver.drain(context, &mut self.process)?;\n"
+                       "                }\n"
+                       "            }\n"
                        "            return Ok(self.finish());\n"),
           "two-quit: 1 of 2 closing children reaped")
     probe("confirm Quit in each window", "macos-repeat", "src/macos/driver/windows.rs",
