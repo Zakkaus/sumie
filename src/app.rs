@@ -23,13 +23,13 @@ use std::time::{Duration, Instant};
 
 use sumie_config::Language;
 use sumie_core::{
-    CellPosition, CellRange, Pane, PaneCommand, PaneEffect, Selection, WindowTabs,
+    CellPosition, CellRange, Pane, PaneCommand, PaneEffect, Selection, SelectionPoint, WindowTabs,
     mouse::{SelectStep, SelectionUnit},
     notify::{Gate, Progress},
     splits::{Layout, Rect, SplitTree},
 };
 use sumie_render::{SurfaceError, SurfaceFrame};
-use sumie_vt::Snapshot;
+use sumie_vt::{GridAnchor, Snapshot};
 
 use crate::{
     Result, capture,
@@ -126,8 +126,7 @@ struct PaneState {
     search: Option<search::Bar>,
     viewer: Option<viewer::Viewer>,
     selection: Selection,
-    /// The viewport's top screen row when the selection last matched it.
-    selection_top: u32,
+    selection_pins: Option<SelectionPins>,
     selected_text: String,
     pane: LocalPane,
     directory: directory::Directory,
@@ -284,16 +283,20 @@ impl PaneState {
             SelectStep::Clear => self.clear_selection(),
         }
         let range = self.selection.range();
-        if old != range {
-            self.frame_dirty = true;
-            self.selection_top = self.pane.terminal.viewport_top()?;
-            if let Some(range) = range {
+        self.frame_dirty |= old != range;
+        match range {
+            // A gesture also drops a selection hidden on the other screen.
+            None => {
+                self.selection_pins = None;
+                self.selected_text.clear();
+            }
+            Some(range) if old != Some(range) => {
+                self.selection_pins = Some(self.pin_selection(range)?);
                 self.pane
                     .terminal
                     .write_selection_text(range, &mut self.selected_text)?;
-            } else {
-                self.selected_text.clear();
             }
+            Some(_) => (),
         }
         let SelectStep::Finish { copy, .. } = step else {
             return Ok(false);
@@ -301,10 +304,33 @@ impl PaneState {
         Ok(self.selection.release().is_some() && copy)
     }
 
+    fn pin_selection(&self, range: CellRange) -> Result<SelectionPins> {
+        let terminal = &self.pane.terminal;
+        let top = i64::from(terminal.viewport_top()?);
+        let track = |point: SelectionPoint| -> Result<GridAnchor> {
+            let row = u32::try_from(top + point.row)?;
+            Ok(terminal.track_cell(row, point.column)?)
+        };
+        Ok(SelectionPins {
+            start: track(range.start)?,
+            end: track(range.end)?,
+            alternate: terminal.alternate_screen()?,
+        })
+    }
+
     fn clear_selection(&mut self) {
         self.selection = Selection::default();
+        self.selection_pins = None;
         self.selected_text.clear();
     }
+}
+
+/// Selection endpoints that Ghostty moves with their text through scrolling and history
+/// eviction, and the screen they were made on.
+struct SelectionPins {
+    start: GridAnchor,
+    end: GridAnchor,
+    alternate: bool,
 }
 
 impl Session {

@@ -125,15 +125,15 @@ impl Selection {
         self.range
     }
 
-    /// Keep a finished range on its text when the view moves `rows` rows down the content.
-    /// A drag in progress is dropped with its range, since its press cell moved away.
-    pub fn view_moved(&mut self, rows: i64) {
+    /// Move a finished range to where its text now is, or hide it with `None`.
+    /// Returns false and drops a drag in progress, since its press cell moved away.
+    pub fn follow(&mut self, range: Option<CellRange>) -> bool {
         if self.drag.is_some() {
             *self = Self::default();
-        } else if let Some(range) = &mut self.range {
-            range.start.row -= rows;
-            range.end.row -= rows;
+            return false;
         }
+        self.range = range;
+        true
     }
 }
 

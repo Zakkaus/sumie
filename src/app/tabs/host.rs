@@ -74,7 +74,7 @@ impl PaneHost {
             search: None,
             viewer: None,
             selection: Selection::default(),
-            selection_top: 0,
+            selection_pins: None,
             selected_text: String::new(),
             pane,
             directory: directory::Directory::at_spawn(cwd),

@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use crate::platform::{
     Event, PointerButton as Button, PointerEvent, PointerPhase as Phase, Position,
 };
-use sumie_core::{Pane, PaneAction, PaneCommand, TabAction, splits::Rect};
+use sumie_core::{
+    CellRange, Pane, PaneAction, PaneCommand, SelectionPoint, TabAction, splits::Rect,
+};
 use sumie_ui::TabHit;
 
 use super::notices::{Alerts, Serviced};
@@ -160,17 +162,7 @@ impl PaneState {
             self.snapshot_pace.rebuilt(Instant::now());
             self.hover.before_snapshot(&self.pane.terminal);
             let next = self.pane.snapshot()?;
-            let top = self.pane.terminal.viewport_top()?;
-            if top != self.selection_top {
-                // Scrolling, or output that pushed rows into history, moved the view.
-                let moved = i64::from(top) - i64::from(self.selection_top);
-                self.selection.view_moved(moved);
-                self.selection_top = top;
-                if self.selection.range().is_none() {
-                    self.clear_selection();
-                    self.frame_dirty = true;
-                }
-            }
+            self.follow_selection()?;
             if let Some(range) = self.selection.range()
                 && !self
                     .pane
@@ -183,6 +175,39 @@ impl PaneState {
             if self.snapshot.as_ref() != Some(&next) {
                 self.snapshot = Some(next);
                 self.frame_dirty = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Place the selection where its pinned text now is in the viewport, hide it while
+    /// the other screen is active, and clear it once history eviction drops an endpoint.
+    fn follow_selection(&mut self) -> Result<()> {
+        let Some(pins) = &self.selection_pins else {
+            return Ok(());
+        };
+        let terminal = &self.pane.terminal;
+        let mut range = None;
+        if terminal.alternate_screen()? == pins.alternate {
+            let (Some(start), Some(end)) = (pins.start.position()?, pins.end.position()?) else {
+                self.clear_selection();
+                self.frame_dirty = true;
+                return Ok(());
+            };
+            let top = i64::from(terminal.viewport_top()?);
+            let point = |(row, column): (u32, u16)| SelectionPoint {
+                row: i64::from(row) - top,
+                column,
+            };
+            range = Some(CellRange {
+                start: point(start),
+                end: point(end),
+            });
+        }
+        if range != self.selection.range() {
+            self.frame_dirty = true;
+            if !self.selection.follow(range) {
+                self.clear_selection();
             }
         }
         Ok(())
