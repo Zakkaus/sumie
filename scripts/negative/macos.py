@@ -317,7 +317,7 @@ def macos_controls():
               replace_once("                    copy: self.copy_on_select,\n", "                    copy: false,\n"),
               "pasteboard: copy: after the drag release the board kept the sentinel")
         # A unit test, so no check ever serves the general board.
-        probe("select the general board in a macos-ci build", "test", "src/macos/pasteboard.rs",
+        probe("select the general board in a macos-ci build", "test", "src/macos/pasteboard/child.rs",
               replace_once("    Ok(Board::named(name)?)\n}", "    let _ = name;\n    Ok(Board::General)\n}"),
               "test macos::pasteboard::tests::a_ci_build_serves_only_a_named_board ... FAILED")
         probe("start a helper for every repeated paste", "test", "src/macos/pasteboard.rs",
@@ -348,13 +348,23 @@ def macos_controls():
                            "        let _ = at;\n        fifo.waiting.push_back(entry);\n"),
               "test macos::pasteboard::tests::requests_across_windows_start_in_input_order ... FAILED")
         probe("hand the board over at a cancel", "test", "src/macos/pasteboard.rs",
-              replace_once("                if replied {\n                    self.queue.release();\n                }\n",
-                           "                self.queue.release();\n"),
+              replace_once("if fifo.holder == Some(self.window) && self.children() == 0 {",
+                           "if fifo.holder == Some(self.window) {"),
               "test macos::pasteboard::tests::a_cancelled_helper_holds_the_board_until_it_exits ... FAILED")
         probe("index the context menu's items by position", "test", "src/macos/window/menu.rs",
-              replace_once("            .map(|item| (self.locale.text(item.title_key()), tag(*item)))\n",
-                           "            .enumerate()\n"
-                           "            .map(|(index, item)| (self.locale.text(item.title_key()), index))\n"),
+              replace_once("    let tag = |item| ITEMS.iter().position(|known| *known == item);\n"
+                           "    MenuItem::for_selection(selection)\n"
+                           "        .iter()\n"
+                           "        .map(|&item| {\n"
+                           "            (\n"
+                           "                locale.text(item.title_key()),\n"
+                           "                tag(item).expect(\"every item has a tag\"),\n"
+                           "            )\n"
+                           "        })\n",
+                           "    MenuItem::for_selection(selection)\n"
+                           "        .iter()\n"
+                           "        .enumerate()\n"
+                           "        .map(|(index, item)| (locale.text(item.title_key()), index))\n"),
               "test macos::window::menu::tests::a_choice_names_its_item_whatever_menu_showed_since ... FAILED")
         probe("ask a repeated Quit in the focused window", "test", "src/macos/driver/windows.rs",
               replace_once("    let asking = sessions.iter().find(|(_, asks)| *asks);\n",
@@ -411,7 +421,7 @@ def macos_process_controls():
     probe("drop a closing window's Cmd+N", "macos-new-window", "src/macos/driver/windows.rs",
           replace_once("let (State::Open(open) | State::Hiding(open, _)) = &mut driver.state else {",
                        "let State::Open(open) = &mut driver.state else {"),
-          "new-close: the closing window's Cmd+N opened no window")
+          "new-close: the process drained while the new window opened")
     probe("drain when the last window hides", "macos-new-window", "src/macos/driver.rs",
           replace_once("        process.open -= 1;\n",
                        "        process.open -= 1;\n        if process.open == 0 {\n"
@@ -480,8 +490,8 @@ def macos_window_controls():
               replace_once("                readback,\n", "                readback: false,\n"),
               "cycle capture: the reopened window did not present a PNG")
         probe("swallow Quit while cycling", "macos-exit", "src/macos/runner/terminal.rs",
-              replace_once("                if matches!(event, Event::Quit(_)) {\n"
-                           "                    control.cycle = None;\n                }\n", ""),
+              replace_once("                    if matches!(event, Event::Quit(_)) {\n"
+                           "                        control.cycle = None;\n                    }\n", ""),
               "cycle-quit: Quit did not finish the drain through AppKit")
         probe("accept an early exit from a screenshot run", "macos-shell", "src/macos/driver.rs",
               replace_once("    if let Some(count) = frames {", "    if let Some(count) = frames.filter(|_| false) {"),
@@ -500,13 +510,12 @@ def macos_window_controls():
               replace_once("if watches.take_exit_ready(*id) || pty.close_deadline().is_some_and(|at| at <= now) {",
                            "if watches.take_exit_ready(*id) {"),
               "close: no SIGKILL at the 3 s grace period")
-        probe("ordinary Quit skips confirmation", "macos-repeat", "src/macos/driver.rs",
-              replace_once("            (State::Open(open), Event::Quit(Quit::Ordinary)) if open.app.is_some() => {\n"
-                           "                open.window.queue(Event::CloseRequested);\n            }\n", ""),
+        probe("ordinary Quit skips confirmation", "macos-repeat", "src/macos/driver/windows.rs",
+              replace_once("        if !confirm {\n", "        if !confirm || !sessions.is_empty() {\n"),
               "repeat: Quit skipped confirmation")
-        probe("system quit waits for confirmation", "macos-system", "src/macos/driver.rs",
-              replace_once("Event::Quit(Quit::Ordinary)) if open.app.is_some()",
-                           "Event::Quit(_)) if open.app.is_some()"),
+        probe("system quit waits for confirmation", "macos-system", "src/macos/driver/windows.rs",
+              replace_once("(None, Event::Quit(Quit::Ordinary)) if !self.drivers.is_empty()",
+                           "(None, Event::Quit(_)) if !self.drivers.is_empty()"),
               "system: no reply within 4 s of the system quit")
         # Hosted CI records the clean run, but every planted leak must fail the gate.
         with patch.dict(os.environ, SUMIE_TIMING="enforce"):
