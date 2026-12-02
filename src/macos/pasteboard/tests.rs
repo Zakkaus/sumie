@@ -194,6 +194,29 @@ fn requests_across_windows_start_in_input_order() {
     assert_eq!(older.pasted, [("copied".to_owned(), 3)]);
 }
 
+/// Output with an OSC 52 copy is read in the turn a Cmd+V arrived: the PTY runs before the
+/// batch, so the paste reads the copy.
+#[test]
+fn a_terminal_copy_read_before_a_queued_paste_is_pasted() {
+    let board = unique();
+    let queue = Queue::default();
+    let mut window = Fixture::with_queue(child(&board), TIMEOUT, queue.clone());
+    window.request(Request::Write(Some("old".to_owned())));
+    window.settle();
+    let batch = VecDeque::from([(queue.stamp(), ())]);
+    let copy = request_stamp(None, &batch);
+    window
+        .pasteboard
+        .request(Request::Write(Some("new".to_owned())), copy);
+    let paste = request_stamp(Some(batch[0].0), &batch);
+    window
+        .pasteboard
+        .request(Request::Read { recipient: 4 }, paste);
+    window.pasteboard.start_next(&mut window.watches);
+    window.settle();
+    assert_eq!(window.pasted, [("new".to_owned(), 4)]);
+}
+
 /// A window's request times out, and its helper ignores the cancel until SIGKILL: another
 /// window's request starts only once that helper is reaped, so it never meets the board
 /// half-written.

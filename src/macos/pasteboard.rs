@@ -104,6 +104,13 @@ impl Queue {
     }
 }
 
+/// The stamp a request waits under: the delivered input's. The PTY output a turn reads before
+/// its batch takes the first queued input's, so its OSC 52 write starts ahead of a paste that
+/// input asks for; with nothing queued, a new stamp.
+pub(super) fn request_stamp<T>(input: Option<u64>, batch: &VecDeque<(u64, T)>) -> Option<u64> {
+    input.or_else(|| batch.front().map(|&(stamp, _)| stamp))
+}
+
 /// A window's side of the helper children. Call [`Pasteboard::service`] every turn and
 /// [`Pasteboard::start_next`] at its end.
 pub(super) struct Pasteboard {

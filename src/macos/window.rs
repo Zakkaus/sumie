@@ -349,6 +349,10 @@ impl MacWindow {
             .push_back((self.pasteboard.queue.stamp(), queued));
     }
 
+    fn stamp(&self) -> Option<u64> {
+        pasteboard::request_stamp(self.input, &self.batch)
+    }
+
     pub(super) const fn refresh(&self) -> std::time::Duration {
         self.slot.refresh()
     }
@@ -499,14 +503,14 @@ impl WindowOps for MacWindow {
 
     fn read_clipboard(&mut self, recipient: u64) {
         self.pasteboard
-            .request(Request::Read { recipient }, self.input);
+            .request(Request::Read { recipient }, self.stamp());
     }
 
     fn read_primary(&mut self, _: u64) {}
 
     fn write_clipboard(&mut self, text: String, _: bool) {
         self.pasteboard
-            .request(Request::Write(Some(text)), self.input);
+            .request(Request::Write(Some(text)), self.stamp());
     }
 
     fn show_context_menu(&mut self, selection: Option<String>) {
@@ -523,7 +527,7 @@ impl WindowOps for MacWindow {
             tracing::warn!("dropped a terminal clipboard write that is not UTF-8");
             return;
         };
-        self.pasteboard.request(Request::Write(text), self.input);
+        self.pasteboard.request(Request::Write(text), self.stamp());
     }
 
     fn queue_title(&mut self, title: String) {
