@@ -8,7 +8,6 @@ use sumie_render::{
 mod atlas;
 mod attributes;
 mod device;
-pub(crate) use device::forking;
 use device::{gpu_device, limited_gpu_device};
 mod readback;
 use readback::readback;

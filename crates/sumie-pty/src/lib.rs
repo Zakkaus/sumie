@@ -29,6 +29,8 @@ use child::{Child, Cleanup, ExitWatch};
 pub use opener::open_url;
 pub use reader::OUTPUT_SLOTS;
 use reader::Reader;
+#[cfg(feature = "test-support")]
+pub use spawn::exclude_spawns;
 pub use spawn::{socket_pair, spawn};
 
 pub const INPUT_LIMIT: usize = 1024 * 1024;

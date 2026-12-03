@@ -27,6 +27,11 @@ pub(crate) fn creating() -> RwLockReadGuard<'static, ()> {
     FORK.read().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Exclude child spawns and other exclusive users of the process-wide fork lock.
+pub fn exclude_spawns() -> RwLockWriteGuard<'static, ()> {
+    FORK.write().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Hold while a child process is created.
 pub(crate) fn spawning() -> RwLockWriteGuard<'static, ()> {
     #[cfg(test)]
@@ -37,7 +42,7 @@ pub(crate) fn spawning() -> RwLockWriteGuard<'static, ()> {
             signal.send(()).unwrap();
         }
     });
-    let guard = FORK.write().unwrap_or_else(PoisonError::into_inner);
+    let guard = exclude_spawns();
     #[cfg(target_os = "macos")]
     if let Err(error) = close_strays_on_exec() {
         tracing::warn!(%error, "could not mark inherited descriptors close-on-exec");

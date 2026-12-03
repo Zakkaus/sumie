@@ -1,19 +1,11 @@
-use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::RwLockWriteGuard;
 
 use sumie_render::{fallback_backends, instance_descriptor, wgpu};
 
-// libGLX_nvidia, which the Vulkan loader pulls in, registers a `pthread_atfork` handler that
-// takes a driver mutex while another thread creates or tears down a wgpu device. GPU tests
-// hold the read side for the life of their wgpu objects; a test that forks holds the write side.
-static GPU_FORK: RwLock<()> = RwLock::new(());
-
-/// Hold around a fork in a test so that no wgpu object is being created or dropped.
-pub(crate) fn forking() -> RwLockWriteGuard<'static, ()> {
-    GPU_FORK.write().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A device, with the guard that keeps forks out; bind the guard first so it drops last.
-type GpuDevice = (RwLockReadGuard<'static, ()>, wgpu::Device, wgpu::Queue);
+// Driver initialization and teardown must not overlap another test's device or a PTY fork:
+// the Vulkan loader can register driver callbacks with pthread_atfork. Bind the guard first
+// so the queue and device drop before the next test can spawn or create a device.
+type GpuDevice = (RwLockWriteGuard<'static, ()>, wgpu::Device, wgpu::Queue);
 
 pub(super) fn gpu_device(backends: wgpu::Backends) -> Option<GpuDevice> {
     limited_gpu_device(backends, u32::MAX)
@@ -24,7 +16,7 @@ pub(super) fn limited_gpu_device(
     backends: wgpu::Backends,
     texture_limit: u32,
 ) -> Option<GpuDevice> {
-    let guard = GPU_FORK.read().unwrap_or_else(PoisonError::into_inner);
+    let guard = sumie_pty::exclude_spawns();
     let (device, queue) = create_device(backends, texture_limit)?;
     Some((guard, device, queue))
 }
