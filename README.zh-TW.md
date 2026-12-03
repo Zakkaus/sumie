@@ -10,15 +10,15 @@ sumie 目前為預覽版，功能仍有未完善之處，各版本之間的行�
 
 ## 下載
 
-0.1.4 版：
+0.1.5 版：
 
 | 平台 | 檔案 |
 | --- | --- |
-| Linux x86_64 | [sumie-0.1.4-x86_64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.4/sumie-0.1.4-x86_64-linux.tar.gz) |
-| Linux aarch64 | [sumie-0.1.4-aarch64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.4/sumie-0.1.4-aarch64-linux.tar.gz) |
-| macOS（Apple 晶片） | [sumie-0.1.4-aarch64-macos.dmg](https://github.com/Zakkaus/sumie/releases/download/v0.1.4/sumie-0.1.4-aarch64-macos.dmg) |
+| Linux x86_64 | [sumie-0.1.5-x86_64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.5/sumie-0.1.5-x86_64-linux.tar.gz) |
+| Linux aarch64 | [sumie-0.1.5-aarch64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.5/sumie-0.1.5-aarch64-linux.tar.gz) |
+| macOS（Apple 晶片） | [sumie-0.1.5-aarch64-macos.dmg](https://github.com/Zakkaus/sumie/releases/download/v0.1.5/sumie-0.1.5-aarch64-macos.dmg) |
 
-下載後請以 [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases/download/v0.1.4/SHA256SUMS) 核對。其他版本見[發行頁面](https://github.com/Zakkaus/sumie/releases)。安裝步驟與 macOS Gatekeeper 警告的處理方式見[安裝](#安裝)。
+下載後請以 [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases/download/v0.1.5/SHA256SUMS) 核對。其他版本見[發行頁面](https://github.com/Zakkaus/sumie/releases)。安裝步驟與 macOS Gatekeeper 警告的處理方式見[安裝](#安裝)。
 
 ![macOS 上的 sumie：標題列與終端機背景同色，在 Starship 提示字元下執行 fastfetch](docs/images/screenshot.png)
 
@@ -65,6 +65,8 @@ Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfi
 tccutil reset ScreenCapture io.github.zakkaus.sumie
 tccutil reset Accessibility io.github.zakkaus.sumie
 ```
+
+之後的版本都以同一張憑證簽署，更新時兩項授權會保留。
 
 僅在 macOS 26 與 27 上測試。部署目標為 macOS 13.0。
 

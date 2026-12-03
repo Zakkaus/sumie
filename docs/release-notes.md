@@ -4,7 +4,13 @@ Checksums are in `SHA256SUMS`.
 
 ## What's new in 0.1.5
 
-- On macOS, the app is signed with sumie's own self-signed certificate instead of ad hoc. If you granted 0.1.4 or earlier Screen Recording or Accessibility, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
+- On macOS, the app is signed with sumie's own self-signed certificate instead of ad hoc, so Screen Recording and Accessibility grants survive updates and tools that need them, such as Claude's computer use, work inside sumie. If you granted 0.1.4 or earlier either permission, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
+- On macOS, all windows run in one process: sumie has one Dock icon and one Cmd+Tab entry, and Cmd+` moves between its windows.
+- On macOS, right-clicking opens a context menu with Look Up, Translate and Services for the selection.
+- Releasing the mouse button copies the selection to the clipboard, and on Linux also to the primary selection. Set `copy-on-select = false` to copy only with the shortcut.
+- A selection stays on its text while new output scrolls the view.
+- On macOS, a Cmd+V right after a program copies through OSC 52 pastes the new text instead of the old clipboard.
+- `sumie config` opens the settings editor, now laid out like btop's options menu, with the home directory shown as `~`.
 
 ## What's new in 0.1.4
 
