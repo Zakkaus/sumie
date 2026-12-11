@@ -18,7 +18,7 @@ SGR 2 dims the foreground to 50% opacity. Underlines can be single, double, curl
 
 ## Links
 
-On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag to another cell selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI to `xdg-open` and rejects bare paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.
+On Wayland, OSC 8 links have a faint dotted underline unless the terminal program sets its own. Detected URLs, and absolute or `~/` paths that exist on this machine, get a dotted underline on hover. Hold Ctrl for a hand pointer; the link hint becomes solid across soft wraps, without changing any underline set by the program. Ctrl+click opens the link on release without changing the selection; Ctrl+drag to another cell selects text instead. Both gestures work even when the terminal program tracks the mouse. Sumie passes the URI, or the path without a trailing `:line`, to `xdg-open` and rejects relative paths, remote `file:` URLs, unrecognized schemes, and URIs containing control characters or bidirectional formatting marks.
 
 If an OSC 8 link's label differs from its target, hold Ctrl over it to see the target URI in the pane's banner row.
 

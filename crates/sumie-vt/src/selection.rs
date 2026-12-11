@@ -42,7 +42,7 @@ unsafe extern "C" fn read_uri(data: *mut c_void, bytes: *const u8, len: usize) -
     let output = unsafe { &mut *data.cast::<LinkOutput<'_>>() };
     output.uri = std::str::from_utf8(bytes)
         .ok()
-        .and_then(|s| LinkUri::parse(s, output.host));
+        .and_then(|s| LinkUri::parse(s, output.host).or_else(|| LinkUri::local_path(s)));
     output.uri.is_some()
 }
 

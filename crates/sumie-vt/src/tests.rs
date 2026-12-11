@@ -1,5 +1,6 @@
 mod keys;
 mod kitty_budget;
+mod links;
 mod reports;
 
 use sumie_core::graphics::{ImageSource, PixelFormat};

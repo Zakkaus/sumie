@@ -30,11 +30,20 @@ pub fn install() void {
 }
 
 // Rust initializes this once before publishing it to any terminal thread.
-var regex: oni.Regex = undefined;
+// Ghostty's matcher counts CJK text as part of a word, so a path beside it has no edges.
+// A path must exist, so try the longest reading first: names with any letters, then ASCII.
+const path_start = "(?<![A-Za-z0-9_~/.\\-])~?/(?![/\\s])";
+const patterns = [_][]const u8{
+    url.regex,
+    path_start ++ "[^\\s\"'`<>|()\\[\\]{}，。、；：！？（）「」『』【】《》]+",
+    path_start ++ "[A-Za-z0-9_\\-.~:/@+=%#,]+",
+};
+var regexes: [patterns.len]oni.Regex = undefined;
 
 fn initLinks() callconv(.c) bool {
     oni.init(&.{oni.Encoding.utf8}) catch return false;
-    regex = oni.Regex.init(url.regex, .{}, oni.Encoding.utf8, oni.Syntax.default, null) catch return false;
+    for (patterns, &regexes) |pattern, *regex|
+        regex.* = oni.Regex.init(pattern, .{}, oni.Encoding.utf8, oni.Syntax.default, null) catch return false;
     return true;
 }
 
@@ -67,19 +76,22 @@ fn linkAt(terminal: Terminal.Terminal, reference: *const GridRef, out: *Selectio
     const map = screen.selectionStringMap(alloc, .{ .sel = line, .trim = false }) catch return .out_of_memory;
     defer map.deinit(alloc);
 
-    var iterator = map.searchIterator(regex);
-    while (iterator.next() catch return .no_value) |m| {
-        var match = m;
-        defer match.deinit();
-        const selection = match.selection();
-        if (!selection.contains(screen, pin)) continue;
-        if (writer) |sink| {
-            const start = match.offset + @as(usize, @intCast(match.region.starts()[0]));
-            const end = match.offset + @as(usize, @intCast(match.region.ends()[0]));
-            if (!sink.uri.emit(map.string[start..end])) return .no_value;
+    // Without a writer nothing checks that a path exists, so keep to Ghostty's matcher.
+    for (regexes[0..if (writer == null) 1 else regexes.len]) |regex| {
+        var iterator = map.searchIterator(regex);
+        while (iterator.next() catch return .no_value) |m| {
+            var match = m;
+            defer match.deinit();
+            const selection = match.selection();
+            if (!selection.contains(screen, pin)) continue;
+            if (writer) |sink| {
+                const start = match.offset + @as(usize, @intCast(match.region.starts()[0]));
+                const end = match.offset + @as(usize, @intCast(match.region.ends()[0]));
+                if (!sink.uri.emit(map.string[start..end])) continue;
+            }
+            out.* = .fromZig(selection);
+            return .success;
         }
-        out.* = .fromZig(selection);
-        return .success;
     }
     return .no_value;
 }
