@@ -169,8 +169,15 @@ impl PaneState {
                     .terminal
                     .selection_text_matches(range, &self.selected_text)?
             {
-                self.clear_selection();
-                self.frame_dirty = true;
+                if self.selection.dragging() {
+                    // A status line redrawn under the pointer must not end the gesture.
+                    self.pane
+                        .terminal
+                        .write_selection_text(range, &mut self.selected_text)?;
+                } else {
+                    self.clear_selection();
+                    self.frame_dirty = true;
+                }
             }
             if self.snapshot.as_ref() != Some(&next) {
                 self.snapshot = Some(next);

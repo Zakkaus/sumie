@@ -184,3 +184,41 @@ fn a_selection_waits_on_its_screen_while_the_alternate_screen_is_shown() {
     session.input(copy(), &mut window, false, None).unwrap();
     assert_eq!(window.copied, ["keep"]);
 }
+
+/// Drag upwards from "keep" on row 5 to "top" on row 3, redrawing with `output` on the way.
+fn drag_across(output: &[u8]) -> String {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let pane = session.active_mut();
+    pane.pane
+        .terminal
+        .write(b"\x1b[?1049h\x1b[4;1Htop\x1b[5;1Hbusy 1\x1b[6;1Hkeep");
+    pane.snapshot_dirty = true;
+    let cell = |row, column| CellPosition { row, column };
+    pane.select(SelectStep::DragFrom(cell(5, 3)), cell(4, 0))
+        .unwrap();
+    pane.pane.terminal.write(output);
+    pane.snapshot_dirty = true;
+    pane.update_snapshot().unwrap();
+    assert!(pane.selection.range().is_some(), "the drag was dropped");
+    pane.select(SelectStep::Drag(SelectionUnit::Cell), cell(3, 0))
+        .unwrap();
+    let finish = SelectStep::Finish {
+        unit: SelectionUnit::Cell,
+        copy: true,
+    };
+    assert!(pane.select(finish, cell(3, 0)).unwrap());
+    pane.selected_text().unwrap().unwrap()
+}
+
+#[test]
+fn a_drag_survives_a_redraw_of_its_text() {
+    assert_eq!(drag_across(b"\x1b[5;1Hbusy 2"), "top\nbusy 2\nkeep");
+}
+
+#[test]
+fn a_drag_survives_output_that_scrolls_its_text() {
+    let scrolled = drag_across(b"\x1b[24;1H\n");
+    assert!(scrolled.ends_with("busy 1\nkeep"), "{scrolled:?}");
+}

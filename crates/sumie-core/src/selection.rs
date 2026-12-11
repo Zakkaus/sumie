@@ -72,6 +72,27 @@ struct Drag {
     group: Option<CellRange>,
 }
 
+impl Drag {
+    /// Move each end by the rows its own endpoint of the range moved.
+    fn follow(&mut self, old: CellRange, new: CellRange) -> Option<()> {
+        let (start, end) = (new.start.row - old.start.row, new.end.row - old.end.row);
+        let (origin, head) = if self.origin <= self.head {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        let shift = |row: u16, by: i64| u16::try_from(i64::from(row) + by).ok();
+        let (origin_row, head_row) = (shift(self.origin.row, origin)?, shift(self.head.row, head)?);
+        self.origin.row = origin_row;
+        self.head.row = head_row;
+        if let Some(group) = &mut self.group {
+            group.start.row += origin;
+            group.end.row += origin;
+        }
+        Some(())
+    }
+}
+
 #[derive(Default)]
 pub struct Selection {
     drag: Option<Drag>,
@@ -125,15 +146,24 @@ impl Selection {
         self.range
     }
 
-    /// Move a finished range to where its text now is, or hide it with `None`.
-    /// Returns false and drops a drag in progress, since its press cell moved away.
+    #[must_use]
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// Move the range, and a drag in progress, to where its text now is, or hide a finished
+    /// range with `None`. Returns false and drops a drag that cannot stay in the viewport.
     pub fn follow(&mut self, range: Option<CellRange>) -> bool {
-        if self.drag.is_some() {
+        let kept = match (&mut self.drag, self.range, range) {
+            (Some(drag), Some(old), Some(new)) => drag.follow(old, new).is_some(),
+            (drag, ..) => drag.is_none(),
+        };
+        if kept {
+            self.range = range;
+        } else {
             *self = Self::default();
-            return false;
         }
-        self.range = range;
-        true
+        kept
     }
 }
 
