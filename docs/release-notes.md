@@ -2,6 +2,11 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.6
+
+- Dragging to select keeps the selection while the text under it changes or scrolls, so text can be copied from the bottom of a program that keeps redrawing its status line, such as Claude Code in tmux.
+- Absolute and `~/` paths that exist on this machine are links: Ctrl+click on Linux or Cmd+click on macOS opens them, beside Chinese text and with a trailing `:line` too.
+
 ## What's new in 0.1.5
 
 - On macOS, the app is signed with sumie's own self-signed certificate instead of ad hoc, so Screen Recording and Accessibility grants survive updates and tools that need them, such as Claude's computer use, work inside sumie. If you granted 0.1.4 or earlier either permission, run `tccutil reset ScreenCapture io.github.zakkaus.sumie` and `tccutil reset Accessibility io.github.zakkaus.sumie` once, then grant them again.
