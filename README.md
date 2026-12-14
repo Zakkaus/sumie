@@ -67,6 +67,18 @@ compatible adapter.
 Set `SUMIE_GPU_BACKEND=gl` to use OpenGL ES 3 directly.
 Install `tic` from ncurses for `xterm-sumie` support.
 
+**Gentoo.** The [gentoo-zh overlay](https://github.com/gentoo-zh/overlay) packages sumie as
+`x11-terms/sumie`, with the terminfo entry, shell integration, desktop entry and icons:
+
+```sh
+eselect repository enable gentoo-zh
+emaint sync -r gentoo-zh
+emerge --ask x11-terms/sumie
+```
+
+The package is keyworded `~amd64` and `~arm64`. On a stable system, accept the keyword first, for
+example with `x11-terms/sumie ~amd64` in `/etc/portage/package.accept_keywords`.
+
 **macOS.** `sumie-VERSION-aarch64-macos.dmg` is for Apple silicon only. Open it and drag
 `sumie.app` to Applications. Releases after 0.1.4 are signed with sumie's own self-signed
 certificate, earlier ones ad hoc. Neither is a Developer ID signature and the app is not

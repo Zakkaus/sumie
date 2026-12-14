@@ -54,6 +54,16 @@ cp -R share/. "${XDG_DATA_HOME:-$HOME/.local/share}/"
 
 Linux 版需要 `libwayland-client.so.0`、`libxkbcommon.so.0` 與 `libfontconfig.so.1`。預設使用 Vulkan，需要 `libvulkan.so.1` 與 Vulkan 驅動程式；若 Vulkan 無法建立繪製表面或找不到相容的介面卡，則改用 OpenGL ES 3，需要 `libEGL.so.1`、`libwayland-egl.so.1` 與驅動程式。設定 `SUMIE_GPU_BACKEND=gl` 可直接使用 OpenGL ES 3。若要使用 `xterm-sumie`，請安裝 ncurses 提供的 `tic`。
 
+**Gentoo。** [gentoo-zh overlay](https://github.com/gentoo-zh/overlay) 提供 `x11-terms/sumie` 套件，一併安裝 terminfo、shell 整合指令稿、桌面項目與圖示：
+
+```sh
+eselect repository enable gentoo-zh
+emaint sync -r gentoo-zh
+emerge --ask x11-terms/sumie
+```
+
+套件關鍵字為 `~amd64` 與 `~arm64`。穩定分支的系統需先接受關鍵字，例如在 `/etc/portage/package.accept_keywords` 加入 `x11-terms/sumie ~amd64`。
+
 **macOS。** `sumie-VERSION-aarch64-macos.dmg` 僅適用於 Apple 晶片。開啟後將 `sumie.app` 拖曳到「應用程式」。0.1.4 之後的版本以 sumie 自有的自簽憑證簽署，更早的版本使用臨時簽章（ad-hoc）。兩者都不是 Developer ID 簽章，App 也未經公證，因此下載後會被 macOS 隔離。請擇一處理：
 
 - 先開啟 App 一次並關閉警告，再到「系統設定」的「隱私權與安全性」，按一下**強制打開**。
