@@ -200,11 +200,9 @@ impl MacWindow {
             Native::Focused(focused) => {
                 if focused != self.focused {
                     self.focused = focused;
-                    // Focus loss cancels the composition; it composes again once key.
                     if !focused {
                         self.enqueue(Queued::FocusLost);
                     }
-                    self.platform.set_ime_allowed(self.ime.enabled && focused);
                     self.platform.sync_title_focus();
                     self.push(Event::KeyboardFocus(focused));
                 }
@@ -236,12 +234,10 @@ impl MacWindow {
         }
     }
 
-    /// Let input methods compose while the window is key. The terminal driver turns them on;
-    /// the runner keeps them off unless asked, so its key checks post below the user's input
-    /// source.
+    /// Let input methods compose; the runner keeps them off unless asked (ARCHITECTURE.md).
     pub(super) fn set_ime(&mut self, enabled: bool) {
         self.ime.enabled = enabled;
-        self.platform.set_ime_allowed(enabled && self.focused);
+        self.platform.set_ime_allowed(enabled);
     }
 
     /// Queue an input-method event for the composition that owns it when delivered.
@@ -323,7 +319,11 @@ impl MacWindow {
                 inputs.push(Input::Key(key));
             }
             Queued::Ime(ime, source) => self.composition.ime(ime, source, &mut inputs),
-            Queued::FocusLost => inputs.extend(self.composition.cancel()),
+            Queued::FocusLost => inputs.extend(self.composition.cancel().inspect(|_| {
+                if self.ime.enabled {
+                    self.platform.cancel_composition();
+                }
+            })),
         }
         events.extend(inputs.into_iter().map(|input| match input {
             Input::Key(key) => key_event(key),
