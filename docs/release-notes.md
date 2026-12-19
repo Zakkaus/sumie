@@ -2,6 +2,12 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.8
+
+- A file manager's Open Terminal Here, such as Dolphin's, opens sumie in that folder.
+- Text being composed with an input method continues on the next row at the right edge instead of being cut off.
+- A URL that a program links together with the bracket and words after it, as Claude Code does beside Chinese text, opens at the right address.
+
 ## What's new in 0.1.7
 
 - Scrolling while dragging a selection no longer crashes sumie. 0.1.6 crashed when the start of the selection scrolled below the view; the selection now continues, so text longer than the window can be selected in one drag.
