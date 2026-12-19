@@ -222,3 +222,54 @@ fn a_drag_survives_output_that_scrolls_its_text() {
     let scrolled = drag_across(b"\x1b[24;1H\n");
     assert!(scrolled.ends_with("busy 1\nkeep"), "{scrolled:?}");
 }
+
+/// Press on a numbered line, move one row, scroll the press out of the view, then drag on to
+/// the far edge of the view. Returns the copied lines' numbers.
+fn drag_while_scrolling(unit: SelectionUnit, up: bool) -> Vec<usize> {
+    let config = sumie_config::Config::default();
+    let mut window = TestWindow::default();
+    let mut session = session(&mut window, &config);
+    let pane = session.active_mut();
+    let rows = pane.pane.terminal.snapshot().unwrap().len();
+    let lines: Vec<_> = (0..rows * 2).map(|line| format!("{line:03}")).collect();
+    pane.pane.terminal.write(lines.join("\r\n").as_bytes());
+    let distance = i32::try_from(rows / 2).unwrap();
+    if !up {
+        pane.pane.terminal.scroll_rows(-distance).unwrap();
+    }
+    pane.snapshot_dirty = true;
+    let last = u16::try_from(rows - 1).unwrap();
+    // The press takes the line's outer end, the moves its other end.
+    let (press, next, edge, scroll) = if up {
+        ([last, 2], [last - 1, 0], [0, 0], -distance)
+    } else {
+        ([0, 0], [1, 2], [last, 2], distance)
+    };
+    let cell = |[row, column]: [u16; 2]| CellPosition { row, column };
+    pane.select(SelectStep::Begin(unit), cell(press)).unwrap();
+    pane.select(SelectStep::Drag(unit), cell(next)).unwrap();
+    pane.pane.terminal.scroll_rows(scroll).unwrap();
+    pane.snapshot_dirty = true;
+    pane.update_snapshot().unwrap();
+    pane.select(SelectStep::Drag(unit), cell(edge)).unwrap();
+    let finish = SelectStep::Finish { unit, copy: true };
+    assert!(pane.select(finish, cell(edge)).unwrap());
+    let text = pane.selected_text().unwrap().unwrap();
+    let copied: Vec<_> = text.lines().map(|line| line.parse().unwrap()).collect();
+    assert_eq!(copied.len(), rows + rows / 2, "{unit:?} up={up}: {text:?}");
+    copied
+}
+
+#[test]
+fn a_drag_goes_on_after_its_press_scrolls_out_of_the_view() {
+    for unit in [
+        SelectionUnit::Cell,
+        SelectionUnit::Word,
+        SelectionUnit::Line,
+    ] {
+        for up in [true, false] {
+            let copied = drag_while_scrolling(unit, up);
+            assert!(copied.is_sorted_by(|a, b| a + 1 == *b), "{copied:?}");
+        }
+    }
+}

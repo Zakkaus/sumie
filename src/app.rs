@@ -244,16 +244,25 @@ impl PaneState {
     fn select(&mut self, step: SelectStep, hit: CellPosition) -> Result<bool> {
         self.update_snapshot()?;
         let old = self.selection.range();
-        let resolve = |from: CellPosition, toward, unit| -> Result<Option<CellRange>> {
+        let rows = &self
+            .snapshot
+            .as_ref()
+            .expect("current pointer snapshot")
+            .rows;
+        // The press of a drag can have scrolled out of the view.
+        let visible = |point: SelectionPoint| -> Result<CellPosition> {
+            Ok(CellPosition {
+                row: u16::try_from(point.row.clamp(0, i64::try_from(rows.len())? - 1))?,
+                column: point.column,
+            })
+        };
+        let resolve = |from, toward, unit| -> Result<Option<CellRange>> {
+            let (from, toward) = (visible(from)?, visible(toward)?);
             let native = self.pane.terminal.selection_group(from, toward, unit)?;
             if native.is_some() || unit == SelectionUnit::Word {
                 return Ok(native);
             }
-            let row = &self
-                .snapshot
-                .as_ref()
-                .expect("current pointer snapshot")
-                .rows[usize::from(from.row)];
+            let row = &rows[usize::from(from.row)];
             let mut range = CellRange::group(from, row[usize::from(from.column)].width);
             if unit == SelectionUnit::Line {
                 range.start.column = 0;
@@ -266,7 +275,7 @@ impl PaneState {
                 let group = if unit == SelectionUnit::Cell {
                     None
                 } else {
-                    resolve(hit, hit, unit)?
+                    resolve(hit.into(), hit.into(), unit)?
                 };
                 self.selection
                     .press(hit, group, unit != SelectionUnit::Cell);

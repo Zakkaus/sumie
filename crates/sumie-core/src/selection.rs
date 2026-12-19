@@ -67,29 +67,31 @@ impl CellRange {
 }
 
 struct Drag {
-    origin: CellPosition,
-    head: CellPosition,
+    origin: SelectionPoint,
+    head: SelectionPoint,
+    /// The pressed group, which stays selected.
     group: Option<CellRange>,
+    /// The group last resolved at the origin, for a press without one.
+    anchor: Option<CellRange>,
 }
 
 impl Drag {
-    /// Move each end by the rows its own endpoint of the range moved.
-    fn follow(&mut self, old: CellRange, new: CellRange) -> Option<()> {
+    /// Move each end by the rows its own endpoint of the range moved. The origin can leave the
+    /// viewport, where no cell resolves, so its group is settled first.
+    fn follow(&mut self, old: CellRange, new: CellRange) {
         let (start, end) = (new.start.row - old.start.row, new.end.row - old.end.row);
         let (origin, head) = if self.origin <= self.head {
             (start, end)
         } else {
             (end, start)
         };
-        let shift = |row: u16, by: i64| u16::try_from(i64::from(row) + by).ok();
-        let (origin_row, head_row) = (shift(self.origin.row, origin)?, shift(self.head.row, head)?);
-        self.origin.row = origin_row;
-        self.head.row = head_row;
+        self.origin.row += origin;
+        self.head.row += head;
+        self.group = self.group.or(self.anchor);
         if let Some(group) = &mut self.group {
             group.start.row += origin;
             group.end.row += origin;
         }
-        Some(())
     }
 }
 
@@ -102,36 +104,39 @@ pub struct Selection {
 impl Selection {
     pub fn press(&mut self, hit: CellPosition, group: Option<CellRange>, select: bool) {
         self.drag = Some(Drag {
-            origin: hit,
-            head: hit,
+            origin: hit.into(),
+            head: hit.into(),
             group,
+            anchor: None,
         });
         self.range = if select { group } else { None };
     }
 
-    /// Resolve the group at the moved endpoint towards the original press.
+    /// Resolve the group at the moved endpoint towards the original press, which can be
+    /// outside the viewport.
     ///
     /// # Errors
     /// Returns a group resolution error unchanged.
     pub fn drag<E>(
         &mut self,
         hit: CellPosition,
-        mut resolve: impl FnMut(CellPosition, CellPosition) -> Result<Option<CellRange>, E>,
+        mut resolve: impl FnMut(SelectionPoint, SelectionPoint) -> Result<Option<CellRange>, E>,
     ) -> Result<(), E> {
+        let hit = SelectionPoint::from(hit);
         let Some(drag) = self.drag.as_mut().filter(|drag| drag.head != hit) else {
             return Ok(());
         };
         self.range = if let Some(group) = resolve(hit, drag.origin)? {
-            let anchor = match drag.group {
+            drag.anchor = match drag.group {
                 Some(group) => Some(group),
                 None => resolve(drag.origin, hit)?,
             };
-            anchor.map(|anchor| CellRange {
+            drag.anchor.map(|anchor| CellRange {
                 start: anchor.start.min(group.start),
                 end: anchor.end.max(group.end),
             })
         } else {
-            None
+            drag.group
         };
         drag.head = hit;
         Ok(())
@@ -152,10 +157,13 @@ impl Selection {
     }
 
     /// Move the range, and a drag in progress, to where its text now is, or hide a finished
-    /// range with `None`. Returns false and drops a drag that cannot stay in the viewport.
+    /// range with `None`. Returns false and drops a drag whose text is hidden.
     pub fn follow(&mut self, range: Option<CellRange>) -> bool {
         let kept = match (&mut self.drag, self.range, range) {
-            (Some(drag), Some(old), Some(new)) => drag.follow(old, new).is_some(),
+            (Some(drag), Some(old), Some(new)) => {
+                drag.follow(old, new);
+                true
+            }
             (drag, ..) => drag.is_none(),
         };
         if kept {
@@ -194,5 +202,22 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn a_pressed_group_stays_selected_over_blank_cells_after_it_left_the_view() {
+        let row = |row| CellRange {
+            start: SelectionPoint { row, column: 0 },
+            end: SelectionPoint { row, column: 2 },
+        };
+        let mut selection = Selection::default();
+        selection.press(CellPosition { row: 1, column: 0 }, Some(row(1)), true);
+        assert!(selection.follow(Some(row(-4))));
+        selection
+            .drag(CellPosition { row: 3, column: 5 }, |_, _| {
+                Ok::<_, std::convert::Infallible>(None)
+            })
+            .unwrap();
+        assert_eq!(selection.release(), Some(row(-4)));
     }
 }
