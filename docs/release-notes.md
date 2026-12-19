@@ -2,6 +2,11 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.7
+
+- Scrolling while dragging a selection no longer crashes sumie. 0.1.6 crashed when the start of the selection scrolled below the view; the selection now continues, so text longer than the window can be selected in one drag.
+- On macOS, input methods stay enabled while another app is in front. This is meant to fix typing that went to a separate input window in the corner of the screen after switching back to sumie.
+
 ## What's new in 0.1.6
 
 - Dragging to select keeps the selection while the text under it changes or scrolls, so text can be copied from the bottom of a program that keeps redrawing its status line, such as Claude Code in tmux.
