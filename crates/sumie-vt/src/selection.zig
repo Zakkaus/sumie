@@ -8,6 +8,7 @@ const Result = @import("terminal/c/result.zig").Result;
 const Pin = @import("terminal/PageList.zig").Pin;
 const PageEntry = @import("terminal/hyperlink.zig").PageEntry;
 const NativeSelection = @import("terminal/Selection.zig");
+const Screen = @import("terminal/Screen.zig");
 
 const Writer = extern struct {
     write: *const fn (?*anyopaque, [*]const u8, usize) callconv(.c) bool,
@@ -55,19 +56,23 @@ fn linkAt(terminal: Terminal.Terminal, reference: *const GridRef, out: *Selectio
         if (pin.rowAndCell().cell.wide == .spacer_tail) pin = pin.leftWrap(1).?;
         if (oscEntry(pin)) |entry| {
             const uri = entry.uri.slice(pin.node.page().memory);
-            if (!sink.uri.emit(uri)) return .no_value;
             const first = oscEdge(pin, entry, screen.pages.getTopLeft(.viewport), .left);
             const last = oscEdge(pin, entry, screen.pages.getBottomRight(.viewport).?, .right);
-            out.* = .fromZig(NativeSelection.init(first, last, false));
-            if (entry.id == .explicit) {
-                var rows = screen.pages.getTopLeft(.viewport).rowIterator(.right_down, screen.pages.getBottomRight(.viewport));
-                var y: u16 = 0;
-                while (rows.next()) |row| : (y += 1) {
-                    if (row.rowAndCell().row.hyperlink) emitRuns(sink, y, row, pin, entry);
+            const label = NativeSelection.init(first, last, false);
+            // A program that links the URLs in its own text can take in the bracket and words
+            // after one, so a label that spells its URI is matched like plain text below.
+            if (!(spells(screen, label, uri) catch return .out_of_memory)) {
+                if (!sink.uri.emit(uri)) return .no_value;
+                out.* = .fromZig(label);
+                if (entry.id == .explicit) {
+                    var rows = screen.pages.getTopLeft(.viewport).rowIterator(.right_down, screen.pages.getBottomRight(.viewport));
+                    var y: u16 = 0;
+                    while (rows.next()) |row| : (y += 1) {
+                        if (row.rowAndCell().row.hyperlink) emitRuns(sink, y, row, pin, entry);
+                    }
                 }
                 return .success;
             }
-            return .success;
         }
     }
     // Match Surface.linkAtPin without link configuration or modifier checks.
@@ -94,6 +99,13 @@ fn linkAt(terminal: Terminal.Terminal, reference: *const GridRef, out: *Selectio
         }
     }
     return .no_value;
+}
+
+fn spells(screen: *Screen, label: NativeSelection, uri: []const u8) !bool {
+    const alloc = std.heap.c_allocator;
+    const map = try screen.selectionStringMap(alloc, .{ .sel = label, .trim = false });
+    defer map.deinit(alloc);
+    return std.mem.eql(u8, map.string, uri);
 }
 
 fn oscEntry(pin: Pin) ?*const PageEntry {
