@@ -21,7 +21,6 @@ check (no Accessibility permission, no Dock item, or a window over the close but
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -31,6 +30,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lifetime import (HARD, CannotCheck, Runner, Screen, cgtool, drained, group_alive,  # noqa: E402
                       reap_errors, start_child)
+from runner import kill_group  # noqa: E402
 
 COMMAND, Q = 0x37, 0x0C
 
@@ -73,7 +73,7 @@ def common_errors(name, runner, screen, code, marks, result):
         errors.append(f"{name}: exited {code}")
     if left := group_alive(runner.child):
         errors.append(f"{name}: {len(left)} processes of the child's group outlived sumie")
-        os.killpg(runner.child, signal.SIGKILL)
+        kill_group(runner.child)
     result["left"] = len(left)
     return errors
 

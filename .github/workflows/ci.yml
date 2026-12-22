@@ -12,7 +12,33 @@ permissions:
   contents: read
 
 jobs:
+  # Fast-forwarding main and release/*, and pushing a tag, push a commit that already passed the
+  # full gate; this job finds such a run so the other jobs skip a second one.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A pull request's run skips negative controls and names its head branch; a tag
+          # push names the tag, so a branch named like a version would also count.
+          full='.event == "workflow_dispatch" or (.event == "push"
+            and (.head_branch == "main" or (.head_branch | test("^release/|^v[0-9]+\\."))))'
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success" \
+            --jq "[.workflow_runs[] | select($full) | .html_url]")
+          echo "$runs"
+          echo "passed=$([ "$runs" = '[]' ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+
   checks:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -148,10 +174,11 @@ jobs:
   # `groups` shards name each group of negative-controls.py once. Every probe rebuilds, so they
   # run for main, release branches, tags and manual runs only.
   negative-controls:
+    needs: tested
     if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name == 'push' &&
+      !cancelled() && needs.tested.outputs.passed != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') ||
-      startsWith(github.ref, 'refs/tags/v')))
+      startsWith(github.ref, 'refs/tags/v'))))
     strategy:
       fail-fast: false
       matrix:
@@ -188,6 +215,8 @@ jobs:
 
   # Cargo.toml's rust-version must keep building; the checks job covers the latest stable.
   msrv:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     strategy:
       matrix:
         include: [*linux-x64]
@@ -209,6 +238,8 @@ jobs:
           cargo "+$msrv" check --locked --workspace
 
   dependencies:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -227,6 +258,8 @@ jobs:
 
   # Native Quit through the pinned winit fork: nine cases, then the three controls.
   macos-quit:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     runs-on: macos-26
     timeout-minutes: 25
     env:

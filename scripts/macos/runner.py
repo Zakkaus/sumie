@@ -1,4 +1,5 @@
 """The terminal runner process the close and Quit checks drive, and the process groups they clean up."""
+import contextlib
 import os
 from pathlib import Path
 import re
@@ -102,5 +103,8 @@ def group_alive(pgid):
 
 
 def kill_group(pgid):
+    # `ps` still lists exited processes until they are reaped, and macOS refuses to signal a
+    # group of only those with EPERM; either way nothing is left to kill.
     if group_alive(pgid):
-        os.killpg(pgid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, signal.SIGKILL)
