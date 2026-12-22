@@ -15,7 +15,8 @@ pub(crate) const WORKING_DIRECTORY_ARG: &str = "--working-directory";
 
 #[derive(Default)]
 pub(crate) struct Options {
-    /// Where the first shell starts; a new window passes its focused pane's directory.
+    /// Where the first shell starts: `--working-directory`, which a new window passes with its
+    /// focused pane's directory, or else the directory sumie started in.
     pub(crate) directory: Option<PathBuf>,
     pub(crate) frames: Option<u64>,
     pub(crate) screenshot: Option<PathBuf>,
@@ -59,6 +60,13 @@ impl Options {
                     ));
                 }
             }
+        }
+        // A file manager opens a terminal in a folder by starting it there. The root directory,
+        // where macOS starts an app, leaves the shell in `$HOME`.
+        if options.directory.is_none() {
+            options.directory = std::env::current_dir()
+                .ok()
+                .filter(|dir| dir.parent().is_some());
         }
         if options.screenshot.is_some() && options.frames.is_none() {
             return Err("--screenshot requires --exit-after-frames".into());
@@ -219,5 +227,19 @@ impl Readback {
         stream.finish()?;
         writer.finish()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_shell_starts_where_sumie_started() {
+        let options = Options::parse(std::iter::empty()).unwrap();
+        assert_eq!(options.directory, Some(std::env::current_dir().unwrap()));
+        let given = [WORKING_DIRECTORY_ARG, "/work"].map(OsString::from);
+        let options = Options::parse(given.into_iter()).unwrap();
+        assert_eq!(options.directory.as_deref(), Some(Path::new("/work")));
     }
 }
