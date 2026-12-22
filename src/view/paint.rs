@@ -46,7 +46,8 @@ pub(super) struct PanePaint {
     pub(super) scroll: Scroll,
     pub(super) cursor: Option<Cursor>,
     pub(super) search_box: Option<SearchBox>,
-    pub(super) preedit_column: Option<u32>,
+    /// The input-method caret's cell inside the drawn preedit, when the method gives one.
+    pub(super) preedit_caret: Option<[u32; 2]>,
 }
 
 impl View {
@@ -79,7 +80,7 @@ impl PanePaint {
             scroll: Scroll::default(),
             cursor: None,
             search_box: None,
-            preedit_column: None,
+            preedit_caret: None,
         }
     }
 
@@ -113,7 +114,7 @@ pub(super) struct PanePainter<'a> {
     pub(super) font: &'a mut FontSystem,
     pub(super) font_errors: &'a mut FontErrors,
     pub(super) line: &'a mut Line,
-    pub(super) composition: &'a mut [Line; 3],
+    pub(super) composition: &'a mut Vec<(Piece, Line)>,
     pub(super) cell: [u32; 2],
     pub(super) background_alpha: u8,
     pub(super) backdrop: Option<Rgb>,
@@ -130,15 +131,25 @@ pub(super) struct PanePainter<'a> {
     pub(super) preedit_cursor: Option<(usize, usize)>,
 }
 
-/// The preedit drawn at the cursor: its row, first column and cells, and its cell widths
-/// before, within and after the selected clause.
-#[derive(Clone, Copy)]
-struct Composed {
+/// The cells of one row that one run of the preedit takes: before, within or after the
+/// selected clause.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Piece {
     row: u32,
     column: u32,
     cells: u32,
-    runs: [u32; 3],
-    caret: Option<u32>,
+    run: usize,
+}
+
+/// The preedit drawn from the cursor and wrapped at the right edge, as the text it becomes
+/// wraps: the first `pieces` of the composition, the cells on the cursor's row, and the
+/// input-method caret's cell.
+#[derive(Clone, Copy)]
+struct Composed {
+    row: u32,
+    pieces: usize,
+    cells: u32,
+    caret: Option<[u32; 2]>,
 }
 
 impl PanePainter<'_> {
@@ -163,8 +174,7 @@ impl PanePainter<'_> {
             .then(|| self.composition(snapshot))
             .flatten()
             .filter(|composed| composed.row != 0 || banner.is_none());
-        self.pane.preedit_column = composed.and_then(|c| c.caret);
-        let overlay = composed.map(|c| (c.row, c.column, c.cells));
+        self.pane.preedit_caret = composed.and_then(|c| c.caret);
         if let Some(message) = banner {
             let columns = self.pane.grid[0];
             let shown: Cow<str> = hovered_link
@@ -178,45 +188,18 @@ impl PanePainter<'_> {
                     .resize(self.pane.grid[0] as usize, false);
             }
         }
+        let composition = std::mem::take(self.composition);
+        let pieces = composed.map_or(0, |c| c.pieces);
         self.draw_terminal(
             snapshot,
             selection,
             hovered_link,
-            overlay,
+            &composition[..pieces],
             usize::from(banner.is_some()),
         );
+        *self.composition = composition;
         if let Some(composed) = composed {
-            let (row, mut column) = (composed.row, composed.column);
-            let [color, background] = [rgba(snapshot.foreground), rgba(snapshot.background)];
-            let mut marks = Decorations::default();
-            for (run, cells) in composed.runs.into_iter().enumerate() {
-                let selected = run == 1 && cells > 0;
-                if selected {
-                    let first = (row * self.pane.grid[0] + column) as usize;
-                    self.pane.backgrounds[first..first + cells as usize].fill(color);
-                    let mut origin = self.origin([column, row]);
-                    origin[1] -= self.pane.scroll.offset.cast_signed();
-                    self.pane.image_exclusions[1] = Some(PixelRect {
-                        origin,
-                        size: [cells * self.cell[0], self.cell[1]],
-                    });
-                }
-                self.composition[run].draw(
-                    self.font,
-                    self.font_errors,
-                    &mut self.pane.glyphs,
-                    [column, row],
-                    if selected { background } else { color },
-                    FontStyle::default(),
-                );
-                // An input-method cursor takes the cursor, so the underline is a text decoration.
-                if !selected && self.preedit_cursor.is_some() {
-                    for column in column..column + cells {
-                        marks.draw_mark(self, [column, row], 1, Decoration::Single, color);
-                    }
-                }
-                column += cells;
-            }
+            self.draw_composition(snapshot, composed);
         }
         self.tint_matches(snapshot, banner.is_some());
         if let Some(search_box) = self.pane.search_box {
@@ -224,6 +207,46 @@ impl PanePainter<'_> {
             self.draw_search(snapshot, search_box);
         } else {
             self.set_cursor(snapshot, composed, banner.is_some());
+        }
+    }
+
+    /// Draw the preedit over the cells `draw_terminal` cleared for it.
+    fn draw_composition(&mut self, snapshot: &Snapshot, composed: Composed) {
+        let [color, background] = [rgba(snapshot.foreground), rgba(snapshot.background)];
+        let mut marks = Decorations::default();
+        for i in 0..composed.pieces {
+            let Piece {
+                row,
+                column,
+                cells,
+                run,
+            } = self.composition[i].0;
+            let selected = run == 1 && cells > 0;
+            if selected {
+                let first = (row * self.pane.grid[0] + column) as usize;
+                self.pane.backgrounds[first..first + cells as usize].fill(color);
+                let mut origin = self.origin([column, row]);
+                origin[1] -= self.pane.scroll.offset.cast_signed();
+                self.pane.image_exclusions[1].get_or_insert(PixelRect {
+                    origin,
+                    size: [cells * self.cell[0], self.cell[1]],
+                });
+            }
+            self.composition[i].1.draw(
+                self.font,
+                self.font_errors,
+                &mut self.pane.glyphs,
+                [column, row],
+                if selected { background } else { color },
+                FontStyle::default(),
+            );
+            // An input-method cursor takes the cursor, so the underline is a text decoration;
+            // without one, the cursor underlines only the cursor's row.
+            if !selected && (self.preedit_cursor.is_some() || row != composed.row) {
+                for column in column..column + cells {
+                    marks.draw_mark(self, [column, row], 1, Decoration::Single, color);
+                }
+            }
         }
     }
 
@@ -273,7 +296,7 @@ impl PanePainter<'_> {
         snapshot: &Snapshot,
         selection: Option<CellRange>,
         mut hovered_link: LinkHighlight<'_>,
-        overlay: Option<(u32, u32, u32)>,
+        overlay: &[(Piece, Line)],
         first_row: usize,
     ) {
         let mut decorations = Decorations::default();
@@ -290,8 +313,10 @@ impl PanePainter<'_> {
         for (row, cells) in rows.skip(first_row).chain(below) {
             let selected = selection.and_then(|range| range.columns(row));
             let columns = overlay
-                .filter(|&(y, _, _)| y == row)
-                .map(|(_, x, width)| x..x + width);
+                .iter()
+                .filter(|(piece, _)| piece.row == row)
+                .map(|(piece, _)| piece.column..piece.column + piece.cells)
+                .reduce(|a, b| a.start.min(b.start)..a.end.max(b.end));
             self.line.clear();
             let mut start = 0;
             let mut run = None;
@@ -360,12 +385,12 @@ impl PanePainter<'_> {
                 && self.preedit_cursor.is_some_and(|(begin, end)| begin == end)
             {
                 (
-                    self.origin([caret, row]),
+                    self.origin(caret),
                     [self.cell[0].min(2), self.cell[1]],
                     CursorShape::Solid,
                 )
             } else if let Some(Composed { cells, .. }) = overlay {
-                if self.preedit_cursor.is_some() {
+                if self.preedit_cursor.is_some() || cells == 0 {
                     return None;
                 }
                 let [x, y] = self.origin([column, row]);
@@ -408,18 +433,16 @@ impl PanePainter<'_> {
     }
 
     fn composition(&mut self, snapshot: &Snapshot) -> Option<Composed> {
-        self.composition.iter_mut().for_each(Line::clear);
         let cursor = snapshot.cursor?;
-        let column = u32::from(cursor.column);
-        let available = self.pane.grid[0].saturating_sub(column);
+        let [columns, rows] = self.pane.grid;
+        let [mut column, mut row] = [u32::from(cursor.column), u32::from(cursor.row)];
         let selected = self
             .preedit_cursor
             .filter(|(begin, end)| begin != end)
             .map(|(begin, end)| (begin.min(end), begin.max(end)));
-        let mut runs = [0; 3];
         let mut run = 0;
-        let mut caret = 0;
-        let mut cells = 0;
+        let mut caret = [column, row];
+        let (mut pieces, mut cells, mut first) = (0, 0, 0);
         let chars = self
             .preedit
             .char_indices()
@@ -440,11 +463,12 @@ impl PanePainter<'_> {
                 measure
             };
             let span = u32::from(width);
-            if cells + span > available {
-                break;
-            }
-            if self.preedit_cursor.is_some_and(|(begin, _)| offset < begin) {
-                caret += span;
+            if column + span > columns {
+                // The last row has no row below to wrap to.
+                if row + 1 >= rows || span > columns {
+                    break;
+                }
+                (row, column) = (row + 1, 0);
             }
             if let Some((start, end)) = selected
                 && width != 0
@@ -463,24 +487,30 @@ impl PanePainter<'_> {
                     )
                 };
             }
-            let line = &mut self.composition[run];
-            for (i, (_, ch)) in remaining.by_ref().take(len).enumerate() {
-                if width != 0 || cells != 0 {
-                    line.text.push(ch);
-                    line.widths.push(if i == 0 { width } else { 0 });
-                }
+            if width == 0 && cells == 0 {
+                remaining.by_ref().take(len).for_each(drop);
+                continue;
             }
-            runs[run] += span;
+            let (piece, line) = piece(self.composition, &mut pieces, [column, row], run);
+            for (i, (_, ch)) in remaining.by_ref().take(len).enumerate() {
+                line.text.push(ch);
+                line.widths.push(if i == 0 { width } else { 0 });
+            }
+            piece.cells += span;
             cells += span;
+            column += span;
+            if row == u32::from(cursor.row) {
+                first += span;
+            }
+            if self.preedit_cursor.is_some_and(|(begin, _)| offset < begin) {
+                caret = [column.min(columns.saturating_sub(1)), row];
+            }
         }
         (cells > 0).then_some(Composed {
             row: u32::from(cursor.row),
-            column,
-            cells,
-            runs,
-            caret: self
-                .preedit_cursor
-                .map(|_| (column + caret).min(self.pane.grid[0].saturating_sub(1))),
+            pieces,
+            cells: first,
+            caret: self.preedit_cursor.map(|_| caret),
         })
     }
 
@@ -490,6 +520,34 @@ impl PanePainter<'_> {
             self.pane.glyphs.offset[1] + (row * self.cell[1]).cast_signed(),
         ]
     }
+}
+
+/// The piece for the cell at `[column, row]` in `run`: the last of the first `pieces`, or a new
+/// one after it.
+fn piece<'a>(
+    composition: &'a mut Vec<(Piece, Line)>,
+    pieces: &mut usize,
+    [column, row]: [u32; 2],
+    run: usize,
+) -> &'a mut (Piece, Line) {
+    if *pieces == 0 || {
+        let last = composition[*pieces - 1].0;
+        (last.row, last.run) != (row, run)
+    } {
+        if *pieces == composition.len() {
+            composition.push(Default::default());
+        }
+        let (piece, line) = &mut composition[*pieces];
+        *piece = Piece {
+            row,
+            column,
+            cells: 0,
+            run,
+        };
+        line.clear();
+        *pieces += 1;
+    }
+    &mut composition[*pieces - 1]
 }
 
 pub(super) fn palette_for_background(background: Rgb) -> Palette {

@@ -205,3 +205,47 @@ fn a_block_cursor_on_either_half_of_a_wide_glyph_covers_both_cells() {
         );
     }
 }
+
+#[test]
+fn the_preedit_wraps_at_the_right_edge_like_the_text_it_becomes() {
+    let mut view = view();
+    let rect = view.content_rect();
+    let size = view.pane_size(rect);
+    let grid = view.pane_grid(rect);
+    let mut vt = Terminal::new(size.cols, size.rows).unwrap();
+    // Three free cells: 中 fits, 文 does not and starts the next row, as the shell would put it.
+    vt.write(format!("\x1b[1;{}H", size.cols - 2).as_bytes());
+    let snapshot = vt.render_snapshot().unwrap();
+    view.preedit = "中文字".into();
+    view.preedit_cursor = Some((9, 9));
+    view.begin_frame([], snapshot.background);
+    view.build_pane(
+        rect,
+        &snapshot,
+        None,
+        LinkHighlight::default(),
+        None,
+        focus(1, true),
+    );
+    view.end_frame(false);
+    let last = u32::from(size.cols) - 1;
+    let draw = view.draw_list(false);
+    let cells: Vec<_> = draw.glyphs.iter().map(|glyph| glyph.cell).collect();
+    for cell in [[last - 2, 0], [0, 1], [2, 1]] {
+        assert!(cells.contains(&cell), "{cell:?} in {cells:?}");
+    }
+    assert!(!cells.contains(&[last, 0]), "{cells:?}");
+    let mut start = None;
+    view.ime_rectangle(snapshot.cursor, rect, |bounds| {
+        start = Some(bounds.start);
+        None
+    });
+    let cell = view.cell.map(u32::cast_signed);
+    assert_eq!(
+        start,
+        Some([
+            grid.x.cast_signed() + 4 * cell[0],
+            grid.y.cast_signed() + cell[1]
+        ])
+    );
+}

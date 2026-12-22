@@ -59,7 +59,7 @@ Right-click or Control-click a pane for its context menu. When the pane has a se
 
 On macOS, the system's Reduce Motion setting switches history scrolling to whole lines without coasting. On Wayland, in-place input method composition and fractional scaling are available when the compositor supports them.
 
-Uncommitted terminal input has an underline. If the input method selects a clause, sumie swaps that clause's foreground and background colors instead. Only committed text reaches the terminal program.
+Uncommitted terminal input has an underline and continues on the next row at the right edge, as the committed text will; on the bottom row the edge cuts it off. If the input method selects a clause, sumie swaps that clause's foreground and background colors instead. Only committed text reaches the terminal program.
 
 ## Terminfo and shell integration
 

@@ -114,7 +114,8 @@ def ime_controls():
           replace_once(".is_some_and(|(_, _, owner)| *owner != source)", ".is_some_and(|_| false)"),
           "test ime::tests::a_commit_from_another_input_source_is_dropped ... FAILED")
     probe("underline the whole preedit", "test", "src/view/paint.rs",
-          replace_once("if !selected && self.preedit_cursor.is_some() {", "if self.preedit_cursor.is_some() {"),
+          replace_once("if !selected && (self.preedit_cursor.is_some() || row != composed.row) {",
+                       "if self.preedit_cursor.is_some() || row != composed.row {"),
           "test view::tests::preedit::preedit_reverses_only_the_selected_clause ... FAILED")
     probe("search caret pinned to the preedit's end", "test", "src/view/overlays.rs",
           replace_once("if start == end && start < self.preedit.len() =>", "if false =>"),
