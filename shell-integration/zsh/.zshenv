@@ -34,7 +34,9 @@ _sumie_precmd() {
     if (( _sumie_ran )); then printf '\033]133;D;%d\a' "$code"; fi
     _sumie_ran=0
     _sumie_cwd "$HOST"
-    printf '\033]133;A\a'
+    # A program that ends without restoring the terminal, such as tmux on a dropped SSH connection,
+    # leaves mouse and focus reports on; at the prompt no program needs them.
+    printf '\033[?9;1000;1001;1002;1003;1004;1005;1006;1015;1016l\033]133;A\a'
     local end=$'%{\e]133;B\a%}'
     [[ $PS1 == *"$end" ]] || PS1+=$end
     # Prompt themes loaded by .zshrc may replace PS1 in their own precmd hook.

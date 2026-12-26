@@ -481,6 +481,7 @@ def check_shell():
     for file in ("bash/sumie.bash", "zsh/.zshenv", "fish/vendor_conf.d/sumie.fish"):
         source = (scripts / file).read_text()
         for marker in ("133;A", "133;B", "133;C", "133;D;%d", "TERM=xterm-256color",
+                       "[?9;1000;1001;1002;1003;1004;1005;1006;1015;1016l",
                        "SendEnv=COLORTERM TERM_PROGRAM", "TERMINFO=$TERMINFO"):
             if marker not in source:
                 print(f"{file}: missing {marker}", file=sys.stderr)

@@ -134,3 +134,24 @@ fn save(env: &mut BTreeMap<OsString, OsString>, key: &str, saved: &str) {
         env.remove(OsStr::new(saved));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SCRIPTS;
+
+    #[test]
+    fn each_prompt_turns_off_the_reports_a_dead_program_left_on() {
+        const RESET: &str = "[?9;1000;1001;1002;1003;1004;1005;1006;1015;1016l";
+        for (name, script) in SCRIPTS.iter().filter(|(name, _)| *name != "cwd.sh") {
+            assert!(script.contains(RESET), "{name}");
+        }
+        let mut terminal = sumie_vt::Terminal::new(80, 24).unwrap();
+        // The modes tmux turns on.
+        terminal.write(b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1004h");
+        assert!(terminal.mouse_modes().unwrap().0);
+        assert_ne!(terminal.encode_focus(true).unwrap(), b"");
+        terminal.write(format!("\x1b{RESET}").as_bytes());
+        assert!(!terminal.mouse_modes().unwrap().0);
+        assert_eq!(terminal.encode_focus(true).unwrap(), b"");
+    }
+}

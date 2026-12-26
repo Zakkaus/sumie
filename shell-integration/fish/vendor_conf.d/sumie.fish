@@ -53,6 +53,12 @@ function _sumie_cwd --on-variable PWD
 end
 _sumie_cwd
 
+# A program that ends without restoring the terminal, such as tmux on a dropped SSH connection,
+# leaves mouse and focus reports on; at the prompt no program needs them.
+function _sumie_reset_reports --on-event fish_prompt
+    printf '\e[?9;1000;1001;1002;1003;1004;1005;1006;1015;1016l'
+end
+
 # fish 4 emits A/C/D natively; 4.3 also emits B. Do not duplicate these events.
 set -l v (string split . -- $version)
 set -l native_acd 0
