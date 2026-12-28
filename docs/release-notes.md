@@ -2,6 +2,10 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.9
+
+- After an SSH connection drops while tmux runs, moving the mouse no longer types stray characters such as `35;87;20M` at the prompt.
+
 ## What's new in 0.1.8
 
 - A file manager's Open Terminal Here, such as Dolphin's, opens sumie in that folder.
