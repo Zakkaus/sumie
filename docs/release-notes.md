@@ -2,6 +2,10 @@ This is a preview release. Expect rough edges and changes between versions.
 
 Checksums are in `SHA256SUMS`.
 
+## What's new in 0.1.10
+
+- When a program such as tmux tracks the mouse, turning the wheel or dragging past the top or bottom of a selection drag lets the program scroll and select, so the selection reaches text that was off screen. The text used to scroll away under a selection that stayed in place.
+
 ## What's new in 0.1.9
 
 - After an SSH connection drops while tmux runs, moving the mouse no longer types stray characters such as `35;87;20M` at the prompt.

@@ -12,15 +12,15 @@ sumie is a preview. Expect rough edges and changes between versions.
 
 ## Download
 
-Version 0.1.9:
+Version 0.1.10:
 
 | Platform | File |
 | --- | --- |
-| Linux x86_64 | [sumie-0.1.9-x86_64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.9/sumie-0.1.9-x86_64-linux.tar.gz) |
-| Linux aarch64 | [sumie-0.1.9-aarch64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.9/sumie-0.1.9-aarch64-linux.tar.gz) |
-| macOS, Apple silicon | [sumie-0.1.9-aarch64-macos.dmg](https://github.com/Zakkaus/sumie/releases/download/v0.1.9/sumie-0.1.9-aarch64-macos.dmg) |
+| Linux x86_64 | [sumie-0.1.10-x86_64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.10/sumie-0.1.10-x86_64-linux.tar.gz) |
+| Linux aarch64 | [sumie-0.1.10-aarch64-linux.tar.gz](https://github.com/Zakkaus/sumie/releases/download/v0.1.10/sumie-0.1.10-aarch64-linux.tar.gz) |
+| macOS, Apple silicon | [sumie-0.1.10-aarch64-macos.dmg](https://github.com/Zakkaus/sumie/releases/download/v0.1.10/sumie-0.1.10-aarch64-macos.dmg) |
 
-Check the files against [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases/download/v0.1.9/SHA256SUMS).
+Check the files against [`SHA256SUMS`](https://github.com/Zakkaus/sumie/releases/download/v0.1.10/SHA256SUMS).
 Other versions are on the [releases page](https://github.com/Zakkaus/sumie/releases).
 [Install](#install) covers setup and the macOS Gatekeeper warning.
 
