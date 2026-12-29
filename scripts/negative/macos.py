@@ -307,7 +307,8 @@ def macos_controls():
               replace_once("    event.over_grid && event.cell == cell\n", "    event.cell == cell\n"),
               "test mouse::tests::a_held_back_press_is_a_click_only_inside_its_cell ... FAILED")
         probe("a held-back click after another button's press and release", "test", "crates/sumie-core/src/mouse.rs",
-              replace_once("        if !left {\n            self.held_back = None;\n        }\n", ""),
+              replace_once("            self.held_back = None;\n            self.handover = None;\n",
+                           "            self.handover = None;\n"),
               "test mouse::tests::another_button_drops_a_held_back_press ... FAILED")
         probe("report a tracking press before it becomes a click or a drag", "macos-keys",
               "crates/sumie-core/src/mouse.rs",
