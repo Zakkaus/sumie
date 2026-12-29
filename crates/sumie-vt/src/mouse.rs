@@ -119,6 +119,14 @@ impl Terminal {
         Ok((tracking, self.alternate_screen()?, alternate_scroll.value))
     }
 
+    /// Whether the program takes drag motion: button-event (1002) or any-event (1003) tracking.
+    ///
+    /// # Errors
+    /// Returns an error if Ghostty cannot read a mode.
+    pub fn mouse_drags(&self) -> Result<bool, Error> {
+        Ok(self.mode(1002)? || self.mode(1003)?)
+    }
+
     /// Whether the alternate screen is active.
     ///
     /// # Errors

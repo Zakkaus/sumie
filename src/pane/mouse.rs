@@ -1,6 +1,8 @@
 use sumie_core::{
     KeyCode, LinkUri, PaneEffect,
-    mouse::{Button, Dispatch, MouseEvent, MouseModes, MousePhase, MouseState, WheelRoute},
+    mouse::{
+        Button, Dispatch, MouseEvent, MouseModes, MousePhase, MouseState, SelectStep, WheelRoute,
+    },
 };
 use sumie_vt::{
     KeyAction, KeyEvent, MouseAction, MouseButton, MouseEncoder, MouseReport, Terminal,
@@ -13,6 +15,8 @@ pub(super) struct Mouse {
     pub(super) state: MouseState,
     encoder: MouseEncoder,
     modes: MouseModes,
+    /// Whether the program takes drag motion, mode 1002 or 1003.
+    drags: bool,
     last_report: Option<MouseEvent>,
     link_press: Option<LinkUri>,
     grid: [u32; 2],
@@ -34,10 +38,13 @@ impl Mouse {
     pub(super) fn new(terminal: &Terminal, grid: [u16; 2], cell: [u32; 2]) -> Result<Self> {
         let mut encoder = MouseEncoder::new()?;
         encoder.sync(terminal)?;
+        let mut state = MouseState::new(crate::platform::POLICY);
+        state.set_grid_height(grid_height(grid, cell));
         Ok(Self {
-            state: MouseState::new(crate::platform::POLICY),
+            state,
             encoder,
             modes: modes(terminal)?,
+            drags: terminal.mouse_drags()?,
             last_report: None,
             link_press: None,
             grid: grid.map(u32::from),
@@ -48,6 +55,7 @@ impl Mouse {
 
     pub(super) fn sync(&mut self, terminal: &Terminal) -> Result<()> {
         self.modes = modes(terminal)?;
+        self.drags = terminal.mouse_drags()?;
         self.encoder.sync(terminal)?;
         Ok(())
     }
@@ -55,6 +63,7 @@ impl Mouse {
     pub(super) fn resize(&mut self, grid: [u16; 2], cell: [u32; 2]) {
         self.grid = grid.map(u32::from);
         self.cell = cell;
+        self.state.set_grid_height(grid_height(grid, cell));
         if self.link_press.take().is_some() {
             self.state.reset_gestures();
         } else {
@@ -174,6 +183,9 @@ impl LocalPane {
     }
 
     fn pointer_with_modes(&mut self, event: MouseEvent, modes: MouseModes) -> Result<PaneEffect> {
+        // Scrolled back, the rows on screen are sumie's history, which the program cannot select.
+        let drags = modes.tracking && self.mouse.drags && self.terminal.at_bottom()?;
+        self.mouse.state.set_program_drags(drags);
         let dispatch = self.mouse.state.dispatch(event, modes);
         if self.mouse.link_press.is_some() && !self.mouse.state.awaiting_link_release() {
             self.mouse.link_press = None;
@@ -197,6 +209,17 @@ impl LocalPane {
             }
             Dispatch::Motion(b) => (MouseAction::Motion, b),
             Dispatch::Wheel(route, steps) => return self.wheel(event, route, steps),
+            Dispatch::HandOver { press, steps } => {
+                let left = Some(Button::Left);
+                self.send_reports(&[
+                    (press, MouseAction::Press, left),
+                    (event, MouseAction::Motion, left),
+                ])?;
+                if steps != 0 {
+                    self.wheel(event, WheelRoute::Report, steps)?;
+                }
+                return Ok(PaneEffect::Select(SelectStep::Clear));
+            }
         };
         if self.send_reports(&[(event, action, button)])?
             && let (MouseAction::Press, Some(button)) = (action, button)
@@ -289,6 +312,16 @@ impl LocalPane {
         self.terminal.scroll_rows(steps)?;
         self.mouse.state.reset_clicks();
         Ok(PaneEffect::ViewportChanged)
+    }
+}
+
+fn grid_height(grid: [u16; 2], cell: [u32; 2]) -> f32 {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a grid is far below 2^24 pixels tall"
+    )]
+    {
+        (u32::from(grid[1]) * cell[1]) as f32
     }
 }
 

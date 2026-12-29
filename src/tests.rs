@@ -1,3 +1,4 @@
+mod drag_scroll;
 mod keyboard;
 
 use std::ffi::{OsStr, OsString};

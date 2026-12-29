@@ -79,7 +79,7 @@ The wheel and touchpad scroll history smoothly in whole device pixels, and a tou
 
 ## Mouse reporting
 
-When a program tracks the mouse, click to send it a press and release. Drag to select terminal text without sending mouse reports. Hold Alt (Option on macOS) to send the drag to the program without the Alt modifier.
+When a program tracks the mouse, click to send it a press and release. Drag to select terminal text without sending mouse reports. Hold Alt (Option on macOS) to send the drag to the program without the Alt modifier. Only the program can scroll its text, so turning the wheel or dragging above or below the text during a selection drag gives the drag, starting from where you pressed, to a program that takes drags and shows its own text rather than sumie history: tmux, for one, then selects as it scrolls and copies on release, reaching the clipboard through OSC 52 when its `set-clipboard` option allows it.
 On Linux, Ctrl+Alt with the left button stays in the terminal, even for a click. On macOS, Ctrl+Option still sends the gesture to the program with Ctrl.
 
 ## Images

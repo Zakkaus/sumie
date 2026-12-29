@@ -1,5 +1,7 @@
 use super::*;
 
+mod handover;
+
 #[test]
 fn middle_click_uses_primary_only_without_tracking() {
     let mut state = MouseState::new(Platform::Linux);

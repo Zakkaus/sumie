@@ -88,6 +88,13 @@ pub enum Dispatch {
     Click(MouseEvent),
     Motion(Option<Button>),
     Wheel(WheelRoute, i32),
+    /// A selection drag under mouse tracking scrolled, which only the program can do with its
+    /// own text: drop the selection and report the held-back press, a drag to here and `steps`
+    /// wheel notches, so the program selects while it scrolls.
+    HandOver {
+        press: MouseEvent,
+        steps: i32,
+    },
 }
 
 #[derive(Default)]
@@ -125,6 +132,12 @@ pub struct MouseState {
     link_press: Option<(CellPosition, Option<[u32; 2]>)>,
     /// Leaving the press cell starts a selection; releasing in it reports a click.
     held_back: Option<MouseEvent>,
+    /// The held-back press a plain drag under mouse tracking selects from.
+    handover: Option<MouseEvent>,
+    /// The grid's height in pixels; a drag above or below it scrolls.
+    grid_height: f32,
+    /// Whether the program takes drag reports for the rows on screen.
+    program_drags: bool,
     last_click: Option<(u32, CellPosition, KeyModifiers, SelectionUnit)>,
     click_interval: u32,
     // Only buttons whose press was routed to the application belong in motion reports.
@@ -143,6 +156,9 @@ impl MouseState {
             selecting: None,
             link_press: None,
             held_back: None,
+            handover: None,
+            grid_height: f32::INFINITY,
+            program_drags: false,
             last_click: None,
             click_interval: 500,
             held: [None; 3],
@@ -150,6 +166,16 @@ impl MouseState {
             wheel_lines: 3,
             copy_on_select: true,
         }
+    }
+
+    pub fn set_grid_height(&mut self, pixels: f32) {
+        self.grid_height = pixels;
+    }
+
+    /// Whether the program takes drag reports for the rows on screen; only then does a
+    /// selection drag that scrolls go to it.
+    pub fn set_program_drags(&mut self, drags: bool) {
+        self.program_drags = drags;
     }
 
     pub fn set_click_interval(&mut self, millis: u32) {
@@ -189,6 +215,7 @@ impl MouseState {
         self.selecting = None;
         self.link_press = None;
         self.held_back = None;
+        self.handover = None;
         self.reset_clicks();
         self.wheel = Wheel::default();
     }
@@ -247,6 +274,12 @@ impl MouseState {
                     _ => self.wheel_lines,
                 };
                 let steps = self.wheel.steps(delta, route, lines);
+                if route == WheelRoute::Report
+                    && self.program_drags
+                    && let Some(press) = self.hand_over()
+                {
+                    return Dispatch::HandOver { press, steps };
+                }
                 if steps == 0 {
                     Dispatch::Ignore
                 } else {
@@ -255,6 +288,18 @@ impl MouseState {
             }
             MousePhase::Press(button, time) => self.route_press(button, time, event, modes),
             MousePhase::Release(button) => self.release(button, event),
+            MousePhase::Motion
+                if modes.tracking
+                    && self.program_drags
+                    && self.handover.is_some()
+                    && !(0.0..self.grid_height).contains(&event.pixel[1]) =>
+            {
+                self.hand_over()
+                    .map_or(Dispatch::Ignore, |press| Dispatch::HandOver {
+                        press,
+                        steps: 0,
+                    })
+            }
             MousePhase::Motion
                 if self.link_press.is_some()
                     || self.selecting.is_some()
@@ -288,6 +333,7 @@ impl MouseState {
         // Another button drops a held-back left press: its click would follow this press.
         if !left {
             self.held_back = None;
+            self.handover = None;
         }
         if left && self.platform.link_modifier(event.modifiers) && event.link {
             self.reset_clicks();
@@ -332,6 +378,7 @@ impl MouseState {
 
     fn release(&mut self, button: Button, event: MouseEvent) -> Dispatch {
         if button == Button::Left {
+            self.handover = None;
             if let Some((origin, pixel)) = self.link_press.take() {
                 let unmoved = event.cell == origin && pixel == Some(event.pixel.map(f32::to_bits));
                 return if event.link && (self.platform.link_survives_motion() || unmoved) {
@@ -386,6 +433,14 @@ impl MouseState {
         }
     }
 
+    /// End the selection drag and count its left button as reported to the program.
+    fn hand_over(&mut self) -> Option<MouseEvent> {
+        let press = self.handover.take()?;
+        self.selecting = None;
+        self.press_reported(Button::Left);
+        Some(press)
+    }
+
     fn drag(&mut self, event: MouseEvent) -> Dispatch {
         let cell = event.cell;
         if let Some(press) = self.held_back {
@@ -393,6 +448,7 @@ impl MouseState {
                 return Dispatch::Ignore;
             }
             self.held_back = None;
+            self.handover = Some(press);
             self.selecting = Some((SelectionUnit::Cell, cell));
             return Dispatch::Select(SelectStep::DragFrom(press.cell));
         }
